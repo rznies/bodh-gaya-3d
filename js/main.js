@@ -66,7 +66,8 @@ async function boot() {
     const { d = 2600, yaw = 0.35, pit = 0.34 } = CITY.start;
     C.set({ x: START[0], z: -START[1], d, yaw, pit });
   }
-  if (P.has('h')) E.setHour(+P.get('h'));
+  const hourParam = P.has('h') ? P.get('h') : P.has('hour') ? P.get('hour') : null;
+  if (hourParam !== null && Number.isFinite(+hourParam)) E.setHour(+hourParam);
   if (P.has('fov')) E.camera.fov = +P.get('fov');
   const size = () => {
     const w = innerWidth,
@@ -192,7 +193,9 @@ async function boot() {
   // ---- live page ----
   await spotted;
   // sets the opening view before anything is streamed, so that the right part of the city arrives first
-  const page = ui(C);
+  const hasAt = at.length >= 2 && Number.isFinite(at[0]) && Number.isFinite(at[1]);
+  const hasHour = hourParam !== null && Number.isFinite(+hourParam);
+  const page = ui(C, { hasAt, hasHour });
   const now0 = () => performance.now();
   let shown = false,
     late = 0, // when the city came on show, until the sharp ground has been sent for

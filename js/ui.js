@@ -11,7 +11,7 @@ const $ = (i) => document.getElementById(i),
   calm = matchMedia('(prefers-reduced-motion: reduce)').matches,
   coarse = matchMedia('(pointer: coarse)').matches,
   body = document.body.classList;
-export function ui(C) {
+export function ui(C, opts = {}) {
   const { bird, weather, lens, sound } = mods;
   // Bodh Gaya's Walk/Drive street modes (js/extras/bodhgaya/street-mode.js), when this city's extras register them
   const street = mods.streetMode,
@@ -694,20 +694,29 @@ export function ui(C) {
   } else {
     // nightfall over the middle of town. A tuk-tuk is already in the air; the first press or key takes it over
     const s = SPOTS.find((q) => q[0] === first.spot);
-    s ? say(s[1], s[2], s[10]) : say(first.name || CITY.name, first.name ? first.local : CITY.local, first.fact);
-    hour(DUSK);
+    // WO-048: with ?at= the camera already stands where main.js placed it — say the city cleanly and never move
+    // it (no CITY.start overwrite, no opening flight, opening stays false); with ?h= / ?hour= the clock is
+    // already set — sync the slider & readout to it instead of stomping it with DUSK. No params: as before.
+    if (opts.hasAt) say(CITY.name, CITY.local, first.fact);
+    else s ? say(s[1], s[2], s[10]) : say(first.name || CITY.name, first.name ? first.local : CITY.local, first.fact);
+    if (opts.hasHour) {
+      hour(E.hour);
+      own = true;
+    } else hour(DUSK);
     sky(first.weather || 'clear', 0);
-    if (calm || !bird.enter) {
-      if (s) mark(s);
-      const { still: q, d = 2600, yaw = 0.35, pit = 0.34 } = first;
-      C.set(
-        q
-          ? { x: q.at[0], z: -q.at[1], y: q.height, d: q.distance, yaw: q.turn * R, pit: q.tilt * R }
-          : { x: START[0], z: -START[1], y: 0, d, yaw, pit },
-      );
-    } else {
-      opening = true;
-      bird.enter({ auto: true, fresh: true });
+    if (!opts.hasAt) {
+      if (calm || !bird.enter) {
+        if (s) mark(s);
+        const { still: q, d = 2600, yaw = 0.35, pit = 0.34 } = first;
+        C.set(
+          q
+            ? { x: q.at[0], z: -q.at[1], y: q.height, d: q.distance, yaw: q.turn * R, pit: q.tilt * R }
+            : { x: START[0], z: -START[1], y: 0, d, yaw, pit },
+        );
+      } else {
+        opening = true;
+        bird.enter({ auto: true, fresh: true });
+      }
     }
   }
   hint('');

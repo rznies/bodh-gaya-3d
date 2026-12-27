@@ -23,6 +23,6 @@ const PLOTS = [
   [219, -422, 298, -356], // Bangladesh Buddhist Monastery (WO-023)
   [-140, -932, -70, -864], // Cambodian Buddhist Monastery (WO-023)
   [-315, 134, -240, 186], // Metta Buddharam Temple, Wat Mettabuddharam (WO-023)
-  [863, -242.5, 936, -223.5], // East Approach Corridor, clears the 2 auto-houses in the paving (WO-042); stops 0.5 m south of Kalachakra
+  [863, -242.5, 950, -223.5], // East Approach Corridor, clears the auto-houses in the paving and behind the archway (WO-042, WO-048); stops 0.5 m south of Kalachakra
 ];
 export const cleared = (x, y) => PLOTS.some(([w, s, e, n]) => x > w && x < e && y > s && y < n);

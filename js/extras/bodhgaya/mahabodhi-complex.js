@@ -1007,7 +1007,7 @@ const eastGate = (B) => {
   // walkway lanterns flanking the East Gate approach: two inside the wall on the plaza, four outside on the ground
   lampPost(B, TX + 58.5, TZ - 3.5);
   lampPost(B, TX + 58.5, TZ + 3.5);
-  for (const lx of [74, 79]) for (const s of [-1, 1]) lampPost(B, TX + lx, TZ + s * 3.6, -0.05);
+  for (const lx of [74, 79]) for (const s of [-1, 1]) lampPost(B, TX + lx, TZ + s * 4.5, -0.05);
 };
 
 // ---- shaders: one world-space vertex shader serves all three materials ----

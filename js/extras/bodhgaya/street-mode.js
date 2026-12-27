@@ -17,6 +17,8 @@
 //   suspensionForce(compression, compressionVel, { k, c })   the clamped spring-damper curve (pure)
 //   createStreetState()                                       mode machine + yaw/pitch/bob/horn/speed (pure)
 //   walkVelocity(move, yaw, { walk, sprint, sprinting })      keyed move -> scene velocity, speed-clamped (pure)
+//   mergeWalkInput(kb, mob) / mergeDriveInput(kb, mob)        WO-049: keyboard + touch input merged, clamped to
+//                                                             [-1, 1] — a held key wins, touch fills in (pure)
 //   rotateBy(q, x, y, z)                                      quaternion rotation of a local vector (pure)
 //   isStreetKey(k)                                            the street-key test: WASD/arrows/shift/horn (pure)
 //   clampWalkSpawn(phys, x, z)                                a safe capsule spawn, pushed out of buildings (WASM)
@@ -24,6 +26,8 @@
 //                                                             (WO-041: raw skips only the Mahabodhi disc)
 //   inMahabodhiCourtyard(x, z)                                the Mahabodhi keep-out disc test (pure, WO-041)
 //   clampOutOfWater(x, z, ponds)                              a scene point pushed out of a pond to its bank (pure)
+//   pickSafeExit(x, z, yaw, phys, opts)                       WO-049: a safe step-out beside the parked rickshaw
+//                                                             — driver side first, then left/behind/wider (pure)
 //   computeEnginePitch(speedMs)                               the 2-stroke purr: 52 Hz idle -> 155 Hz at 12 m/s (pure)
 //   headingDegreesFromYaw(yaw)                                scene yaw -> compass degrees [0, 360) (pure)
 //   stepChassis(phys, body, rig, input, dt, opts)             4-corner raycast suspension + drive forces (WASM)
@@ -36,6 +40,8 @@
 //   getMode() / onModeChange   the mode and its listeners, like bird.onChange
 //   getTelemetry()             the WO-033 HUD snapshot: mode, position, speed, heading, braking, horn
 //   triggerHorn()              the HUD pill's clickable horn button, same horn() as the h / b / space keys
+//   setMobileInput(next) / getMobileInput()   WO-049: the WO-050 mobile touch feed — clamped, safe in any
+//                              mode, reset by null/{} and cleared by leave()
 //   getFares()                 WO-038: the pilgrim fare shift instance (null until the dynamic import lands)
 //   startWalkAt(pt) / startDriveAt(pt)   WO-038: Activities-menu teleports — enter Walk/Drive spawned at a
 //                              chosen scene point { x, z, yaw } instead of the map camera's focus
@@ -53,6 +59,16 @@
 // walkway [830, 232.6] among the Seven Weeks shrines instead of being pushed back out to the east street.
 // The Great Buddha and Muchalinda pond discs, the clampWalkSpawn() building clamp and the default
 // enterWalk()/enterDrive() map spawns (the Walk/Drive buttons and G/V) are all exactly as before.
+//
+// WO-049 (Tier 4D) fixed the G-from-Drive step-out that spawned the walk capsule inside dark roadside
+// geometry (trees/stalls): enterWalk() now captures the parked chassis pose before dropBody() and, when
+// there is no Activities teleport, spawns at pickSafeExit() — the first driver-side / left / behind / wider
+// candidate whose safeStreetSpawn() result stays outside the rickshaw footprint (>= 1.2 m) and out of every
+// pond — keeping the chassis heading so the player steps out facing the street. It also added the WO-050
+// mobile touch feed: setMobileInput() stores clamped { f, r, throttle, steer, sprinting } (null/{} resets;
+// leave() clears), and stepWalk()/stepDrive() merge it with the keyboard through the pure
+// mergeWalkInput()/mergeDriveInput() helpers — a held key wins, otherwise the touch value drives
+// seamlessly. The load stays pure: no new static imports.
 //
 // All positions are Scene Points (GLOSSARY.md): x = east, y = up, z = -north, metres from CITY.origin.
 // The frame order follows the physics.js gotcha exactly: syncCarpet(px, pz) -> step(dt) -> raycastDown(...).
@@ -151,6 +167,31 @@ export function walkVelocity(move, yaw, { walk = WALK, sprint = SPRINT, sprintin
     c = Math.cos(yaw),
     s = Math.sin(yaw);
   return { x: 0 + (r * c - f * s) * k, z: 0 + (-r * s - f * c) * k };
+}
+
+// WO-049: one analogue input axis clamped to [-1, 1]; garbage (NaN, undefined, non-numeric) reads as 0
+const clampAxis = (v) => Math.max(-1, Math.min(1, +v || 0));
+
+// WO-049: merge one axis of the keyboard and the WO-050 mobile touch input — a held key (nonzero) wins,
+// otherwise the touch value fills in seamlessly, so a touch joystick keeps working next to the WASD keys
+const mergeAxis = (k, m) => {
+  const kv = clampAxis(k);
+  return kv !== 0 ? kv : clampAxis(m);
+};
+
+// WO-049: the Walk input { f, r, sprinting } merged from the keyboard (kb) and the touch feed (mob), each
+// axis clamped to [-1, 1]; sprinting is either source. Pure: stepWalk() and node --test call it directly.
+export function mergeWalkInput(kb = {}, mob = {}) {
+  return {
+    f: mergeAxis(kb.f, mob.f),
+    r: mergeAxis(kb.r, mob.r),
+    sprinting: !!(kb.sprinting || mob.sprinting),
+  };
+}
+
+// WO-049: the Drive input { throttle, steer } merged the same way — a held key wins, touch fills in otherwise
+export function mergeDriveInput(kb = {}, mob = {}) {
+  return { throttle: mergeAxis(kb.throttle, mob.throttle), steer: mergeAxis(kb.steer, mob.steer) };
 }
 
 // The keys street mode listens for, as lowercased e.key values: the single characters w/a/s/d, the arrow keys,
@@ -260,6 +301,35 @@ export function clampOutOfWater(x, z, ponds, margin = 1.5) {
     return { x, z: cz + s * (halfH + margin), wet: true, nx: 0, nz: s };
   }
   return { x, z, wet: false, nx: 0, nz: 0 };
+}
+
+// WO-049: a safe Walk step-out beside the parked auto-rickshaw (pressing G in Drive used to spawn the
+// capsule inside roadside trees/stalls). Candidates in priority order — the driver (right) side at 1.9 m,
+// the left side at 1.9 m, behind at 2.4 m, then a wider right/left pair at 3.0 m — each resolved through
+// safeStreetSpawn() and accepted only when the result stayed outside the rickshaw footprint (>= 1.2 m from
+// the chassis centre) and out of every pond. Scene right is (cos yaw, -sin yaw) and behind is
+// (+sin yaw, +cos yaw). `opts` passes through to safeStreetSpawn() ({ raw }) and may carry `ponds`
+// (default: CITY.ponds once initStreetMode has loaded it, else none). Boxed in on every side, the plain
+// safeStreetSpawn(x, z) fallback comes back. Pure: no DOM, no THREE — node --test exercises it directly
+// against a real Rapier world.
+export function pickSafeExit(x, z, yaw, phys, opts = {}) {
+  const c = Math.cos(yaw),
+    s = Math.sin(yaw),
+    ponds = opts.ponds ?? CITY?.ponds ?? [];
+  const candidates = [
+    [x + c * 1.9, z - s * 1.9], // 1. right/driver side, 1.9 m perpendicular right
+    [x - c * 1.9, z + s * 1.9], // 2. left side, 1.9 m perpendicular left
+    [x + s * 2.4, z + c * 2.4], // 3. behind, 2.4 m along (+sin yaw, +cos yaw)
+    [x + c * 3.0, z - s * 3.0], // 4. wider right, 3.0 m
+    [x - c * 3.0, z + s * 3.0], // 5. wider left, 3.0 m
+  ];
+  for (const [cx, cz] of candidates) {
+    const spot = safeStreetSpawn(cx, cz, phys, opts);
+    if (Math.hypot(spot.x - x, spot.z - z) < 1.2) continue; // the clamp pushed it back inside the rickshaw
+    if (clampOutOfWater(spot.x, spot.z, ponds).wet) continue; // ...or out into a pond
+    return spot;
+  }
+  return safeStreetSpawn(x, z, phys, opts); // boxed in everywhere: the plain safe spawn fallback
 }
 
 // WO-032: the 2-stroke engine purr's pitch at a ground speed — 52 Hz at idle, rising smoothly (a smoothstep,
@@ -390,6 +460,7 @@ let ctx = null,
   frontPivot = null, // WO-045: the steering pivot group carrying the front fork, mudguard and front wheel
   contactBlob = null, // WO-045: the soft ground contact-shadow mesh on scene (never shadowScene)
   keys = new Set(), // movement keys held right now
+  mobileInput = { f: 0, r: 0, throttle: 0, steer: 0, sprinting: false }, // WO-049: the WO-050 touch feed
   drag = null, // the pointer drag that turns the walk view or orbits the drive chase camera
   gen = 0, // enter/leave generation: an enter*() still awaiting its WASM load aborts when this moves
   readyPromise = null; // the shared one-time phys.ready() so concurrent enters cannot build two worlds
@@ -427,6 +498,29 @@ export function getTelemetry() {
 export function triggerHorn() {
   if (state.mode !== 'drive') return;
   horn();
+}
+
+// WO-049: the WO-050 mobile touch controls feed their state in here — { f, r } for Walk, { throttle, steer }
+// for Drive, sprinting for both — every field clamped to [-1, 1] and merged with the keyboard inside
+// stepWalk()/stepDrive() by mergeWalkInput()/mergeDriveInput(). Passing null or {} resets every field to
+// zero; a partial object zeroes the fields it does not mention. Safe to call in any mode (including 'off'
+// before initStreetMode), and leave() clears it so a stale touch never drives the next session. Returns a
+// copy of the clamped state.
+export function setMobileInput(next = null) {
+  const n = next || {};
+  mobileInput = {
+    f: clampAxis(n.f),
+    r: clampAxis(n.r),
+    throttle: clampAxis(n.throttle),
+    steer: clampAxis(n.steer),
+    sprinting: !!n.sprinting,
+  };
+  return { ...mobileInput };
+}
+
+// WO-049: a copy of the current touch input, for the WO-050 controls and the tests
+export function getMobileInput() {
+  return { ...mobileInput };
 }
 
 // WO-038: the pilgrim fare shift instance (null until initStreetMode's dynamic import lands) — the HUD and
@@ -515,6 +609,10 @@ export async function enterWalk(opts = {}) {
     return getMode();
   }
   const myGen = ++gen; // this entry's generation: a newer enter/leave while the WASM loads cancels this one
+  // WO-049: pressing G in Drive steps out of the parked rickshaw — capture its pose BEFORE dropBody()
+  // removes the chassis, so the walk capsule can spawn beside it instead of inside roadside geometry
+  const fromDrive = state.mode === 'drive' && !!body,
+    exitPose = fromDrive ? { ...body.translation(), yaw: state.yaw } : null;
   try {
     if (body) {
       // WO-043: switching straight over from Drive ends the active Pilgrim Fare BEFORE the chassis drops,
@@ -528,12 +626,19 @@ export async function enterWalk(opts = {}) {
       at = opts.at && Number.isFinite(opts.at.x) && Number.isFinite(opts.at.z) ? opts.at : null;
     if (modsRef?.bird?.flying?.()) modsRef.bird.leave(); // the bird yields the camera (the ui does this too)
     C.stop?.();
+    // WO-049: a G press in Drive with no Activities teleport steps out beside the parked chassis — prime the
+    // query pipeline around IT, so pickSafeExit() probes the colliders actually next to the rickshaw
+    const stepOut = fromDrive && !at,
+      px = stepOut ? exitPose.x : at ? at.x : C.t.x,
+      pz = stepOut ? exitPose.z : at ? at.z : C.t.z;
     // prime the query pipeline so the spawn probe sees the fresh colliders (syncCarpet -> step -> raycastDown);
     // a WO-038 teleport primes around its target instead of the old map focus
-    phys.syncCarpet(at ? at.x : C.t.x, at ? at.z : C.t.z);
+    phys.syncCarpet(px, pz);
     phys.step(1 / 60);
     // WO-041: raw applies only to an explicit `at` teleport (startWalkAt) — the map-focus spawn keeps every nudge
-    const spot = safeStreetSpawn(at ? at.x : C.t.x, at ? at.z : C.t.z, phys, { raw: opts.raw === true && at !== null }),
+    const spot = stepOut
+        ? pickSafeExit(exitPose.x, exitPose.z, exitPose.yaw, phys)
+        : safeStreetSpawn(px, pz, phys, { raw: opts.raw === true && at !== null }),
       R = phys.R;
     body = phys.world.createRigidBody(
       R.RigidBodyDesc.dynamic()
@@ -541,7 +646,9 @@ export async function enterWalk(opts = {}) {
         .lockRotations(), // stands upright: no tipping, no spinning
     );
     phys.world.createCollider(R.ColliderDesc.capsule(CAP_HALF, CAP_R).setFriction(0.2).setRestitution(0), body);
-    state.yaw = at && Number.isFinite(at.yaw) ? at.yaw : C.yaw; // keep facing the way the map camera looked
+    // WO-049: a step-out keeps the rickshaw's heading, so the player faces the street it parked along;
+    // any other spawn keeps facing the way the map camera looked
+    state.yaw = stepOut ? exitPose.yaw : at && Number.isFinite(at.yaw) ? at.yaw : C.yaw;
     state.pitch = 0;
     state.bob = 0;
     stepPhase = 0; // WO-038: a fresh stride phase for the footsteps
@@ -635,6 +742,7 @@ function dropBody() {
 
 export function leave() {
   gen++; // cancel any enter*() still awaiting the WASM load: it aborts at its generation check, even while the mode still reads 'off'
+  setMobileInput(null); // WO-049: leaving the street clears the WO-050 touch feed, so no stale touch drives the next session
   stopEngine(); // WO-032: even a half-entered drive never leaks its hum or FOV pull into map/fly
   restoreFov();
   if (contactBlob) contactBlob.visible = false; // WO-045: leaving Walk/Drive never leaves a stray shadow blob on the road
@@ -689,9 +797,16 @@ function stepWalk(dt) {
     t = body.translation(),
     v = body.linvel(),
     on = (...ks) => (ks.some((k) => keys.has(k)) ? 1 : 0),
-    f = on('w', 'arrowup') - on('s', 'arrowdown'),
-    r = on('d', 'arrowright') - on('a', 'arrowleft'),
-    vel = walkVelocity({ f, r }, state.yaw, { sprinting: keys.has('shift') });
+    // WO-049: the keyboard and the WO-050 touch feed merged — a held key wins, touch fills in otherwise
+    move = mergeWalkInput(
+      {
+        f: on('w', 'arrowup') - on('s', 'arrowdown'),
+        r: on('d', 'arrowright') - on('a', 'arrowleft'),
+        sprinting: keys.has('shift'),
+      },
+      mobileInput,
+    ),
+    vel = walkVelocity(move, state.yaw, { sprinting: move.sprinting });
   // The horizontal velocity is driven and the vertical is left to gravity: real Rapier collision stops and
   // slides the capsule against every building box the carpet has streamed in.
   body.setLinvel({ x: vel.x, y: v.y, z: vel.z }, true);
@@ -709,7 +824,7 @@ function stepWalk(dt) {
   stepPhase = stride;
   if (crossed && speed > 0.4 && footsteps && footstepsMod)
     footsteps.play(footstepsMod.surfaceAt(t.x, t.z, footstepsMod.BODHGAYA_SURFACES), {
-      sprinting: keys.has('shift'),
+      sprinting: move.sprinting,
     });
   const bob = speed > 0.1 ? Math.sin(state.bob * 2) * 0.03 * Math.min(1, speed / WALK) : 0;
   // the eye rides 1.65 m above the feet — capsule centre + 0.75 — plus the bob
@@ -729,9 +844,17 @@ function stepDrive(dt) {
     t = body.translation(),
     q = body.rotation(),
     on = (...ks) => (ks.some((k) => keys.has(k)) ? 1 : 0),
-    throttle = on('w', 'arrowup') - on('s', 'arrowdown'),
-    steer = on('a', 'arrowleft') - on('d', 'arrowright'),
-    res = stepChassis(phys, body, rig, { throttle, steer }, dt);
+    // WO-049: the keyboard and the WO-050 touch feed merged — a held key wins, touch fills in otherwise
+    input = mergeDriveInput(
+      {
+        throttle: on('w', 'arrowup') - on('s', 'arrowdown'),
+        steer: on('a', 'arrowleft') - on('d', 'arrowright'),
+      },
+      mobileInput,
+    ),
+    throttle = input.throttle,
+    steer = input.steer,
+    res = stepChassis(phys, body, rig, input, dt);
   state.speed = Math.abs(res.speed);
   state.braking = throttle < 0; // WO-032: braking or reversing — the tail lights and the HUD read this
   // WO-045: spin all three wheels by the signed speed (tire radius 0.26 m; local -Z is forward, so positive

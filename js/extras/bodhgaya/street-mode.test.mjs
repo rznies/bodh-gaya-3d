@@ -4,7 +4,11 @@
 // node_modules (the same build the browser loads vendored through the import map). WO-027 (playtest bug-fix
 // blitz) added the isStreetKey key test, the safeStreetSpawn hero-monument keep-out nudges and the
 // clampOutOfWater pond bank clamp. WO-032 (Tier 3A wave 1) added the computeEnginePitch purr curve, the
-// headingDegreesFromYaw compass conversion and the getTelemetry/triggerHorn HUD snapshot tests. Run with:
+// headingDegreesFromYaw compass conversion and the getTelemetry/triggerHorn HUD snapshot tests. WO-049
+// (Tier 4D) added the pickSafeExit step-out tests (driver side first on open street, left-side fallback
+// when the right side is blocked by a Rapier box collider or a pond, always outside the rickshaw
+// footprint), the mergeWalkInput / mergeDriveInput keyboard+touch merge tests and the setMobileInput /
+// leave() touch-feed tests. Run with:
 //   node --test js/extras/bodhgaya/street-mode.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -13,15 +17,21 @@ import {
   suspensionForce,
   createStreetState,
   walkVelocity,
+  mergeWalkInput,
+  mergeDriveInput,
   rotateBy,
   isStreetKey,
   clampWalkSpawn,
   safeStreetSpawn,
   clampOutOfWater,
+  pickSafeExit,
   computeEnginePitch,
   headingDegreesFromYaw,
   getTelemetry,
   triggerHorn,
+  setMobileInput,
+  getMobileInput,
+  leave,
   stepChassis,
   CHASSIS,
 } from './street-mode.js';
@@ -355,4 +365,125 @@ test('triggerHorn is a safe no-op on the map and never leaks into the off snapsh
   assert.doesNotThrow(() => triggerHorn()); // no window, no audio, no street mode: still safe
   assert.equal(getTelemetry().horn, false);
   assert.deepEqual(getTelemetry().mode, 'off');
+});
+
+// ---- WO-049: pickSafeExit — the G-from-Drive step-out beside the parked rickshaw ----
+
+test('pickSafeExit steps out on the driver (right) side on open street, outside the rickshaw footprint', () => {
+  const pw = createPhysicsWorld(R, { radius: 100 });
+  tick(pw); // the ground plane joins the query pipeline on the first step
+  // yaw 0: forward is -z, so the right/driver side is +x — the first candidate is (1.9, 0)
+  const spot = pickSafeExit(0, 0, 0, pw);
+  assert.ok(Math.abs(spot.x - 1.9) < 1e-9 && Math.abs(spot.z) < 1e-9, `driver side: ${JSON.stringify(spot)}`);
+  assert.ok(Math.abs(spot.y) < 1e-3, `on the street: y=${spot.y}`);
+  assert.ok(Math.hypot(spot.x, spot.z) >= 1.2, 'outside the rickshaw footprint');
+  // yaw PI/2 faces -x (west), so the right side swings round to -z (north): the candidate is (0, -1.9)
+  const turned = pickSafeExit(0, 0, Math.PI / 2, pw);
+  assert.ok(
+    Math.abs(turned.x) < 1e-9 && Math.abs(turned.z + 1.9) < 1e-9,
+    `right side at yaw PI/2: ${JSON.stringify(turned)}`,
+  );
+  assert.ok(Math.hypot(turned.x, turned.z) >= 1.2, 'still outside the rickshaw footprint');
+  pw.dispose();
+});
+
+test('pickSafeExit falls back to the left side when the driver side is blocked by a building box', () => {
+  const pw = createPhysicsWorld(R, { radius: 100 });
+  tick(pw);
+  // a solid box spanning x 0.5..3.9, z -2..2, y 0..6: the driver-side candidate (1.9, 0) starts inside it,
+  // and the spawn clamp's first clear ring point lands at (0.4, 0) — inside the rickshaw footprint (< 1.2 m)
+  pw.registerBoxes('b', [{ key: 'b:0', x: 2.2, z: 0, halfL: 1.7, halfW: 2, halfH: 3, yaw: 0 }]);
+  pw.syncCarpet(0, 0);
+  tick(pw);
+  const spot = pickSafeExit(0, 0, 0, pw);
+  assert.ok(Math.abs(spot.x + 1.9) < 1e-9 && Math.abs(spot.z) < 1e-9, `left side: ${JSON.stringify(spot)}`);
+  assert.ok(Math.hypot(spot.x, spot.z) >= 1.2, 'outside the rickshaw footprint');
+  assert.ok(Math.abs(spot.y) < 1e-3, `on the street: y=${spot.y}`);
+  pw.dispose();
+});
+
+test('pickSafeExit rejects a pond on the driver side and falls back to the plain safe spawn when boxed in', () => {
+  const pw = createPhysicsWorld(R, { radius: 100 });
+  tick(pw);
+  // a pond in map coords [east, north, halfW, halfH] (scene z = -north) whose 1.5 m margin covers the
+  // driver-side candidate (1.9, 0) but not the left one (-1.9, 0)
+  const ponds = [[3, 0, 2, 2]]; // scene rect x 1..5, z -2..2
+  const dry = pickSafeExit(0, 0, 0, pw, { ponds });
+  assert.ok(Math.abs(dry.x + 1.9) < 1e-9 && Math.abs(dry.z) < 1e-9, `left side: ${JSON.stringify(dry)}`);
+  assert.ok(!clampOutOfWater(dry.x, dry.z, ponds).wet, 'the chosen spot is dry');
+  assert.ok(Math.hypot(dry.x, dry.z) >= 1.2, 'outside the rickshaw footprint');
+  // one huge pond covers every candidate: the plain safeStreetSpawn(x, z) fallback comes back
+  const boxed = pickSafeExit(0, 0, 0, pw, { ponds: [[0, 0, 50, 50]] });
+  assert.deepEqual(boxed, safeStreetSpawn(0, 0, pw));
+  assert.deepEqual(boxed, { x: 0, y: 0, z: 0 });
+  pw.dispose();
+});
+
+// ---- WO-049: mergeWalkInput / mergeDriveInput — keyboard + WO-050 touch, clamped, keyboard wins ----
+
+test('mergeWalkInput clamps to [-1, 1], lets a held key override touch and passes touch through otherwise', () => {
+  // a held key wins on its axis, even against an opposite touch value; the free axis fills in from touch
+  assert.deepEqual(mergeWalkInput({ f: 1, r: 0, sprinting: false }, { f: -1, r: 1, sprinting: true }), {
+    f: 1,
+    r: 1,
+    sprinting: true,
+  });
+  // no key held: the analogue touch values pass through seamlessly
+  assert.deepEqual(mergeWalkInput({ f: 0, r: 0, sprinting: false }, { f: 0.5, r: -0.25, sprinting: false }), {
+    f: 0.5,
+    r: -0.25,
+    sprinting: false,
+  });
+  // both sources clamp to [-1, 1]
+  assert.deepEqual(mergeWalkInput({ f: 5, r: -3 }, { f: 2, r: -2 }), { f: 1, r: -1, sprinting: false });
+  assert.deepEqual(mergeWalkInput({}, { f: 2, r: -2 }), { f: 1, r: -1, sprinting: false });
+  // garbage reads as 0, so the touch value fills in
+  assert.deepEqual(mergeWalkInput({ f: NaN, r: undefined }, { f: 0.5, r: 1 }), { f: 0.5, r: 1, sprinting: false });
+  // sprinting is either source, and empty input is a clean zero
+  assert.equal(mergeWalkInput({ sprinting: true }, {}).sprinting, true);
+  assert.equal(mergeWalkInput({}, { sprinting: true }).sprinting, true);
+  assert.deepEqual(mergeWalkInput(), { f: 0, r: 0, sprinting: false });
+});
+
+test('mergeDriveInput clamps to [-1, 1], lets a held key override touch and passes touch through otherwise', () => {
+  // a held key wins on its axis; the free axis fills in from touch
+  assert.deepEqual(mergeDriveInput({ throttle: 1, steer: 0 }, { throttle: -1, steer: 0.5 }), {
+    throttle: 1,
+    steer: 0.5,
+  });
+  // no key held: the analogue touch values pass through seamlessly
+  assert.deepEqual(mergeDriveInput({ throttle: 0, steer: 0 }, { throttle: 0.7, steer: -0.7 }), {
+    throttle: 0.7,
+    steer: -0.7,
+  });
+  // both sources clamp to [-1, 1], and empty input is a clean zero
+  assert.deepEqual(mergeDriveInput({ throttle: 4, steer: -4 }, {}), { throttle: 1, steer: -1 });
+  assert.deepEqual(mergeDriveInput({}, { throttle: -2, steer: 2 }), { throttle: -1, steer: 1 });
+  assert.deepEqual(mergeDriveInput(), { throttle: 0, steer: 0 });
+});
+
+// ---- WO-049: setMobileInput — the WO-050 touch feed, safe in any mode and cleared by leave() ----
+
+test('setMobileInput clamps its fields, resets on null or {}, and never throws while the mode is off', () => {
+  assert.equal(getTelemetry().mode, 'off'); // node --test never enters a street mode
+  assert.doesNotThrow(() => setMobileInput({ f: 2, r: -2, throttle: 5, steer: -5, sprinting: true }));
+  assert.deepEqual(getMobileInput(), { f: 1, r: -1, throttle: 1, steer: -1, sprinting: true });
+  // null resets every field to zero
+  assert.doesNotThrow(() => setMobileInput(null));
+  assert.deepEqual(getMobileInput(), { f: 0, r: 0, throttle: 0, steer: 0, sprinting: false });
+  // a partial object zeroes the fields it does not mention; {} resets everything
+  setMobileInput({ f: 0.5, steer: -0.25 });
+  assert.deepEqual(getMobileInput(), { f: 0.5, r: 0, throttle: 0, steer: -0.25, sprinting: false });
+  setMobileInput({});
+  assert.deepEqual(getMobileInput(), { f: 0, r: 0, throttle: 0, steer: 0, sprinting: false });
+  // garbage is clamped to zero, never thrown
+  assert.doesNotThrow(() => setMobileInput({ f: NaN, throttle: 'x' }));
+  assert.deepEqual(getMobileInput(), { f: 0, r: 0, throttle: 0, steer: 0, sprinting: false });
+});
+
+test('leave() clears the mobile touch input', () => {
+  setMobileInput({ f: 1, throttle: 1, sprinting: true });
+  assert.deepEqual(getMobileInput(), { f: 1, r: 0, throttle: 1, steer: 0, sprinting: true });
+  assert.doesNotThrow(() => leave()); // safe with no street mode and no ctx
+  assert.deepEqual(getMobileInput(), { f: 0, r: 0, throttle: 0, steer: 0, sprinting: false });
 });

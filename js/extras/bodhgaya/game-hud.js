@@ -19,11 +19,16 @@
 // Golden Drop-Off Waypoint Pin with HUD safe-zone culling, and the fare event toasts (complete / bump /
 // timeout) — reading street.getFares() and calling street.startDriveAt()/startWalkAt() directly, with the
 // clock/sky/fly/visit hooks arriving from ui.js as options.
+// WO-050 (Tier 4D) added the retina heading-up Road/River/Pond minimap on #streetRadar (fed by the pure
+// minimap-data.js store through lazy hooks.cell/hooks.drop wiring), the Settings (⚙) drawer with engine
+// quality presets and the touch-controls toggle, and the mobile virtual thumbstick + action buttons that
+// talk to street-mode's setMobileInput (WO-049) through optional chaining only.
 import { Vector3 } from 'three';
 import { LOTUSES, bearingDegrees } from './passport.js';
 import { FARE_ROUTES } from './fares.js';
 import { createActivitiesMenu } from './activities.js';
 import * as street from './street-mode.js';
+import { decodeCellRoads, decodeRiver, createMinimapStore, QUALITY_PRESETS, clampStick } from './minimap-data.js';
 
 // the 8-wind compass label for a heading in degrees
 const DIRS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
@@ -65,6 +70,10 @@ export function initGameHud({
     getFares = sm.getFares ?? street.getFares, // WO-038
     startDriveAt = sm.startDriveAt ?? street.startDriveAt, // WO-038
     startWalkAt = sm.startWalkAt ?? street.startWalkAt; // WO-038
+
+  // WO-050: touch input reaches street-mode through setMobileInput (WO-049; optional until it lands, so
+  // every call goes through optional chaining and a missing export is a silent no-op)
+  const mobileInput = (v) => (sm.setMobileInput ?? street.setMobileInput)?.(v);
 
   // spots normalised once to scene points { id, name, local, fact, x, z, tuple } (tuples flip z = -north)
   const spotPts = (Array.isArray(spots) ? spots : [])
@@ -164,6 +173,11 @@ export function initGameHud({
 
   let drawerOpen = false;
   let menu = null; // WO-044: assigned in the WO-038 section below; drawer and menu are mutually exclusive
+  // WO-050: assigned in the Settings / touch section below; declared early so the drawer, menu and mode
+  // painters above can reference them without a temporal-dead-zone surprise
+  let closeSettings = () => {},
+    updateTouchVisibility = () => {},
+    store = null; // the minimap store, created by the lazy WO-050 boot below
   const renderDrawer = () => {
     const st = passport.getState(),
       total = st.totalSpots + st.totalLotuses,
@@ -215,6 +229,7 @@ export function initGameHud({
   };
   const openDrawer = () => {
     menu?.close?.(); // WO-044: opening the Passport closes the Activities menu — mutually exclusive overlays
+    closeSettings(); // WO-050: ... and the Settings drawer
     drawerOpen = true;
     renderDrawer();
     drawer.hidden = false;
@@ -328,7 +343,10 @@ export function initGameHud({
   });
   // WO-044: mutually exclusive overlays — opening the Activities menu closes the Passport drawer
   const toggleActivities = () => {
-    if (!menu.isOpen()) closeDrawer();
+    if (!menu.isOpen()) {
+      closeDrawer();
+      closeSettings(); // WO-050: mutually exclusive with the Settings drawer too
+    }
     menu.toggle();
     activitiesBtn.setAttribute('aria-expanded', String(menu.isOpen()));
   };
@@ -336,6 +354,303 @@ export function initGameHud({
     toggleActivities();
     activitiesBtn.blur();
   };
+
+  // ---- WO-050 (Tier 4D): the Settings (⚙) drawer, the mobile touch controls, and the lazy minimap boot.
+  // Everything here is defensive: the dynamic imports and the fetch are wrapped so a failure can never
+  // break the HUD, and every street-mode call goes through optional chaining (WO-049 lands setMobileInput
+  // in parallel on disjoint files). ----
+
+  // ===== the minimap store: pure data fed by hooks.cell / hooks.drop + data/river.json + CITY.ponds =====
+  try {
+    let booted = false;
+    const bootMinimap = async () => {
+      if (booted) return;
+      booted = true;
+      const [{ hooks }, { GX, GY, S }, { CITY }] = await Promise.all([
+        import('../../hooks.js'),
+        import('../../engine.js'),
+        import('../../city.js'),
+      ]);
+      store = createMinimapStore();
+      const keyOf = (cell) => cell?.key ?? (cell ? `${cell.cx}_${cell.cy}` : null);
+      hooks.cell.push((cell, D) => {
+        try {
+          const segs = decodeCellRoads({ cx: cell.cx, cy: cell.cy, GX, GY, S }, D);
+          if (segs.length) store.setCell(keyOf(cell), segs);
+        } catch {}
+      });
+      hooks.drop.push((cell) => {
+        try {
+          store.dropCell(keyOf(cell));
+        } catch {}
+      });
+      if (Array.isArray(CITY?.ponds)) store.setPonds(CITY.ponds);
+      try {
+        const res = await fetch('data/river.json');
+        if (res.ok) store.setRiver(decodeRiver(await res.json()));
+      } catch {}
+    };
+    bootMinimap().catch(() => {});
+  } catch {}
+
+  // ===== the Settings button + drawer (mutually exclusive with the Passport and Activities overlays) =====
+  const settingsBtn = el('button', 'settingsBtn', null, '⚙');
+  settingsBtn.type = 'button';
+  settingsBtn.setAttribute('aria-haspopup', 'dialog');
+  settingsBtn.setAttribute('aria-expanded', 'false');
+  settingsBtn.setAttribute('aria-label', 'Open settings');
+  body.append(settingsBtn);
+
+  const settingsDrawer = el('aside', 'settingsDrawer');
+  settingsDrawer.setAttribute('aria-label', 'Settings');
+  settingsDrawer.hidden = true;
+  const sHead = el('div', null, 'dHead'),
+    sTitle = el('h2', null, null, 'Settings'),
+    sClose = el('button', 'settingsClose', null, '×');
+  sClose.type = 'button';
+  sClose.setAttribute('aria-label', 'Close settings');
+  sHead.append(sTitle, sClose);
+
+  // quality presets — applied through the engine's own Q + resize (the same module ui.js already uses)
+  const qGroup = el('div', 'setGroup');
+  qGroup.append(el('h3', null, null, 'Quality'));
+  const qBtns = {};
+  for (const [key, preset] of Object.entries(QUALITY_PRESETS)) {
+    const b = el('button', null, 'setOpt', preset.label);
+    b.type = 'button';
+    b.setAttribute('aria-pressed', 'false');
+    b.onclick = () => applyQuality(key, true);
+    qBtns[key] = b;
+    qGroup.append(b);
+  }
+
+  // touch controls toggle: Auto (coarse pointer or a narrow window), Always On, Off
+  const tGroup = el('div', 'setGroup');
+  tGroup.append(el('h3', null, null, 'Touch controls'));
+  const tBtns = {};
+  for (const [key, label] of [
+    ['auto', 'Auto'],
+    ['on', 'Always On'],
+    ['off', 'Off'],
+  ]) {
+    const b = el('button', null, 'setOpt', label);
+    b.type = 'button';
+    b.setAttribute('aria-pressed', 'false');
+    b.onclick = () => {
+      setTouchMode(key);
+      try {
+        localStorage.setItem('bodhgaya-touch', key);
+      } catch {}
+    };
+    tBtns[key] = b;
+    tGroup.append(b);
+  }
+  settingsDrawer.append(sHead, qGroup, tGroup);
+  body.append(settingsDrawer);
+
+  let settingsOpen = false;
+  const openSettings = () => {
+    closeDrawer();
+    menu?.close?.();
+    settingsOpen = true;
+    settingsDrawer.hidden = false;
+    requestAnimationFrame(() => settingsDrawer.classList.add('in'));
+    settingsBtn.setAttribute('aria-expanded', 'true');
+  };
+  closeSettings = () => {
+    if (!settingsOpen) return;
+    settingsOpen = false;
+    settingsDrawer.classList.remove('in');
+    setTimeout(() => {
+      if (!settingsOpen) settingsDrawer.hidden = true;
+    }, 320);
+    settingsBtn.setAttribute('aria-expanded', 'false');
+  };
+  settingsBtn.onclick = () => {
+    if (settingsOpen) closeSettings();
+    else openSettings();
+    settingsBtn.blur();
+  };
+  sClose.onclick = () => closeSettings();
+  // Esc closes the Settings drawer in the capture phase, before the window-level street/map handlers
+  document.addEventListener(
+    'keydown',
+    (e) => {
+      if (e.key === 'Escape' && settingsOpen) {
+        e.stopPropagation();
+        e.preventDefault();
+        closeSettings();
+      }
+    },
+    true,
+  );
+
+  // ---- quality presets: mutate the engine's Q, resize, persist the key, toast ----
+  let qualityKey = 'balanced';
+  try {
+    qualityKey = localStorage.getItem('bodhgaya-quality') || 'balanced';
+  } catch {}
+  const paintQuality = () => {
+    for (const [k, b] of Object.entries(qBtns)) b.setAttribute('aria-pressed', String(k === qualityKey));
+  };
+  const applyQuality = async (key, tell) => {
+    const preset = QUALITY_PRESETS[key];
+    if (!preset) return;
+    qualityKey = key;
+    paintQuality();
+    try {
+      const { Q, resize } = await import('../../engine.js');
+      Q.scale = Math.min(preset.scale, window.devicePixelRatio || 1); // never render above the screen's pixels
+      Q.shadow = preset.shadow;
+      Q.mirror = preset.mirror;
+      Q.taa = preset.taa;
+      Q.trees = preset.trees;
+      resize(window.innerWidth, window.innerHeight);
+      try {
+        localStorage.setItem('bodhgaya-quality', key);
+      } catch {}
+      if (tell) showToast(`Quality: ${preset.label}`, { gold: false, ms: 2000 });
+    } catch {
+      if (tell) showToast('Could not change quality.', { gold: false, ms: 2000 });
+    }
+  };
+  paintQuality();
+  // a saved preset applies on boot too — unless the URL explicitly overrides quality (?q=), which always wins
+  try {
+    if (qualityKey && QUALITY_PRESETS[qualityKey] && !new URLSearchParams(location.search).has('q'))
+      applyQuality(qualityKey, false);
+  } catch {}
+
+  // ---- the touch-controls preference ----
+  let touchMode = 'auto';
+  try {
+    touchMode = localStorage.getItem('bodhgaya-touch') || 'auto';
+  } catch {}
+  if (!['auto', 'on', 'off'].includes(touchMode)) touchMode = 'auto';
+  const touchAllowed = () =>
+    touchMode === 'on' ||
+    (touchMode === 'auto' && (window.matchMedia?.('(pointer: coarse)').matches || window.innerWidth <= 768));
+  const setTouchMode = (key) => {
+    touchMode = key;
+    paintTouchMode();
+  };
+  const paintTouchMode = () => {
+    for (const [k, b] of Object.entries(tBtns)) b.setAttribute('aria-pressed', String(k === touchMode));
+    updateTouchVisibility();
+  };
+
+  // ===== the mobile touch controls: a virtual thumbstick bottom-left, action buttons bottom-right =====
+  const touchPad = el('div', 'touchPad'),
+    touchKnob = el('div', 'touchKnob');
+  touchPad.append(touchKnob);
+  touchPad.hidden = true;
+  body.append(touchPad);
+
+  const touchBtns = el('div', 'touchBtns');
+  touchBtns.hidden = true;
+  const mkTouchBtn = (id, label, aria) => {
+    const b = el('button', id, null, label);
+    b.type = 'button';
+    b.setAttribute('aria-label', aria);
+    return b;
+  };
+  const brakeBtn = mkTouchBtn('touchBrake', 'Brake', 'Brake (hold)'),
+    touchHornBtn = mkTouchBtn('touchHorn', 'Horn', 'Sound the horn'),
+    sprintBtn = mkTouchBtn('touchSprint', 'Sprint', 'Sprint (hold)');
+  touchBtns.append(brakeBtn, touchHornBtn, sprintBtn);
+  body.append(touchBtns);
+
+  const STICK_R = 40; // px of travel for full deflection — matches clampStick's default maxR
+  let stickId = null,
+    stickVec = { x: 0, y: 0 },
+    brakeHeld = false,
+    sprintHeld = false;
+
+  // every send composes the FULL current input for the mode, so it stays correct whether setMobileInput
+  // replaces or merges: Drive { throttle, steer }, Walk { f, r, sprinting } (WO-049's signature)
+  const sendInput = () => {
+    const mode = getMode();
+    if (mode === 'drive') mobileInput({ throttle: brakeHeld ? -1 : -stickVec.y, steer: -stickVec.x });
+    else if (mode === 'walk') mobileInput({ f: -stickVec.y, r: stickVec.x, sprinting: sprintHeld });
+    else mobileInput(null);
+  };
+  // pointer up / cancel: reset to null once nothing is held any more, else recompose without the released control
+  const releaseInput = () => {
+    if (stickId === null && !brakeHeld && !sprintHeld) mobileInput(null);
+    else sendInput();
+  };
+
+  const stickMove = (e) => {
+    if (e.pointerId !== stickId) return;
+    const rect = touchPad.getBoundingClientRect(),
+      v = clampStick(
+        e.clientX - (rect.left + rect.width / 2),
+        e.clientY - (rect.top + rect.height / 2),
+        STICK_R,
+      );
+    stickVec = v;
+    touchKnob.style.transform = `translate(${(v.x * STICK_R).toFixed(1)}px, ${(v.y * STICK_R).toFixed(1)}px)`;
+    sendInput();
+  };
+  touchPad.addEventListener('pointerdown', (e) => {
+    if (stickId !== null) return;
+    stickId = e.pointerId;
+    try {
+      touchPad.setPointerCapture(e.pointerId);
+    } catch {}
+    e.preventDefault();
+    stickMove(e);
+  });
+  touchPad.addEventListener('pointermove', stickMove);
+  const stickEnd = (e) => {
+    if (e.pointerId !== stickId) return;
+    stickId = null;
+    stickVec = { x: 0, y: 0 };
+    touchKnob.style.transform = '';
+    releaseInput();
+  };
+  touchPad.addEventListener('pointerup', stickEnd);
+  touchPad.addEventListener('pointercancel', stickEnd);
+
+  const holdBtn = (btn, set) => {
+    btn.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      set(true);
+      sendInput();
+    });
+    const up = () => {
+      set(false);
+      releaseInput();
+    };
+    btn.addEventListener('pointerup', up);
+    btn.addEventListener('pointercancel', up);
+  };
+  holdBtn(brakeBtn, (v) => (brakeHeld = v));
+  holdBtn(sprintBtn, (v) => (sprintHeld = v));
+  touchHornBtn.onclick = () => {
+    horn();
+    touchHornBtn.blur();
+  };
+
+  updateTouchVisibility = () => {
+    const mode = getMode(),
+      on = mode === 'walk' || mode === 'drive',
+      show = on && touchAllowed();
+    touchPad.hidden = !show;
+    touchBtns.hidden = !show;
+    brakeBtn.hidden = mode !== 'drive';
+    touchHornBtn.hidden = mode !== 'drive';
+    sprintBtn.hidden = mode !== 'walk';
+    if (!show) {
+      // leaving Walk/Drive (or switching the preference off) always resets the street input
+      stickId = null;
+      stickVec = { x: 0, y: 0 };
+      brakeHeld = sprintHeld = false;
+      touchKnob.style.transform = '';
+      if (!on) mobileInput(null);
+    }
+  };
+  paintTouchMode();
 
   // ---- Photo & Share, inside the #look bar ----
   const shareBtn = el('button', 'shareBtn', null, 'Share'),
@@ -403,8 +718,11 @@ export function initGameHud({
   body.append(streetPill);
 
   const radar = el('canvas', 'streetRadar');
-  radar.width = 110;
-  radar.height = 110;
+  // WO-050: 132 x 132 CSS px (style.css sets the display size), with a retina backing store capped at 2x
+  const RADAR_CSS = 132,
+    RADAR_DPR = Math.min(window.devicePixelRatio || 1, 2);
+  radar.width = Math.round(RADAR_CSS * RADAR_DPR);
+  radar.height = Math.round(RADAR_CSS * RADAR_DPR);
   radar.hidden = true;
   radar.setAttribute('aria-hidden', 'true');
   body.append(radar);
@@ -426,6 +744,8 @@ export function initGameHud({
     streetPill.hidden = !on;
     radar.hidden = !on;
     hornBtn.hidden = mode !== 'drive';
+    if (!on) mobileInput(null); // WO-050: never leave stale touch input behind when leaving Walk/Drive
+    updateTouchVisibility(); // WO-050: the touch controls follow the mode and the touch preference
   };
   modeChanges.push?.(paintMode);
   paintMode(getMode());
@@ -434,16 +754,84 @@ export function initGameHud({
   const RANGE = 600; // metres from the player to the radar rim; beyond it, dots clamp to the rim
   const drawRadar = (t, deg) => {
     if (!rg) return;
-    const cx = 55,
-      cy = 55,
-      R = 40,
-      Rim = 46,
+    const cx = 66,
+      cy = 66,
+      R = 52,
+      Rim = 60,
       now = performance.now();
-    rg.clearRect(0, 0, 110, 110);
+    rg.setTransform(RADAR_DPR, 0, 0, RADAR_DPR, 0, 0);
+    rg.clearRect(0, 0, RADAR_CSS, RADAR_CSS);
     rg.fillStyle = 'rgba(10, 14, 20, 0.55)';
     rg.beginPath();
     rg.arc(cx, cy, Rim, 0, Math.PI * 2);
     rg.fill();
+
+    // ---- WO-050: the heading-up world layer — river, pond, corridor and live town roads, clipped to the
+    // dish. Canvas 2D rotate() turns clockwise on screen (+y down), so rotate(-deg) swings the world
+    // counter-clockwise as the heading rises: at deg = 0 north (0, -1) points UP; at deg = 90 (east) east
+    // (+1, 0) points UP and north (0, -1) maps to (-1, 0), the LEFT — the heading-up contract exactly.
+    if (store) {
+      rg.save();
+      rg.beginPath();
+      rg.arc(cx, cy, Rim, 0, Math.PI * 2);
+      rg.clip();
+      rg.translate(cx, cy);
+      rg.rotate((-deg * Math.PI) / 180);
+      rg.scale(R / RANGE, R / RANGE);
+      rg.translate(-t.x, -t.z);
+      const wm = (px) => (px * RANGE) / R; // screen px -> world metres at this zoom (for line widths)
+      rg.lineCap = 'round';
+      rg.lineJoin = 'round';
+
+      // 1. the Falgu river: a warm translucent golden sandbar ribbon (#b89762, half width * 1.4) with a
+      //    thin blue-grey centre channel line
+      for (const line of store.river) {
+        for (let i = 0; i + 1 < line.length; i++) {
+          const [x0, z0, h0] = line[i],
+            [x1, z1, h1] = line[i + 1];
+          rg.strokeStyle = 'rgba(184, 151, 98, 0.5)';
+          rg.lineWidth = ((h0 + h1) / 2) * 1.4;
+          rg.beginPath();
+          rg.moveTo(x0, z0);
+          rg.lineTo(x1, z1);
+          rg.stroke();
+        }
+        if (line.length > 1) {
+          rg.strokeStyle = 'rgba(130, 150, 170, 0.85)';
+          rg.lineWidth = wm(1.1);
+          rg.beginPath();
+          line.forEach(([x, z], i) => (i ? rg.lineTo(x, z) : rg.moveTo(x, z)));
+          rg.stroke();
+        }
+      }
+
+      // 2. the Muchalinda Sarovar pond: a cool reflective blue-slate ellipse (#3d6478)
+      rg.fillStyle = 'rgba(61, 100, 120, 0.85)';
+      for (const [ponX, ponZ, hw, hh] of store.ponds) {
+        rg.beginPath();
+        rg.ellipse(ponX, ponZ, hw, hh, 0, 0, Math.PI * 2);
+        rg.fill();
+      }
+
+      // 3. the Mahabodhi East Approach Corridor: a warm sandstone accent strip (#c9a06a)
+      rg.fillStyle = 'rgba(201, 160, 106, 0.9)';
+      rg.fillRect(863, 225.2, 936 - 863, 240.0 - 225.2);
+
+      // 4. the live town roads near the player: wider and bright for main roads (c <= 2), crisp and
+      //    subtle for the rest (c 3..6)
+      for (const s of store.getNearSegments(t.x, t.z, RANGE * 1.2)) {
+        const main = s.c <= 2;
+        rg.strokeStyle = main ? '#9aa6b5' : '#5f6b7a';
+        rg.lineWidth = main ? Math.max(s.w, wm(1.7)) : Math.max(s.w * 0.7, wm(0.9));
+        rg.beginPath();
+        rg.moveTo(s.x0, s.z0);
+        rg.lineTo(s.x1, s.z1);
+        rg.stroke();
+      }
+      rg.restore();
+    }
+
+    // ---- back in screen space: the rim, the turning N tick, the dots, the lotus, the player arrow ----
     rg.strokeStyle = 'rgba(255, 255, 255, 0.35)';
     rg.lineWidth = 1.5;
     rg.beginPath();
@@ -456,7 +844,7 @@ export function initGameHud({
     // the north tick on the rim, turning as the player turns
     const [nx, ny] = pt(0, Rim);
     rg.fillStyle = '#ff4f9d';
-    rg.font = '600 10px Kanit, sans-serif';
+    rg.font = '600 11px Kanit, sans-serif';
     rg.textAlign = 'center';
     rg.textBaseline = 'middle';
     rg.fillText('N', nx, ny);
@@ -469,7 +857,7 @@ export function initGameHud({
         [px, py] = pt(bearingDegrees(dx, dz), d >= RANGE ? R : Math.max(3, (d / RANGE) * R));
       rg.fillStyle = '#ffd766';
       rg.beginPath();
-      rg.arc(px, py, 2.4, 0, Math.PI * 2);
+      rg.arc(px, py, 2.6, 0, Math.PI * 2);
       rg.fill();
     }
     // the nearest uncollected lotus: a pulsing amber diamond
@@ -480,7 +868,7 @@ export function initGameHud({
         d = Math.hypot(dx, dz),
         [px, py] = pt(bearingDegrees(dx, dz), d >= RANGE ? R : Math.max(5, (d / RANGE) * R)),
         pulse = 0.5 + 0.5 * Math.sin(now / 190),
-        r = 3 + pulse * 1.6;
+        r = 3.4 + pulse * 1.8;
       rg.save();
       rg.translate(px, py);
       rg.rotate(Math.PI / 4);
@@ -491,9 +879,9 @@ export function initGameHud({
     // the player arrow, fixed at the centre pointing up
     rg.fillStyle = '#fff';
     rg.beginPath();
-    rg.moveTo(cx, cy - 6.5);
-    rg.lineTo(cx - 4.5, cy + 5);
-    rg.lineTo(cx + 4.5, cy + 5);
+    rg.moveTo(cx, cy - 8);
+    rg.lineTo(cx - 5.5, cy + 6);
+    rg.lineTo(cx + 5.5, cy + 6);
     rg.closePath();
     rg.fill();
   };

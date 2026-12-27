@@ -667,6 +667,117 @@ const pavers = (b) => {
   }
 };
 
+// ---- part 1b (WO-048, Tier 4D): the stepped sandstone bridge ramp off the East Gate outer landing ----
+//
+// The WO-046 Rapier collider ramp ('mahabodhi:east-corridor-ramp') already carries Walk and Drive smoothly down
+// from the East Gate outer landing (scene x = 859.3, y = 1.55) to the corridor walk (x = 862.8, y = 0.05) across
+// the 7.2 m lane z = 229.0..236.2; this is its visible masonry. Seven solid weathered-sandstone treads,
+// td = 0.5 m, descend evenly from y = 1.55 to y = 0.05, each reaching 0.05 m into its downhill neighbour so no
+// two visible faces are ever coplanar (the same burial trick as the WO-026 gate flight), and two low cheek walls
+// flank the lane, their CURB_A coping stepping down from y = 2.05 to y = 0.45, clear of the central 7.2 m.
+// Everything merges into the 'mahabodhi corridor' mesh: zero extra draw calls and free static sun shadows.
+// The WO-031 prayer-flag string at x = 862 (poles at z = 224 / 241) clears the cheek walls (z = 228.75 / 236.45)
+// by over 4.5 m.
+
+const RAMP = {
+  x0: 859.3, // the East Gate outer landing edge (the WO-026 landing, top y = 1.55, ends here)
+  x1: 862.8, // the corridor walk connection (the WO-046 collider ramp foot)
+  y0: 1.55,
+  y1: 0.05,
+  z0: 229.0, // the 7.2 m central lane, exactly the WO-046 collider's z = 232.6 +/- 3.6
+  z1: 236.2,
+  treads: 7,
+  cheekZ: [228.75, 236.45], // cheek-wall centrelines, 0.35 m thick, clear of the lane
+  cheekY0: 2.05, // coping top at the landing end
+  cheekY1: 0.45, // coping top at the corridor end
+};
+
+// one solid tread from the buried base y = -0.03 up to its walking top: the top face in `topCol` (PAVE_A/B/C
+// alternating), every vertical face — above all the downhill riser — in SLAB_SIDE
+const tread = (b, xa, xb, top, topCol) => {
+  const { z0, z1 } = RAMP,
+    yb = -0.03;
+  b.face(
+    [
+      [xa, top, z0],
+      [xb, top, z0],
+      [xb, top, z1],
+      [xa, top, z1],
+    ],
+    [0, 1, 0],
+    topCol,
+  );
+  b.face(
+    [
+      [xb, yb, z0],
+      [xb, yb, z1],
+      [xb, top, z1],
+      [xb, top, z0],
+    ],
+    [1, 0, 0],
+    SLAB_SIDE,
+  ); // the downhill riser
+  b.face(
+    [
+      [xa, yb, z0],
+      [xa, yb, z1],
+      [xa, top, z1],
+      [xa, top, z0],
+    ],
+    [-1, 0, 0],
+    SLAB_SIDE,
+  ); // the uphill face, buried in the neighbour above
+  for (const [z, out] of [
+    [z0, [0, 0, -1]],
+    [z1, [0, 0, 1]],
+  ])
+    b.face(
+      [
+        [xa, yb, z],
+        [xb, yb, z],
+        [xb, top, z],
+        [xa, top, z],
+      ],
+      out,
+      SLAB_SIDE,
+    ); // the long flanking sides
+  b.face(
+    [
+      [xa, yb, z0],
+      [xb, yb, z0],
+      [xb, yb, z1],
+      [xa, yb, z1],
+    ],
+    [0, -1, 0],
+    SLAB_SIDE,
+  ); // the buried bottom
+};
+
+// one cheek-wall segment: a SLAB_SIDE body course inset 0.01 m at each end (neighbouring segments never share
+// a face plane) under a CURB_A coping cap that overhangs 0.02 m in z and overlaps the body 0.02 m vertically,
+// so no two faces of the wall are coplanar either
+const cheekSeg = (b, xa, xb, zc, top) => {
+  const yb = -0.03,
+    t = 0.175; // half the 0.35 m wall thickness
+  box(b, (xa + xb) / 2, (yb + top - 0.1) / 2, zc, (xb - xa) / 2 - 0.01, (top - 0.1 - yb) / 2, t, 0, SLAB_SIDE);
+  box(b, (xa + xb) / 2, top - 0.06, zc, (xb - xa) / 2, 0.06, t + 0.02, 0, CURB_A);
+};
+
+// the whole ramp: 7 treads + 2 x 7 cheek segments, baked into the corridor's static builder
+const bridgeRamp = (b) => {
+  const { x0, x1, y0, y1, treads, cheekZ, cheekY0, cheekY1 } = RAMP,
+    td = (x1 - x0) / treads, // 0.5 m
+    PAVE = [PAVE_A, PAVE_B, PAVE_C];
+  for (let i = 0; i < treads; i++) {
+    const xa = x0 + i * td,
+      xb = xa + td + 0.05, // 0.05 m into the downhill neighbour: no coplanar faces
+      top = y0 - (i * (y0 - y1)) / (treads - 1), // evenly from y = 1.55 down to y = 0.05
+      ctop = cheekY0 - (i * (cheekY0 - cheekY1)) / (treads - 1); // the coping steps 2.05 -> 0.45
+    tread(b, xa, xb, top, PAVE[i % 3]);
+    for (const zc of cheekZ) cheekSeg(b, xa, xb, zc, ctop);
+  }
+};
+
 // ---- part 2: striped Indian police barricades ----
 
 // one steel crowd barrier, length 2.4 m along local X, 1.05 m tall, standing at y0; the rails and infill bars
@@ -1143,6 +1254,7 @@ function buildGeometry() {
     G = builder(),
     F = builder();
   pavers(S);
+  bridgeRamp(S); // WO-048: the stepped sandstone bridge ramp down from the East Gate outer landing
   for (const [x, z, yaw, pair] of BARRICADES)
     barricade(S, x, z, yaw, WALK.y, pair === 0 ? YELLOW : BLUE, pair === 0 ? DARK : WHITE);
   const STALL_FNS = [stallFlower, stallChai, stallBeads];
