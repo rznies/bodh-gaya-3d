@@ -26,6 +26,7 @@ THEMES = [
     ("base", "infrastructure"),
     ("base", "land_use"),
     ("divisions", "division_area"),
+    ("places", "place"),
 ]
 # Countries and territories that drive on the left, to check the setting against the map
 LEFT = set(
@@ -62,7 +63,8 @@ def run(city):
             near = (side("xmin") < E) & (side("xmax") > W) & (side("ymin") < N) & (side("ymax") > S)
             inside &= near | (pc.subtract(side("xmax"), side("xmin")) > 0.02) | (pc.subtract(side("ymax"), side("ymin")) > 0.02)
         d = ds.dataset(f"{BUCKET}/release/{release}/theme={theme}/type={kind}/", filesystem=s3, format="parquet")
-        columns = [c for c in d.schema.names if c not in DROP]
+        drop = DROP - {"sources"} if kind == "place" else DROP  # places keep their sources for provenance
+        columns = [c for c in d.schema.names if c not in drop]
 
         def read(file):
             # each file as a set of its own: together they would keep gigabytes of tables of contents in memory
