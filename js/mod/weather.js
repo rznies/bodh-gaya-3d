@@ -8,6 +8,7 @@
 //   addLights(pos, col, { height, power })   more lamps that should streak on wet ground (the street lamps are found by themselves)
 //   lensDrops(0..1)      beads of water on the camera
 import { G, Q, camera } from '../engine.js';
+import { CITY } from '../city.js';
 import { hooks, later } from '../hooks.js';
 import {
   addLights,
@@ -160,6 +161,13 @@ export function init({ still }) {
   if (!still) warm(later);
   if (k === 'auto') auto();
   else if (STATE[k]) set(k, 0);
+  // Bodh Gaya only (WO-016): then the real sky over the town, read key-free from Open-Meteo. A dynamic import so
+  // no other city ever loads it, and swallowed whole: offline or a broken answer must never delay or break
+  // startup. An explicit ?w= or a still render keeps its own weather.
+  if (CITY.id === 'bodh-gaya' && !still && !k)
+    import('../extras/bodhgaya/live-weather.js')
+      .then((m) => m.startLiveWeather({ setWeather: set }))
+      .catch(() => {});
 }
 let gust = 0;
 export function update(dt, eye = camera.position) {

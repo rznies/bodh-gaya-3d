@@ -7,13 +7,14 @@
 import * as E from '../engine.js';
 import { hooks } from '../hooks.js';
 import { roads, roadPoint } from '../props.js';
+import { CITY } from '../city.js';
 const { sin, cos, exp, max, min, hypot, random, PI, sqrt, pow } = Math,
   cl = (x, a = 0, b = 1) => max(a, min(b, x)),
   ss = (a, b, x) => ((x = cl((x - a) / (b - a))), x * x * (3 - 2 * x)),
   rnd = (a, b) => a + random() * (b - a);
 export let playing = false,
   failed = false;
-export const probe = { an: null, level: {}, claps: 0, trains: 0 };
+export const probe = { an: null, level: {}, claps: 0, trains: 0, bells: 0 };
 let ctx, master, wet, bed, noise;
 let mods = null,
   vol = 0.8;
@@ -374,6 +375,53 @@ export function thunder(dist = 1500, power = 0.6, wait = 0, at) {
   }
   g.gain.setTargetAtTime(0, t + len * 0.84, len * 0.04);
 }
+// The sacred places a temple bell belongs to (WO-016): CITY.spots whose id or name says mahabodhi, temple,
+// monastery, stupa or buddha, held as scene points [x, z]: x is east, z is minus north. A city with no such
+// spots keeps its silence.
+let sacred = null;
+const SACRED = /mahabodhi|temple|monastery|stupa|buddha/i;
+function sacredSpots() {
+  if (!sacred) {
+    sacred = [];
+    for (const s of CITY.spots || []) if (SACRED.test(s[0] + ' ' + s[1])) sacred.push([s[3], -s[4]]);
+  }
+  return sacred;
+}
+// A bronze temple bell, struck now and then near the sacred places: three sine partials, a fundamental near
+// 216 Hz and the 2.76x and 5.40x overtones cast bronze actually rings with, each dying away exponentially, the
+// high ones sooner, sent to the street and into the reverb. No recording, like every sound here. The parameter
+// is called gain, so the gain() helper is shadowed inside: the few nodes are made by hand.
+const BELL = [
+  [1, 1, 3.8], // the fundamental: the long ring
+  [2.76, 0.4, 2.3], // first overtone
+  [5.4, 0.16, 1.2], // second overtone, gone in a moment
+];
+export function bell(gain = 0.08) {
+  if (!playing || !ctx) return;
+  probe.bells++;
+  const t = ctx.currentTime + 0.03,
+    f = 216 * rnd(0.98, 1.02),
+    out = ctx.createGain(),
+    send = ctx.createGain();
+  out.gain.value = 1;
+  send.gain.value = 0.45;
+  out.connect(pan(rnd(-0.3, 0.3), master));
+  out.connect(send);
+  send.connect(wet);
+  for (const [k, a, dec] of BELL) {
+    const o = ctx.createOscillator(),
+      g = ctx.createGain();
+    o.type = 'sine';
+    o.frequency.value = f * k;
+    o.connect(g);
+    g.connect(out);
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(gain * a, t + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dec);
+    o.start(t);
+    o.stop(t + dec + 0.05);
+  }
+}
 // the tuk-tuk: a two-stroke that putters, and under it the breath of the jets
 function motor() {
   const m = (v.motor = { out: gain(0, bed) });
@@ -521,6 +569,7 @@ function follow(eye) {
 let sense = 0,
   nextCar = 2,
   nextTrain = 6,
+  nextBell = 12,
   R = { sum: 0, d: 1e9 },
   T = { sum: 0, d: 1e9 },
   W = 0,
@@ -534,6 +583,7 @@ export function update(dt, eye) {
     s = b?.state;
   nextCar -= dt;
   nextTrain -= dt;
+  nextBell -= dt;
   swell += dt;
   if ((sense -= dt) > 0) return;
   sense = 0.15;
@@ -584,6 +634,15 @@ export function update(dt, eye) {
   if (nextCar < 0) {
     nextCar = rnd(1.2, 4) / quiet;
     if (R.d < 70) passby(R, n.wet);
+  }
+  // a bronze temple bell now and then, only within earshot of the sacred places (WO-016)
+  if (nextBell < 0) {
+    nextBell = rnd(14, 26);
+    for (const [x, z] of sacredSpots())
+      if (hypot(eye.x - x, y, eye.z - z) < 550) {
+        bell();
+        break;
+      }
   }
   if (mods?.rail?.trains) follow(eye);
   else if (nextTrain < 0) {
