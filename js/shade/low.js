@@ -9,6 +9,9 @@ import { CITY } from '../city.js';
 export const YAOWARAT = CITY.neon || [];
 // The old town: here nearly every mid-sized footprint is a row of shophouses.
 export const TOWN = CITY.oldTown || [0, 0, 0];
+// WO-015: Bihar's sun-baked plaster, weathered slab bands and road-dust wall feet, only for the Indian city;
+// anywhere else keeps the original palette and wall shading byte for byte.
+const BIHAR = CITY.id === 'bodh-gaya';
 
 // ---- the same layout for JavaScript ----
 const uh = (x) => {
@@ -133,6 +136,51 @@ vec3 neonSpill(vec3 P, vec3 N) {
   : `bool onYaowarat(vec2 p, vec2 n) { return false; }
 vec3 neonSpill(vec3 P, vec3 N) { return vec3(0.); }`;
 export const IN_TOWN = `bool inTown(vec2 p) { return length(p - vec2(${f(TOWN[0])}, ${f(-TOWN[1])})) < ${f(TOWN[2])}; }`;
+// the plaster palette as the GLSL ternary chain house_paint() walks: Bihar's sun-baked ochre, cream, terracotta and
+// faded blue instead of the original mix (WO-015)
+const HOUSE_PAINT = BIHAR
+  ? `vec3 house_paint(float r) {
+  r *= 13.;
+  return r < 2.    ? vec3(.80, .73, .58)
+         : r < 3.  ? vec3(.72, .67, .56)
+         : r < 4.  ? vec3(.83, .62, .32)
+         : r < 5.  ? vec3(.55, .66, .48)
+         : r < 6.  ? vec3(.76, .50, .38)
+         : r < 7.  ? vec3(.45, .58, .68)
+         : r < 8.  ? vec3(.85, .81, .71)
+         : r < 9.  ? vec3(.77, .68, .45)
+         : r < 10. ? vec3(.53, .49, .43)
+         : r < 11. ? vec3(.71, .42, .25)
+         : r < 12. ? vec3(.82, .75, .64)
+                   : vec3(.36, .55, .54);
+}`
+  : `vec3 house_paint(float r) {
+  r *= 13.;
+  return r < 2.    ? vec3(.78, .74, .64)
+         : r < 3.  ? vec3(.70, .70, .67)
+         : r < 4.  ? vec3(.80, .64, .36)
+         : r < 5.  ? vec3(.50, .70, .55)
+         : r < 6.  ? vec3(.78, .54, .47)
+         : r < 7.  ? vec3(.44, .63, .74)
+         : r < 8.  ? vec3(.84, .83, .80)
+         : r < 9.  ? vec3(.74, .70, .46)
+         : r < 10. ? vec3(.48, .47, .45)
+         : r < 11. ? vec3(.68, .44, .28)
+         : r < 12. ? vec3(.80, .76, .72)
+                   : vec3(.33, .58, .55);
+}`;
+// road dust splashed up the wall foot (0..1.4 m) and a weathered band along each floor slab, on plaster walls only
+// (WO-015). Pure arithmetic — h21, no texture fetch, no derivatives — so it is safe inside any branch; a no-op elsewhere.
+const SUNBAKE = BIHAR
+  ? `vec3 sunbake(vec3 a, float u, float v, float s, float g0, float fh) {
+  float n = h21(vec2(floor(u * 2.9), floor(u * .37)) + s * 17.);
+  float foot = 1. - smoothstep(.10, 1.4, v + (n - .5) * .6);
+  a = mix(a, a * vec3(.92, .86, .76) + vec3(.04, .03, .015), foot * .45);
+  float sv = v - g0, slab = abs(fract(sv / fh + .5) - .5) * fh;
+  a *= 1. - .13 * (1. - smoothstep(.03, .16, slab)) * smoothstep(.5, 1.5, sv) * (.75 + .5 * n);
+  return a;
+}`
+  : `vec3 sunbake(vec3 a, float u, float v, float s, float g0, float fh) { return a; }`;
 export const LOW_FN = `
 uniform sampler2D tShop, tBoard;  // shop interiors and shop signs, drawn on canvases by js/mod/signs.js
 uint uh(uint x) {
@@ -171,21 +219,8 @@ int upperStyle(float r, bool town, float H) {
 float span(float x, float a, float b, float w) { return clamp(min(x - a, b - x) / w + .5, 0., 1.); }
 float lines(float x, float half_, float w) { return pulse(x + half_, 0., 2. * half_, w); }  // lines centred on whole numbers
 float rect(vec2 p, vec4 r, vec2 w) { return span(p.x, r.x, r.z, w.x) * span(p.y, r.y, r.w, w.y); }
-vec3 house_paint(float r) {
-  r *= 13.;
-  return r < 2.    ? vec3(.78, .74, .64)
-         : r < 3.  ? vec3(.70, .70, .67)
-         : r < 4.  ? vec3(.80, .64, .36)
-         : r < 5.  ? vec3(.50, .70, .55)
-         : r < 6.  ? vec3(.78, .54, .47)
-         : r < 7.  ? vec3(.44, .63, .74)
-         : r < 8.  ? vec3(.84, .83, .80)
-         : r < 9.  ? vec3(.74, .70, .46)
-         : r < 10. ? vec3(.48, .47, .45)
-         : r < 11. ? vec3(.68, .44, .28)
-         : r < 12. ? vec3(.80, .76, .72)
-                   : vec3(.33, .58, .55);
-}
+${HOUSE_PAINT}
+${SUNBAKE}
 vec3 wood_paint(float r) {
   return r < .22   ? vec3(.10, .22, .16)
          : r < .40 ? vec3(.26, .13, .06)
@@ -357,6 +392,7 @@ vec3 shopWall(vec3 P, vec3 N, vec3 V, vec3 T, vec3 dT, float u, float v, float w
         a = mix(a, signCell(floor(h11(s * 7.) * 48.), q, gx / (r.zw - r.xy), gy / (r.zw - r.xy)).rgb * .8, .72 * smoothstep(.62, .42, ns(vec2(u, v) * .12).r));
     }
     a = weather(a, u, v, H, s, 0., 1.15);
+    a = sunbake(a, u, v, s, g0, fh);
     vec2 c = vec2((u + wl * .5) / 3.7, (v - 1.) / fh), ci = floor(c), cf = fract(c) * vec2(3.7, fh);
     float cr = h21(ci + s * 37.);
     vec4 r = vec4(1.4, .5, 2.25, 1.5);
@@ -396,6 +432,7 @@ vec3 shopWall(vec3 P, vec3 N, vec3 V, vec3 T, vec3 dT, float u, float v, float w
   }
   float ledge = up ? smoothstep(fh * .62, fh * .95, Y) + smoothstep(1.2, .7, Y) * .6 : 0.;
   wall = weather(wall, u, v, H, s, ledge, uf(key, 6U) * .75 + .35);
+  wall = sunbake(wall, u, v, s, g0, fh);
   o.alb = wall;
   o.ao = mix(.62, 1., smoothstep(0., 5., v));
 
@@ -704,6 +741,7 @@ vec3 houseWall(vec3 P, vec3 N, vec3 V, vec3 T, vec3 dT, float u, float v, float 
     a = mix(a, vec3(.42, .34, .27) * (.8 + .4 * h21(floor(vec2(u / .3 + .5 * mod(floor(v / .1), 2.), v / .1)))), step(v, 1.) * .8);
   }
   a = weather(a, u, v, H, s, smoothstep(fh * .75, fh, Y), .55);
+  a = sunbake(a, u, v, s, 0., fh);
   a = mix(a, vec3(.62, .60, .56), span(Y, -.02, .10, w.y) * step(.5, j) * .6);
   float kind = uf(key, 1U), r = uf(key, 2U);
   bool tallw = j < .5 && kind > .80;  // a door or a sliding window down to the floor

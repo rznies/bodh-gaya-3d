@@ -857,22 +857,23 @@ const SPEC = {
 const WARES = new Set(['fruit', 'shelf', 'cartons', 'fridge', 'table', 'tyres', 'rack', 'dummies']);
 // what each kind of shop puts out, in the order of ROOMS in shopart.js: noodles, pharmacy, gold, tailor, hardware, phones, grocery, massage,
 // home, garage, cafe, store, herbs, clothes, karaoke, clinic
+// WO-015: no Bangkok-style 'fridge' drink coolers outside Bodh Gaya shops — chai tables, fruit and cartons instead
 const OUTSIDE = [
-  ['table', 'table', 'fridge'],
+  ['table', 'table'],
   [],
   [],
   ['dummies', 'dummies', 'rack'],
   ['shelf', 'cartons', 'tyres'],
-  ['fridge'],
-  ['fruit', 'fridge', 'cartons', 'shelf'],
+  [],
+  ['fruit', 'cartons', 'shelf'],
   [],
   ['cartons'],
   ['tyres'],
-  ['table', 'fridge'],
+  ['table', 'table'],
   ['cartons', 'shelf'],
   ['fruit', 'shelf', 'cartons'],
   ['rack', 'rack', 'dummies'],
-  ['fridge'],
+  [],
   [],
 ];
 const TINT = { fruit: 'pots', cartons: 'dress', fridge: 'heads', table: 'stools', tyres: 'stools', dummies: 'dress' };
