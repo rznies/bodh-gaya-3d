@@ -28,12 +28,18 @@ Spatial ground truth for `js/extras/bodhgaya/page.js` and `js/extras/bodhgaya/gr
 | Shechen Tibetan Temple + Institute | 2 (`js/build.js`) | temple `379.8, -76.6`; institute `363.7, -40.4` | temple `[361.0..398.0, -89.8..-63.4]`; institute `[349.3..378.6, -49.1..-30.8]` | `[344, -95, 404, -26]` (combined) | `lookup.py` (WO-006) | `built` |
 | Mongolian Temple | 2 (`js/build.js`) | `-131.6, -642.0` | `[-148.1..-115.1, -659.0..-625.0]` | `[-154, -665, -109, -619]` | `lookup.py` (WO-006) | `built` |
 | Amitabha Foundation (circular meditation rotunda) | 2 (`js/build.js`) | `710.4, 226.2` | `[696.9..723.9, 212.7..239.6]` | `[691, 207, 730, 246]` | `lookup.py` (WO-006) | `built` |
+| Sri Lankan Temple (Jaya Sri Maha Bodhi Viharaya, Mahabodhi Society) | 2 (`js/build.js`) | `632.9, -120.9` | Main hall `32x31 m` (`[616.9..648.9, -136.3..-105.4]`); way bbox `92x75 m` (`[566.2..657.9, -158.3..-83.6]`) | `[600, -148, 658, -94]` | OSM `way 386647617` + Overture (WO-023, 2026-12-27) | `built` |
+| Bangladesh Buddhist Monastery | 2 (`js/build.js`) | `259.5, -384.5` | Halls `37x21 m` (`[251.6..288.5, -414.4..-393.7]`) and `19x31 m` (`[224.2..243.7, -396.1..-364.8]`); way bbox `81x72 m` (`[219.3..300.0, -421.1..-349.0]`) | `[219, -422, 298, -356]` | OSM `way 313292515` + Overture (WO-023, 2026-12-27) | `built` |
+| Cambodian Buddhist Monastery | 2 (`js/build.js`) | `-105.0, -896.0` | Buildings `16x18 m` at `(-92.8, -908.9)`, `10x19 m` at `(-123.5, -902.3)`, `14x41 m` at `(-78.5, -906.1)` | `[-140, -932, -70, -864]` | OSM `node 3947849329` + Overture Places (WO-023, 2026-12-27) | `built` |
+| Metta Buddharam Temple (Wat Mettabuddharam) | 2 (`js/build.js`) | `-262.1, 147.7` | Halls `33x17 m` (`[-278.4..-245.8, 139.2..156.2]`) and `24x18 m` at `(-299.0, 172.2)` | `[-315, 134, -240, 186]` | OSM `node 3965247724` + Overture Places (WO-023, 2026-12-27) | `built` |
 | Ananda Buddha Vihar | 2 (Context) | `268.1, 131.3` | `[245.3..291.3, 119.8..142.9]` | Optional | `lookup.py` | `located` |
 | Nagavanshi Buddha Statue | Prop | `492.2, -22.6` | `30x21 m` (`infrastructure, artwork`) | Optional | `lookup.py` | `located` |
 
-## Not yet mapped (WO-006 note)
+## Previously unmapped (WO-006 note, resolved in WO-023)
 
-The **Sri Lankan, Bangladesh, Cambodian, and Metta Buddharam** monasteries are **not named in Overture's
-`building.parquet`** (their buildings carry no name tags there), so `pipeline/lookup.py` cannot verify their
-positions. They need **OSM tracing first**; do not guess coordinates or add `cleared()` plots for them until the
-traced outlines are recorded here.
+The **Sri Lankan, Bangladesh, Cambodian, and Metta Buddharam** monasteries were **not named in Overture's
+`building.parquet`** (their buildings carry no name tags there), so `pipeline/lookup.py` could not verify their
+positions. In **WO-023** (2026-12-27) all four were traced on **OSM Overpass** and cross-checked against Overture
+`building.parquet` + `data/shops.json`; the surveyed outlines are recorded in the table above, and all four are now
+**mapped and built** (`PLOTS` in `js/extras/bodhgaya/ground.js`, builders in `js/extras/bodhgaya/page.js`, spots in
+`js/city.js`).

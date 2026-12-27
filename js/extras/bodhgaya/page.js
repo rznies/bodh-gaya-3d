@@ -1526,4 +1526,452 @@ export const landmarks = [
       b.ink(GOLD, M.gold).loft([[0.22, 0.95], [0.26, 1.1], [0.16, 1.25], [0, 1.35]], 8);
     },
   },
+  // WO-023 (issue #21): the four national monasteries traced on OSM Overpass and verified against Overture
+  // building.parquet + data/shops.json on 2026-12-27; surveyed coordinates in docs/bodh-gaya/LANDMARKS.md.
+  {
+    // Sri Lankan Temple (Jaya Sri Maha Bodhi Viharaya, Mahabodhi Society), OSM way 386647617
+    name: 'Sri Lankan Temple',
+    x: 632.9,
+    y: -120.9,
+    f(b) {
+      b.at(632.9, -120.9, 0);
+      // the lawn courtyard and the pale stone walkway from the east gate, strictly inside the cleared plot
+      b.ink(0x4d6b3c, M.plain).box(-4, 0, 1, 50, 0.05, 48);
+      b.ink(0xdcd0bc, M.stone).box(12.5, 0.05, 3, 17, 0.03, 3.2);
+      // the low white courtyard wall with lotus-bud crenellations, open at the east gate
+      b.ink(WHITE, M.white);
+      b.box(-4, 0, -23, 50, 1.15, 0.5);
+      b.box(-4, 0, 25, 50, 1.15, 0.5);
+      b.box(-29, 0, 1, 0.5, 1.15, 48);
+      b.box(21, 0, -11.5, 0.5, 1.15, 23);
+      b.box(21, 0, 15.5, 0.5, 1.15, 19);
+      for (let cx = -27; cx <= 19; cx += 5.5)
+        for (const cz of [-23, 25]) {
+          b.box(cx, 1.15, cz, 1.0, 0.22, 1.0);
+          b.box(cx, 1.37, cz, 0.55, 0.35, 0.55);
+        }
+      for (let cz = -21; cz <= 23; cz += 5.5) {
+        b.box(-29, 1.15, cz, 1.0, 0.22, 1.0);
+        b.box(-29, 1.37, cz, 0.55, 0.35, 0.55);
+      }
+      for (const [c0, c1] of [
+        [-21, -1],
+        [7, 23],
+      ])
+        for (let cz = c0; cz <= c1; cz += 5.5) {
+          b.box(21, 1.15, cz, 1.0, 0.22, 1.0);
+          b.box(21, 1.37, cz, 0.55, 0.35, 0.55);
+        }
+      // the east gate: two white pillars with gold finials
+      for (const gz of [0, 6]) {
+        b.box(21, 0, gz, 1.1, 2.4, 1.1);
+        b.box(21, 2.4, gz, 1.4, 0.22, 1.4);
+      }
+      b.ink(GOLD, M.gold);
+      for (const gz of [0, 6]) b.loft([[0.3, 2.62], [0.35, 2.9], [0.18, 3.3], [0, 3.6]], 8, 21, 0, gz);
+      // the Kandyan vihara hall: whitewashed walls under a stepped pale-terracotta hipped roof
+      b.ink(PALE, M.stone);
+      b.box(-8, 0, 3, 25, 0.5, 19);
+      b.box(5.9, 0, 3, 4.6, 0.5, 14); // the porch plinth
+      b.ink(WHITE, M.white).box(-8, 0.5, 3, 23, 5.4, 17);
+      b.ink(0xc9a48a, M.plain).box(-8, 5.9, 3, 23.6, 0.5, 17.6);
+      b.ink(0xc9a48a, M.plain).loft([[13.2, 6.4], [13.2, 7.1], [9.0, 9.9], [9.0, 10.4]], rect(17 / 23), -8, 0, 3);
+      b.ink(0xb08360, M.plain).loft([[9.0, 10.4], [9.0, 10.9], [4.4, 12.9], [4.4, 13.3], [0, 14.0]], rect(17 / 23), -8, 0, 3);
+      b.ink(GOLD, M.gold).loft([[0.4, 14.0], [0.45, 14.3], [0.25, 14.8], [0, 15.2]], 8, -8, 0, 3);
+      // the colonnaded porch facing east
+      b.ink(WHITE, M.white);
+      for (const pz of [-2.5, 1.0, 4.5, 8.0]) {
+        b.box(6.3, 0.5, pz, 0.8, 0.3, 0.8);
+        b.rod([6.3, 0.8, pz], [6.3, 5.2, pz], 0.3, 0.26, 6);
+      }
+      b.box(5.4, 5.2, 3, 3.4, 0.5, 13);
+      b.ink(0xc9a48a, M.plain).loft([[2.6, 5.7], [2.6, 6.0], [0, 6.9]], rect(13 / 5.2), 5.4, 0, 3);
+      b.ink(PALE, M.stone).box(7.6, 0, 3, 1.8, 0.22, 5);
+      // the door with its gold frame, and the dark recessed windows
+      b.ink(0x1a1210, M.plain).box(3.57, 0.5, 3, 0.15, 2.8, 2.4);
+      b.ink(GOLD, M.gold);
+      b.box(3.62, 0.5, 1.7, 0.2, 3.0, 0.25);
+      b.box(3.62, 0.5, 4.3, 0.2, 3.0, 0.25);
+      b.box(3.62, 3.3, 3, 0.2, 0.25, 2.85);
+      b.ink(0x1a1210, M.plain);
+      for (const wx of [-14, -8, -2]) {
+        b.box(wx, 2.2, -5.57, 1.4, 1.8, 0.15);
+        b.box(wx, 2.2, 11.57, 1.4, 1.8, 0.15);
+      }
+      for (const wz of [-1, 7]) b.box(-19.57, 2.2, wz, 0.15, 1.8, 1.4);
+      // the gleaming white bell dagoba on a lotus-stepped square plinth, with its gold hti spire
+      b.ink(PALE, M.stone).loft([[4.6, 0], [4.6, 0.3], [4.1, 0.3], [4.1, 0.55]], square, 13, 0, -13);
+      b.ink(WHITE, M.white).loft([[4.1, 0.55], [4.1, 0.85], [3.5, 0.85], [3.5, 1.15], [3.0, 1.15], [3.0, 1.45]], square, 13, 0, -13);
+      b.ink(WHITE, M.white).loft(
+        [[2.9, 1.45], [3.0, 1.9], [2.95, 2.5], [2.7, 3.2], [2.3, 3.9], [1.8, 4.5], [1.2, 5.0], [0.6, 5.35], [0, 5.5]],
+        16,
+        13,
+        0,
+        -13,
+      );
+      b.ink(WHITE, M.white).box(13, 5.5, -13, 1.1, 0.55, 1.1);
+      b.ink(GOLD, M.gold).loft([[0.5, 6.05], [0.55, 6.35], [0.4, 6.9], [0.3, 7.5], [0.2, 8.1], [0.1, 8.6], [0, 8.9]], 8, 13, 0, -13);
+      for (const [r, y] of [
+        [0.62, 6.5],
+        [0.5, 7.1],
+        [0.38, 7.7],
+      ])
+        b.ink(GOLD, M.gold).loft([[r, 0], [r * 1.05, 0.07], [r * 0.55, 0.15]], 10, 13, y, -13);
+      // three small courtyard trees
+      for (const [tx, tz] of [
+        [-24, -18],
+        [-24, 18],
+        [16, 18],
+      ]) {
+        b.ink(0x5a3d28, M.plain).rod([tx, 0.05, tz], [tx, 2.6, tz], 0.3, 0.2, 6);
+        for (const [dx, dz, r] of [
+          [0, 0, 1.9],
+          [0.9, 0.6, 1.3],
+          [-0.8, -0.7, 1.2],
+        ])
+          b.ink(0x38632e, M.leaf).loft([[r, 2.2], [r * 1.04, 2.9], [r * 0.7, 3.5], [0, 3.9]], 8, tx + dx, 0, tz + dz);
+      }
+    },
+  },
+  {
+    // Bangladesh Buddhist Monastery, OSM way 313292515
+    name: 'Bangladesh Buddhist Monastery',
+    x: 259.5,
+    y: -384.5,
+    f(b) {
+      b.at(259.5, -384.5, 0);
+      // the lawn courtyard, the packed-earth apron before the hall and the walkway from the north gate
+      b.ink(0x4d6b3c, M.plain).box(-1, 0, 4.5, 72, 0.05, 59);
+      b.ink(0xc9b18a, M.plain).box(11, 0.05, 3.5, 34, 0.04, 11);
+      b.ink(0xdcd0bc, M.stone).box(10, 0.05, -8, 3.4, 0.03, 34);
+      // the low brick perimeter wall with a cream coping, open at the north gate
+      b.ink(BRICK, M.plain);
+      b.box(-15.5, 0, -25, 43, 1.0, 0.45);
+      b.box(24.5, 0, -25, 21, 1.0, 0.45);
+      b.box(-1, 0, 34, 72, 1.0, 0.45);
+      b.box(-37, 0, 4.5, 0.45, 1.0, 59);
+      b.box(35, 0, 4.5, 0.45, 1.0, 59);
+      b.ink(0xe6d7b8, M.plain);
+      b.box(-15.5, 1.0, -25, 43.3, 0.18, 0.65);
+      b.box(24.5, 1.0, -25, 21.3, 0.18, 0.65);
+      b.box(-1, 1.0, 34, 72.3, 0.18, 0.65);
+      b.box(-37, 1.0, 4.5, 0.65, 0.18, 59.3);
+      b.box(35, 1.0, 4.5, 0.65, 0.18, 59.3);
+      // the north gate: cream pillars, a brick lintel and small gold finials
+      for (const gx of [6, 14]) {
+        b.box(gx, 0, -25, 1.2, 2.2, 1.2);
+        b.box(gx, 2.2, -25, 1.5, 0.2, 1.5);
+      }
+      b.ink(BRICK, M.plain).box(10, 2.2, -25, 9.2, 0.5, 0.8);
+      b.ink(0xe6d7b8, M.plain).box(10, 2.7, -25, 9.6, 0.18, 1.0);
+      b.ink(GOLD, M.gold);
+      for (const gx of [6, 14]) b.loft([[0.28, 2.4], [0.33, 2.65], [0.17, 3.0], [0, 3.3]], 8, gx, 0, -25);
+      // the Bengali monastery hall on the south-east footprint: cream walls, a saffron band, a terracotta roof
+      b.ink(PALE, M.stone);
+      b.box(10.6, 0, 19.6, 35, 0.5, 19);
+      b.box(10.6, 0, 9.0, 17, 0.5, 4.2); // the portico plinth
+      b.ink(0xe6d7b8, M.plain).box(10.6, 0.5, 19.6, 33, 5.2, 17);
+      b.ink(0xd9a05b, M.plain).box(10.6, 5.7, 19.6, 33.6, 0.55, 17.6);
+      b.ink(0xc98a4b, M.plain).box(10.6, 6.25, 19.6, 34.2, 0.3, 18.2);
+      b.ink(0xb06a3e, M.plain).loft(
+        [[18.2, 6.55], [18.2, 7.3], [11.5, 10.3], [5.0, 12.3], [5.0, 12.8], [0, 13.5]],
+        rect(17 / 33),
+        10.6,
+        0,
+        19.6,
+      );
+      b.ink(GOLD, M.gold).loft([[0.35, 13.5], [0.4, 13.8], [0.2, 14.3], [0, 14.6]], 8, 10.6, 0, 19.6);
+      // the arched portico facing the courtyard
+      archWindow(b, 10.6, 0.5, 11.03, 2.6, 3.4, 'z');
+      for (const ax of [4.6, 16.6]) archWindow(b, ax, 1.6, 11.03, 1.5, 2.2, 'z');
+      b.ink(0xe6d7b8, M.plain);
+      for (const px of [3.6, 7.6, 13.6, 17.6]) {
+        b.box(px, 0.5, 8.6, 0.7, 0.25, 0.7);
+        b.rod([px, 0.75, 8.6], [px, 4.6, 8.6], 0.28, 0.24, 6);
+      }
+      b.box(10.6, 4.6, 9.9, 16, 0.5, 3.0);
+      b.ink(0xb06a3e, M.plain);
+      b.box(10.6, 5.1, 9.9, 17, 0.25, 3.4);
+      b.box(10.6, 5.35, 9.9, 15, 0.2, 2.6);
+      // dark windows with saffron lintels on the side walls
+      b.ink(0x1a1210, M.plain);
+      for (const wz of [14.5, 19.6, 24.7]) {
+        b.box(27.17, 2.0, wz, 0.15, 1.8, 1.3);
+        b.box(-5.97, 2.0, wz, 0.15, 1.8, 1.3);
+      }
+      b.ink(0xd9a05b, M.plain);
+      for (const wz of [14.5, 19.6, 24.7]) {
+        b.box(27.22, 3.9, wz, 0.25, 0.22, 1.7);
+        b.box(-6.02, 3.9, wz, 0.25, 0.22, 1.7);
+      }
+      // the stepped golden mini-shikhara on the courtyard axis
+      b.ink(PALE, M.stone).loft([[2.6, 0], [2.6, 0.3], [2.2, 0.3], [2.2, 0.6], [1.8, 0.6], [1.8, 0.9]], square, 10.3, 0, 0);
+      b.ink(GOLD, M.gold).loft(
+        [[1.7, 0.9], [1.7, 1.3], [1.35, 1.3], [1.35, 1.9], [1.0, 1.9], [1.0, 2.6], [0.65, 2.6], [0.65, 3.3], [0.35, 3.3], [0.35, 4.0], [0, 4.6]],
+        square,
+        10.3,
+        0,
+        0,
+      );
+      b.ink(GOLD, M.gold).loft([[0.55, 4.6], [0.55, 4.9], [0.35, 5.2], [0.35, 5.5], [0, 5.5]], 12, 10.3, 0, 0);
+      b.ink(GOLD, M.gold).rod([10.3, 5.5, 0], [10.3, 6.1, 0], 0.07, 0.02, 6);
+      // the west residential wing on its mapped footprint: two storeys of cream wall under a parapet
+      b.ink(PALE, M.stone).box(-25, 0, -4, 18, 0.4, 29);
+      b.ink(0xe6d7b8, M.plain).box(-25, 0.4, -4, 16, 6.8, 27);
+      b.ink(0xc98a4b, M.plain).box(-25, 3.8, -4, 16.4, 0.3, 27.4);
+      b.ink(0xb08360, M.plain).box(-25, 7.2, -4, 16.6, 0.3, 27.6);
+      b.ink(0xe6d7b8, M.plain);
+      b.box(-25, 7.5, -17.8, 16.6, 0.7, 0.3);
+      b.box(-25, 7.5, 9.8, 16.6, 0.7, 0.3);
+      b.box(-33.15, 7.5, -4, 0.3, 0.7, 27.6);
+      b.box(-16.85, 7.5, -4, 0.3, 0.7, 27.6);
+      // arched windows and the canopied door on the courtyard face of the wing
+      for (const wz of [-12, -6, 0, 6]) archWindow(b, -16.93, 1.0, wz, 1.3, 2.0, 'x');
+      b.ink(0x1a1210, M.plain);
+      for (const wz of [-13, -8, -3, 2, 7]) b.box(-16.95, 4.4, wz, 0.15, 1.5, 1.2);
+      b.box(-16.95, 0.4, -4, 0.15, 2.4, 1.8);
+      b.ink(0xb06a3e, M.plain).box(-16.0, 3.0, -4, 1.8, 0.15, 2.6);
+      b.ink(0x5a4a3a, M.plain);
+      for (const s of [1, -1]) b.rod([-16.4, 0.4, -4 + s * 1.1], [-16.4, 3.0, -4 + s * 1.1], 0.09, 0.07, 6);
+      // courtyard trees
+      for (const [tx, tz] of [
+        [-30, 22],
+        [28, -18],
+        [-12, 30],
+      ]) {
+        b.ink(0x5a3d28, M.plain).rod([tx, 0.05, tz], [tx, 2.8, tz], 0.32, 0.22, 6);
+        for (const [dx, dz, r] of [
+          [0, 0, 2.1],
+          [1.0, 0.7, 1.4],
+          [-0.9, -0.8, 1.3],
+        ])
+          b.ink(0x2e5628, M.leaf).loft([[r, 2.4], [r * 1.04, 3.1], [r * 0.7, 3.8], [0, 4.2]], 8, tx + dx, 0, tz + dz);
+      }
+    },
+  },
+  {
+    // Cambodian Buddhist Monastery, OSM node 3947849329 + Overture Places
+    name: 'Cambodian Buddhist Monastery',
+    x: -105.0,
+    y: -896.0,
+    f(b) {
+      b.at(-105.0, -896.0, 0);
+      // the lawn courtyard and the stone axial walkway from the north gate
+      b.ink(0x4d6b3c, M.plain).box(0, 0, 2, 62, 0.05, 60);
+      b.ink(0xdcd0bc, M.stone).box(0, 0.05, -3, 4, 0.03, 46);
+      // the low cream courtyard wall with a gold coping, open at the north gate
+      b.ink(0xe8e0c8, M.plain);
+      b.box(-17, 0, -28, 28, 1.0, 0.45);
+      b.box(17, 0, -28, 28, 1.0, 0.45);
+      b.box(0, 0, 32, 62, 1.0, 0.45);
+      b.box(-31, 0, 2, 0.45, 1.0, 60);
+      b.box(31, 0, 2, 0.45, 1.0, 60);
+      b.ink(GOLD, M.gold);
+      b.box(-17, 1.0, -28, 28.3, 0.12, 0.6);
+      b.box(17, 1.0, -28, 28.3, 0.12, 0.6);
+      b.box(0, 1.0, 32, 62.3, 0.12, 0.6);
+      b.box(-31, 1.0, 2, 0.6, 0.12, 60.3);
+      b.box(31, 1.0, 2, 0.6, 0.12, 60.3);
+      // the north gate and its stepped stone apron
+      b.ink(0xe8e0c8, M.plain);
+      for (const gx of [-3, 3]) {
+        b.box(gx, 0, -28, 1.2, 2.6, 1.2);
+        b.box(gx, 2.6, -28, 1.5, 0.2, 1.5);
+      }
+      b.box(0, 2.6, -28, 7.2, 0.4, 0.7);
+      b.ink(GOLD, M.gold);
+      b.box(0, 3.0, -28, 7.6, 0.15, 0.9);
+      for (const gx of [-3, 3]) b.loft([[0.3, 2.8], [0.35, 3.05], [0.18, 3.45], [0, 3.75]], 8, gx, 0, -28);
+      b.ink(PALE, M.stone);
+      b.box(0, 0, -25.5, 8, 0.3, 3);
+      b.box(0, 0, -22.5, 7, 0.2, 3);
+      b.box(0, 0, -19.5, 6, 0.1, 3);
+      // the Khmer ordination hall (vihear): cream walls, gold pilasters, crimson gables, tiered saffron-gold roofs
+      b.ink(PALE, M.stone);
+      b.box(0, 0, 12, 22, 0.4, 16);
+      b.box(0, 0.4, 12, 20, 0.4, 14);
+      b.ink(0xe8e0c8, M.plain).box(0, 0.8, 12, 16, 4.6, 10);
+      b.ink(GOLD, M.gold);
+      for (const sx of [1, -1]) {
+        for (const sz of [1, -1]) b.box(sx * 7.9, 0.8, 12 + sz * 4.9, 0.6, 4.6, 0.6);
+        b.box(sx * 8.05, 0.8, 12, 0.3, 4.6, 0.6);
+        for (const sz of [1, -1]) b.box(sx * 4, 0.8, 12 + sz * 5.05, 0.6, 4.6, 0.3);
+      }
+      b.ink(0xc8952e, M.metal).loft([[10.5, 5.4], [10.5, 6.2], [6.8, 8.8], [6.8, 9.3]], rect(10 / 16), 0, 0, 12);
+      b.ink(0xe8e0c8, M.plain).box(0, 9.3, 12, 9, 1.6, 5.6);
+      b.ink(0xd9a02f, M.metal).loft([[6.8, 10.9], [6.8, 11.5], [3.4, 13.9], [3.4, 14.3], [0, 15.0]], rect(10 / 16), 0, 0, 12);
+      // the curved upturned chofah finials on the lower roof corners and the apex spire
+      b.ink(GOLD, M.gold);
+      for (const sx of [1, -1])
+        for (const sz of [1, -1]) {
+          b.rod([sx * 6.8, 9.3, 12 + sz * 4.25], [sx * 7.6, 10.3, 12 + sz * 4.9], 0.13, 0.05, 5);
+          b.rod([sx * 7.6, 10.3, 12 + sz * 4.9], [sx * 7.3, 11.0, 12 + sz * 4.7], 0.05, 0.015, 5);
+        }
+      b.ink(GOLD, M.gold).loft([[0.4, 15.0], [0.45, 15.3], [0.25, 15.8], [0.1, 16.3], [0, 16.6]], 8, 0, 0, 12);
+      b.ink(GOLD, M.gold).rod([0, 16.6, 12], [0, 17.1, 12], 0.06, 0.02, 6);
+      // the stepped crimson gable pediments on the east and west faces
+      b.ink(CRIMSON, M.plain);
+      for (const sx of [1, -1]) {
+        b.box(sx * 8.1, 5.4, 12, 0.4, 0.8, 8.4);
+        b.box(sx * 8.1, 6.2, 12, 0.4, 0.8, 6.0);
+        b.box(sx * 8.1, 7.0, 12, 0.4, 0.8, 3.6);
+      }
+      // the arched north door with its gold frame and steps, and the side windows
+      archWindow(b, 0, 0.8, 6.93, 2.2, 3.0, 'z');
+      b.ink(GOLD, M.gold);
+      b.box(-1.4, 0.8, 6.88, 0.3, 4.1, 0.25);
+      b.box(1.4, 0.8, 6.88, 0.3, 4.1, 0.25);
+      b.box(0, 4.9, 6.88, 3.1, 0.3, 0.25);
+      b.ink(PALE, M.stone);
+      b.box(0, 0, 3.4, 4.5, 0.25, 1.4);
+      b.box(0, 0, 2.2, 4.5, 0.12, 1.0);
+      for (const sx of [1, -1])
+        for (const wz of [9.5, 14.5]) archWindow(b, sx * 8.07, 1.8, wz, 1.2, 1.8, 'x');
+      // the central lotus-crown Khmer stepped prang spire on the courtyard axis
+      b.ink(PALE, M.stone).loft([[3.2, 0], [3.2, 0.35], [2.7, 0.35], [2.7, 0.7], [2.2, 0.7], [2.2, 1.0]], square, 0, 0, -8);
+      b.ink(GOLD, M.gold).loft(
+        [[2.1, 1.0], [2.5, 1.3], [2.1, 1.6], [1.8, 1.6], [1.8, 2.2], [1.5, 2.2], [1.5, 2.9], [1.2, 2.9], [1.2, 3.7], [0.95, 3.7], [0.95, 4.6], [0.7, 4.6], [0.7, 5.5], [0.5, 5.5], [0.5, 6.4], [0.32, 6.4], [0.32, 7.2], [0, 7.9]],
+        square,
+        0,
+        0,
+        -8,
+      );
+      b.ink(GOLD, M.gold).loft([[0.4, 7.9], [0.45, 8.2], [0.25, 8.6], [0.25, 8.9], [0, 9.4]], 8, 0, 0, -8);
+      b.ink(GOLD, M.gold).rod([0, 9.4, -8], [0, 10.0, -8], 0.06, 0.02, 6);
+      // courtyard trees
+      for (const [tx, tz] of [
+        [-24, -20],
+        [24, -20],
+        [-24, 24],
+        [24, 24],
+      ]) {
+        b.ink(0x5a3d28, M.plain).rod([tx, 0.05, tz], [tx, 2.8, tz], 0.32, 0.22, 6);
+        for (const [dx, dz, r] of [
+          [0, 0, 2.1],
+          [1.0, 0.7, 1.4],
+          [-0.9, -0.8, 1.3],
+        ])
+          b.ink(0x38632e, M.leaf).loft([[r, 2.4], [r * 1.04, 3.1], [r * 0.7, 3.8], [0, 4.2]], 8, tx + dx, 0, tz + dz);
+      }
+    },
+  },
+  {
+    // Metta Buddharam Temple (Wat Mettabuddharam), OSM node 3965247724 + Overture Places
+    name: 'Metta Buddharam Temple',
+    x: -262.1,
+    y: 147.7,
+    f(b) {
+      b.at(-262.1, 147.7, 0);
+      // the lawn courtyard, strictly inside the cleared plot
+      b.ink(0x4d6b3c, M.plain).box(-14.5, 0, -12.5, 69, 0.05, 45);
+      // the crisp white masonry hall under multi-tiered silver roofs with gold trim and spires
+      b.ink(PALE, M.stone);
+      b.box(0, 0, 0, 30, 0.6, 15);
+      b.box(16.2, 0, 0, 4.4, 0.6, 12); // the porch plinth
+      b.ink(WHITE, M.white).box(0, 0.6, 0, 28, 6.2, 13);
+      b.ink(0xdadce0, M.metal).loft([[16, 6.8], [16, 7.6], [10.5, 10.2], [10.5, 10.7]], rect(13 / 28), 0, 0, 0);
+      b.ink(GOLD, M.gold);
+      b.box(0, 6.8, 7.42, 32.2, 0.18, 0.25);
+      b.box(0, 6.8, -7.42, 32.2, 0.18, 0.25);
+      b.box(16, 6.8, 0, 0.25, 0.18, 14.9);
+      b.box(-16, 6.8, 0, 0.25, 0.18, 14.9);
+      for (const sx of [1, -1]) for (const sz of [1, -1]) b.rod([sx * 15.6, 7.6, sz * 7.2], [sx * 16.6, 8.6, sz * 7.9], 0.12, 0.03, 5);
+      b.ink(WHITE, M.white).box(0, 10.7, 0, 13, 2.0, 7);
+      b.ink(0xdadce0, M.metal).loft([[8, 12.7], [8, 13.3], [4, 15.5], [4, 15.9], [0, 16.6]], rect(7 / 13), 0, 0, 0);
+      b.ink(GOLD, M.gold).loft([[0.5, 16.6], [0.55, 16.9], [0.35, 17.5], [0.2, 18.1], [0.08, 18.6], [0, 18.9]], 8, 0, 0, 0);
+      for (const [r, y] of [
+        [0.6, 17.2],
+        [0.45, 17.9],
+      ])
+        b.ink(GOLD, M.gold).loft([[r, 0], [r * 1.05, 0.07], [r * 0.55, 0.15]], 10, 0, y, 0);
+      // the columned entrance porch and the dark glass doors on the east front
+      b.ink(WHITE, M.white);
+      for (const pz of [-4.5, -1.5, 1.5, 4.5]) {
+        b.box(16.5, 0.6, pz, 0.7, 0.25, 0.7);
+        b.rod([16.5, 0.85, pz], [16.5, 5.4, pz], 0.28, 0.24, 6);
+      }
+      b.box(15.6, 5.4, 0, 3.6, 0.5, 11.5);
+      b.ink(0xdadce0, M.metal).loft([[2.6, 5.9], [2.6, 6.3], [0, 7.4]], rect(11.5 / 5.2), 15.6, 0, 0);
+      b.ink(GOLD, M.gold).box(15.6, 5.9, 0, 5.4, 0.12, 11.7);
+      b.ink(0x2a3a4a, M.plain).box(14.07, 0.6, 0, 0.15, 3.2, 4.5);
+      b.ink(GOLD, M.gold);
+      b.box(14.12, 0.6, -2.4, 0.2, 3.4, 0.25);
+      b.box(14.12, 0.6, 2.4, 0.2, 3.4, 0.25);
+      b.box(14.12, 3.8, 0, 0.2, 0.25, 5.05);
+      b.ink(PALE, M.stone);
+      b.box(18.3, 0, 0, 1.8, 0.3, 5.4);
+      b.box(19.4, 0, 0, 1.0, 0.15, 5.4);
+      // the horizontal dark glass window bands
+      b.ink(0x2a3a4a, M.plain);
+      b.box(-5, 3.0, -6.57, 14, 1.5, 0.15);
+      b.box(7, 3.0, -6.57, 8, 1.5, 0.15);
+      b.box(-5, 3.0, 6.57, 14, 1.5, 0.15);
+      b.box(7, 3.0, 6.57, 8, 1.5, 0.15);
+      b.box(-14.07, 3.0, 0, 0.15, 1.5, 8);
+      // the west hall pavilion on its mapped footprint
+      b.ink(PALE, M.stone).box(-36.9, 0, -24.5, 22, 0.5, 16);
+      b.ink(WHITE, M.white).box(-36.9, 0.5, -24.5, 20, 5.0, 14);
+      b.ink(0xdadce0, M.metal).loft([[12, 5.5], [12, 6.2], [7, 8.6], [3.2, 10.4], [3.2, 10.8], [0, 11.4]], rect(14 / 20), -36.9, 0, -24.5);
+      b.ink(GOLD, M.gold);
+      b.box(-36.9, 5.5, -16.1, 24.2, 0.15, 0.22);
+      b.box(-36.9, 5.5, -32.9, 24.2, 0.15, 0.22);
+      b.box(-24.9, 5.5, -24.5, 0.22, 0.15, 16.9);
+      b.box(-48.9, 5.5, -24.5, 0.22, 0.15, 16.9);
+      b.ink(GOLD, M.gold).loft([[0.4, 11.4], [0.45, 11.7], [0.25, 12.2], [0.1, 12.7], [0, 13.0]], 8, -36.9, 0, -24.5);
+      b.ink(0x2a3a4a, M.plain);
+      b.box(-26.85, 0.5, -24.5, 0.15, 2.6, 2.6);
+      b.box(-36.9, 2.8, -17.43, 12, 1.4, 0.15);
+      b.ink(0xdadce0, M.metal).box(-25.9, 3.4, -24.5, 2.2, 0.15, 3.4);
+      b.ink(WHITE, M.white);
+      for (const s of [1, -1]) b.rod([-26.4, 0.5, -24.5 + s * 1.4], [-26.4, 3.4, -24.5 + s * 1.4], 0.1, 0.08, 6);
+      // the stepped white perimeter wall with a gold cap, open at the east gate
+      b.ink(WHITE, M.white);
+      for (const wz of [-35, 10]) {
+        b.box(-14.5, 0, wz, 69, 0.9, 0.7);
+        b.box(-14.5, 0.9, wz, 69, 0.5, 0.45);
+      }
+      b.box(-49, 0, -12.5, 0.7, 0.9, 45);
+      b.box(-49, 0.9, -12.5, 0.45, 0.5, 45);
+      for (const [wz, wl] of [
+        [-19.25, 31.5],
+        [6.75, 6.5],
+      ]) {
+        b.box(20, 0, wz, 0.7, 0.9, wl);
+        b.box(20, 0.9, wz, 0.45, 0.5, wl);
+      }
+      b.ink(GOLD, M.gold);
+      for (const wz of [-35, 10]) b.box(-14.5, 1.4, wz, 69.2, 0.1, 0.55);
+      b.box(-49, 1.4, -12.5, 0.55, 0.1, 45.2);
+      for (const [wz, wl] of [
+        [-19.25, 31.7],
+        [6.75, 6.7],
+      ])
+        b.box(20, 1.4, wz, 0.55, 0.1, wl);
+      // the east gate: white pillars with gold caps and finials
+      b.ink(WHITE, M.white);
+      for (const gz of [-3.5, 3.5]) {
+        b.box(20, 0, gz, 1.3, 2.8, 1.3);
+        b.box(20, 2.8, gz, 1.6, 0.2, 1.6);
+      }
+      b.box(20, 2.8, 0, 0.8, 0.5, 8.2);
+      b.ink(GOLD, M.gold);
+      b.box(20, 3.3, 0, 1.0, 0.15, 8.6);
+      for (const gz of [-3.5, 3.5]) b.loft([[0.35, 3.0], [0.4, 3.3], [0.2, 3.8], [0, 4.1]], 8, 20, 0, gz);
+      // courtyard trees
+      for (const [tx, tz] of [
+        [-44, 6],
+        [-20, -30],
+        [8, -30],
+        [10, -12],
+      ]) {
+        b.ink(0x5a3d28, M.plain).rod([tx, 0.05, tz], [tx, 2.8, tz], 0.32, 0.22, 6);
+        for (const [dx, dz, r] of [
+          [0, 0, 2.1],
+          [1.0, 0.7, 1.4],
+          [-0.9, -0.8, 1.3],
+        ])
+          b.ink(0x2e5628, M.leaf).loft([[r, 2.4], [r * 1.04, 3.1], [r * 0.7, 3.8], [0, 4.2]], 8, tx + dx, 0, tz + dz);
+      }
+    },
+  },
 ];

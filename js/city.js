@@ -144,6 +144,10 @@ export const CITY = {
     ['mongolian', 'Mongolian Temple', 'मंगोलियाई मठ', -131.6, -642.0, 9, 240, 145, 16, 16.5, 'A Mongolian Buddhist temple with tiered green roofs, upturned gold corners, and a crimson frieze.', 22],
     ['amitabha', 'Amitabha Foundation Rotunda', 'अमिताभ ध्यान मंडप', 710.4, 226.2, 8, 230, 145, 18, 16.5, 'A 20-sided circular meditation hall topped by a saffron-gold dome and slender stupa spire.', 19],
     ['kalachakra', 'Kalachakra Mandala Pavilion', 'कालचक्र मंडप', 898.6, -214.3, 4, 150, 145, 16, 16.5, 'An open six-pillar gilded pavilion sheltering a central mandala altar beside the Mahabodhi precinct.', 12],
+    ['sri-lankan', 'Sri Lankan Temple', 'श्रीलंकाई बौद्ध विहार', 632.9, -120.9, 10, 260, 145, 14, 16.5, 'The Jaya Sri Maha Bodhi Viharaya of the Mahabodhi Society: a whitewashed Kandyan vihara hall and a gleaming white bell dagoba with a gold hti spire.', 24],
+    ['bangladesh', 'Bangladesh Buddhist Monastery', 'बांग्लादेश बौद्ध मठ', 259.5, -384.5, 8, 240, 150, 15, 9.2, 'A Bengali Buddhist monastery with arched porticoes, a saffron-banded hall and a stepped golden mini-shikhara on its courtyard axis.', 20],
+    ['cambodian', 'Cambodian Buddhist Monastery', 'कंबोडियाई बौद्ध मठ', -105.0, -896.0, 9, 260, 80, 13, 16.6, 'A Khmer ordination hall with steeply tiered saffron-gold roofs and chofah finials, and a lotus-crown prang spire, near the Great Buddha Statue.', 22],
+    ['metta-buddharam', 'Metta Buddharam Temple', 'मेत्ता बुद्धधरम मंदिर', -262.1, 147.7, 9, 260, -60, 13, 9.6, 'Wat Mettabuddharam: a pure white modern temple with tiered silver roofs and gold spires, named for metta, the practice of loving-kindness.', 24],
   ],
   tour: ['mahabodhi', 'lotus-pond', 'chinese', 'royal-thai', 'bhutanese', 'indosan', 'great-buddha', 'tegar'],
 };

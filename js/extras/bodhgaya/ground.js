@@ -19,5 +19,9 @@ const PLOTS = [
   [-154, -665, -109, -619], // Mongolian Temple (WO-006)
   [691, 207, 730, 246], // Amitabha Foundation meditation rotunda (WO-006)
   [888, -223, 910, -206], // Kalachakra Mandala Pavilion (WO-006)
+  [600, -148, 658, -94], // Sri Lankan Temple, Jaya Sri Maha Bodhi Viharaya (WO-023)
+  [219, -422, 298, -356], // Bangladesh Buddhist Monastery (WO-023)
+  [-140, -932, -70, -864], // Cambodian Buddhist Monastery (WO-023)
+  [-315, 134, -240, 186], // Metta Buddharam Temple, Wat Mettabuddharam (WO-023)
 ];
 export const cleared = (x, y) => PLOTS.some(([w, s, e, n]) => x > w && x < e && y > s && y < n);
