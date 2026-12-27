@@ -18,8 +18,8 @@ The experience must **feel like Bodh Gaya**, not a stylized box town or generic 
 - [x] 17 built landmarks live on cleared plots (CC0 Mint Mahabodhi GLB via `js/extras/bodhgaya/glb.js`, Great Buddha Statue, 13 monasteries/temples, Archaeological Museum, Amitabha Rotunda, Kalachakra Pavilion, Sujata Stupa) + static `index.html` cleanup.
 - [x] Fix runtime `#fly` button label in `js/ui.js:317` (`"Fly the auto-rickshaw"` — `WO-009`).
 - [x] Rebuild winter-season Sentinel-2 ground tile (`Feb 2023 + Mar 2024`, 0.0% cloud, `missing before fill: 0.00%` — `WO-012`).
-- [ ] Trace and build the 4 unmapped monasteries from OSM (Sri Lankan, Bangladesh, Cambodian, Metta Buddharam).
-- [ ] Test CC0 Pala Buddha GLB for Great Buddha Statue.
+- [x] Trace and build the 4 unmapped monasteries from OSM (Sri Lankan, Bangladesh, Cambodian, Metta Buddharam).
+- [x] Test CC0 Pala Buddha GLB for Great Buddha Statue.
 - [ ] Run `npm run check:windows` if Wine/MinGW become available (currently using native Windows Direct3D/ANGLE `--window` checks).
 
 ### V2: 100x Photorealism, Physics, Real Shops & Geography *(Active North Star)*
@@ -46,10 +46,13 @@ See [`RESEARCH_FINDINGS.md`](RESEARCH_FINDINGS.md) for verified builder patterns
 - [x] **Concrete electric poles & sagging black catenary wires** (`WO-020`, `a8c3e4f`, `#17`): instanced along primary..residential town lanes (outside `PLOTS`), GPU-verified at `420, 30`.
 - [x] **Tier 2A polish fixes** (`WO-021`, `3da0909`, `#18`): softened PBR dirt tint `vec3(1.06, 1.00, .88)`, Bihar `PAINT` sync, `buddhist` in `SACRED` bell regex.
 
-##### Tier 2C: Assets & Road Geometry *(next wave)*
-- [ ] **Clipped road junctions & raised sidewalks** (`polygon-clipping`, dusty unpaved Bihari shoulders via HeiGIT/OSM surface tags, zebra crossings, chai stalls, barricades, parked bikes/e-rickshaws).
-- [ ] **4 unmapped OSM monasteries** (Sri Lankan, Bangladesh, Cambodian, Metta Buddharam) + **CC0 Pala Buddha test** for Great Buddha Statue.
-- [ ] **Deeper ~5 m Mahabodhi sunken courtyard stairs & carved 2–3 m river bank drop**.
+##### Tier 2C: Assets, Road Geometry & Hero Sculptures — **DONE (`WO-022`–`WO-026`, Spec `#19`)**
+- [x] **Cancel pending Rapier WASM load on `Esc`/`Fly`** (`WO-022`, `b967e67`, `#20`): unconditional `street?.leave?.()` in `js/ui.js`.
+- [x] **4 verified Bodh Gaya monasteries** (`WO-023`, `d4333a7`, `#21`): Sri Lankan (Jaya Sri Maha Bodhi Viharaya), Bangladesh, Cambodian, and Metta Buddharam added with OSM Overpass + Overture footprints, `PLOTS` entries, `CITY.spots`, and `LANDMARKS.md` updated.
+- [x] **CC0 Pala Buddha GLB for Great Buddha Statue** (`WO-024`, `#23`): Cleveland Museum of Art `1935.146` (`CC0 1.0`, `1.05 MB`, 24.3k tris, Draco stripped, matte Chunar sandstone PBR baked) seated solidly on capped lotus pedestal (`footY: 3.6`, `targetHeight: 21.4`) with procedural fallback.
+- [x] **Deduplicate poles & Indianize road kerbs/shoulders** (`WO-025`, `7cb9eab`, `#22`): `citystreets.js` skips Bangkok poles/cables when `CITY.extras === 'bodhgaya'`; `road.js` warmed kerbs/pavements to dusty Bihar sandstone/ochre/terracotta/lime-white tones.
+- [x] **Mahabodhi sunken courtyard terrace & Falgu horizon fix** (`WO-026`, `#24`): stepped outer brick/sandstone embankment + split axial gate walls + 8-step East grand descending staircase and twin gate piers + `dryRiver` extended edge-to-edge (`[2300, 0, 1250, 5200]`).
+- [ ] *(Optional polish)* Fix pre-existing 21×2 m `PLOTS` overlap between Great Buddha & Daijokyo; `polygon-clipping` raised sidewalks + unpaved HeiGIT shoulders + chai stalls/barricades.
 
 #### Tier 3: Pinnacle Showcase *(optional, ~2–4 weeks)*
 - [ ] **Hero 3DGS `.spz` precinct** via `sparkjsdev/spark` (WebGL2, inside existing Three.js scene) paired with invisible Rapier collision mesh — only for Mahabodhi inner courtyard / Great Buddha plaza from legally captured multi-angle video or open scans.

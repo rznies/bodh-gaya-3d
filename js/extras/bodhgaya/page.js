@@ -13,6 +13,10 @@ import { COMMON } from '../../glsl.js';
 // before the first picture and before ?still screenshots, so the GLB is in the scene whenever the city is seen; if the
 // load fails, glbReady stays false and f(b) builds the procedural tower as the fallback.
 let glbReady = false;
+// WO-024: same pattern for the Great Buddha Statue — when the CC0 Pala Buddha GLB loads, it stands on the lotus
+// pedestal and f(b) skips only the procedural seated figure; buddhaGlbReady stays false and the figure is built
+// as the fallback if the load fails.
+let buddhaGlbReady = false;
 
 // WO-017: the Dungeshwari (Pragbodhi) Hills, the gentle sandstone ridge northeast of Bodh Gaya across the Falgu
 // Sandbar (GLOSSARY.md). The scene holds no THREE.Light, so the hills are shaded with the engine's own light model: a
@@ -129,6 +133,25 @@ export const mods = {
       }
     },
   },
+  // WO-024 + WO-026: the CC0 Cleveland Museum Pala Buddha (data/models/pala-buddha.glb) stands on the Great Buddha
+  // Statue's lotus pedestal — since WO-026 the GLB carries its own baked matte Chunar sandstone albedo, so no tint
+  // override; the procedural seated figure in f(b) below is the fallback when the load fails.
+  greatBuddhaGlb: {
+    async init() {
+      try {
+        await loadLitGlb('data/models/pala-buddha.glb', {
+          east: -191.4,
+          north: -823.6,
+          footY: 3.6, // WO-026: sunk 0.9 m into the pedestal top (4.5 m) so the rounded stone base never hovers on the rim
+          targetHeight: 21.4, // total monument height = 3.6 + 21.4 = 25.0 m, unchanged
+          rotY: Math.PI / 2, // glTF +Z faces east (+X) toward the approach plaza
+          onReady: () => (buddhaGlbReady = true),
+        });
+      } catch (e) {
+        console.error('greatBuddhaGlb: keeping the procedural Great Buddha:', e.message || e);
+      }
+    },
+  },
   // WO-017: the Dungeshwari horizon — a wide curved ridgeline northeast across the Falgu Sandbar (east 5200..7800,
   // north 2200..6800, peak 140 m) with a softer low spur slightly north of it (east 3600..5200, north 5600..7400,
   // peak 95 m) for natural layered depth. Added straight to the scene, no shadow casters.
@@ -226,17 +249,162 @@ export const landmarks = [
       b.at(787.8, -232.6, 0);
       // the sandstone courtyard plaza, hiding the blurry 10 m ground pixels
       b.ink(0xcbb89d, M.stone).box(0, 0, 0, 124, 0.08, 96);
-      // the low outer perimeter brick wall round the precinct, with a sandstone coping cap
+      // the low outer perimeter brick wall round the precinct, with a sandstone coping cap — WO-026 splits every
+      // wall at its axial gate so the descending stairs below pass through with zero blocking wall: a 7.2 m grand
+      // gateway in the east wall (z -3.6..+3.6) and 4.2 m gateways in the west wall (z -2.1..+2.1) and in the
+      // north and south walls (x -2.1..+2.1)
       b.ink(0xb4774c, M.plain);
       for (const s of [1, -1]) {
-        b.box(0, 0.08, s * 47, 124, 1.8, 0.6);
-        b.box(s * 61, 0.08, 0, 0.6, 1.8, 96);
+        b.box(32.05, 0.08, s * 47, 59.9, 1.8, 0.6);
+        b.box(-32.05, 0.08, s * 47, 59.9, 1.8, 0.6);
       }
+      b.box(61, 0.08, 25.8, 0.6, 1.8, 44.4);
+      b.box(61, 0.08, -25.8, 0.6, 1.8, 44.4);
+      b.box(-61, 0.08, 25.05, 0.6, 1.8, 45.9);
+      b.box(-61, 0.08, -25.05, 0.6, 1.8, 45.9);
       b.ink(0xcfc1ab, M.stone);
       for (const s of [1, -1]) {
-        b.box(0, 1.88, s * 47, 124.5, 0.16, 1.1);
-        b.box(s * 61, 1.88, 0, 1.1, 0.16, 96.5);
+        b.box(32.175, 1.88, s * 47, 60.15, 0.16, 1.1);
+        b.box(-32.175, 1.88, s * 47, 60.15, 0.16, 1.1);
       }
+      b.box(61, 1.88, 25.925, 1.1, 0.16, 44.65);
+      b.box(61, 1.88, -25.925, 1.1, 0.16, 44.65);
+      b.box(-61, 1.88, 25.175, 1.1, 0.16, 46.15);
+      b.box(-61, 1.88, -25.175, 1.1, 0.16, 46.15);
+
+      // WO-026 (issue #24): the UNESCO sunken-courtyard impression on the flat y = 0 engine (ADR-003) — nothing
+      // inside the wall moves. A raised stepped embankment ring strictly OUTSIDE the perimeter wall (|x| > 61.6,
+      // |z| > 47.6) and inside the cleared PLOTS envelope (x -67.8..72.2, z -62.6..72.4) frames the whole
+      // enclosure as sitting ~1.5 m down inside a sunken stone terrace: weathered brick terraces with flush
+      // sandstone caps, the inner promenade rim at y = 1.55 m stepping outward through 1.05 -> 0.55 -> 0.08 m,
+      // with clear openings on the four axial gate axes (|z| < 4.5 east/west, |x| < 3.5 north/south). Every
+      // abutting box reaches 0.05 m into its downhill neighbour so no two visible faces are ever coplanar (the
+      // landmark material is double-sided); bottom treads wear the plaza tone, their tops lying on the slab.
+      const WO26_BRICK = 0xb4774c,
+        WO26_SAND = 0xcfc1ab,
+        WO26_CAP = 0.12;
+      // one embankment terrace: brick body + flush sandstone cap, or a bare sandstone slab at the 0.08 m apron
+      const terrace = (cx, cz, sx, sz, top) => {
+        if (top < 0.2) {
+          b.ink(WO26_SAND, M.stone).box(cx, 0, cz, sx, top, sz);
+          return;
+        }
+        b.ink(WO26_BRICK, M.plain).box(cx, 0, cz, sx, top - WO26_CAP, sz);
+        b.ink(WO26_SAND, M.stone).box(cx, top - WO26_CAP, cz, sx, WO26_CAP, sz);
+      };
+      // terrace bands, inner to outer: [walking top, centre offset from the run's inner edge, box plan size].
+      // Each box already carries the 0.05 m downhill burial, so consecutive bands overlap inside the lower one.
+      const BANDS = [
+        [1.55, 0.75, 1.5],
+        [1.05, 2.2, 1.5],
+        [0.55, 3.65, 1.5],
+        [0.08, 5.1, 1.5],
+      ];
+      // the four runs: [step axis, outward sign, inner edge, along-axis half extent, gate opening half width]
+      for (const [axis, sign, inner, half, gap] of [
+        ['x', 1, 61.7, 47.75, 4.5], // east
+        ['x', -1, 61.7, 47.75, 4.5], // west
+        ['z', -1, 47.7, 67.5, 3.5], // north
+        ['z', 1, 47.7, 67.5, 3.5], // south
+      ]) {
+        for (const [top, off, size] of BANDS) {
+          for (const [a0, a1] of [
+            [gap, half],
+            [-half, -gap],
+          ]) {
+            const ac = (a0 + a1) / 2,
+              as = a1 - a0,
+              c = sign * (inner + off);
+            if (axis === 'x') terrace(c, ac, size, as, top);
+            else terrace(ac, c, as, size, top);
+          }
+        }
+      }
+      // a straight descending flight of `n` solid treads from the outer terrace level y = 1.55 down to the inner
+      // walkway y = 0.08, running along `axis` from the wall centreline `wallAt` outward (sign) by `run` metres,
+      // 2 * halfW wide and centred on the gate axis. Each tread reaches 0.05 m into its downhill neighbour and
+      // the top tread 0.05 m into the outer landing, so no visible faces are coplanar.
+      const flight = (axis, sign, wallAt, run, halfW, n) => {
+        const rise = 1.47 / n,
+          td = run / n;
+        for (let k = 1; k <= n; k++) {
+          const top = 1.55 - k * rise,
+            u0 = run - k * td - 0.05,
+            u1 = run - (k - 1) * td + (k === 1 ? 0.05 : 0),
+            p = wallAt + sign * u0,
+            q = wallAt + sign * u1,
+            lo = Math.min(p, q),
+            hi = Math.max(p, q),
+            c = (lo + hi) / 2,
+            len = hi - lo;
+          b.ink(k === n ? 0xcbb89d : WO26_SAND, M.stone);
+          if (axis === 'x') b.box(c, 0, 0, len, top, 2 * halfW);
+          else b.box(0, 0, c, 2 * halfW, top, len);
+        }
+      };
+      // the raised outer landing (top y = 1.55, brick + sandstone cap) at the head of a flight
+      const landing = (axis, sign, wallAt, run, depth, halfW) => {
+        const p = wallAt + sign * run,
+          q = wallAt + sign * (run + depth),
+          lo = Math.min(p, q),
+          hi = Math.max(p, q),
+          c = (lo + hi) / 2,
+          len = hi - lo,
+          w = 2 * halfW;
+        b.ink(WO26_BRICK, M.plain);
+        if (axis === 'x') b.box(c, 0, 0, len, 1.55 - WO26_CAP, w);
+        else b.box(0, 0, c, w, 1.55 - WO26_CAP, len);
+        b.ink(WO26_SAND, M.stone);
+        if (axis === 'x') b.box(c, 1.55 - WO26_CAP, 0, len, WO26_CAP, w);
+        else b.box(0, 1.55 - WO26_CAP, c, w, WO26_CAP, len);
+      };
+      // a gate pier on the landing top (y = 1.55): sandstone plinth, brick shaft, two stepped sandstone
+      // cornices, a lotus-bud cap, and a small warm lamp half-sunk into the face looking back at the temple
+      const pier = (px, pz, w, d, shaftH, lampAxis, lampSign) => {
+        const yS = 1.85,
+          yC1 = yS + shaftH,
+          yC2 = yC1 + 0.2,
+          yL = yC2 + 0.16,
+          r = Math.min(w, d) / 2 + 0.02;
+        b.ink(WO26_SAND, M.stone).box(px, 1.55, pz, w + 0.3, 0.3, d + 0.3);
+        b.ink(WO26_BRICK, M.plain).box(px, yS, pz, w, shaftH, d);
+        b.ink(WO26_SAND, M.stone).box(px, yC1, pz, w + 0.3, 0.2, d + 0.3);
+        b.box(px, yC2, pz, w + 0.1, 0.16, d + 0.1);
+        b.loft(
+          [
+            [r, yL],
+            [r * 1.1, yL + 0.13],
+            [r * 0.88, yL + 0.29],
+            [r * 0.48, yL + 0.43],
+            [0, yL + 0.54],
+          ],
+          8,
+          px,
+          0,
+          pz,
+        );
+        const ly = 1.55 + shaftH * 0.55,
+          lx = lampAxis === 'x' ? px + (lampSign * w) / 2 : px,
+          lz = lampAxis === 'z' ? pz + (lampSign * d) / 2 : pz;
+        b.ink(0xffcf82, M.lamp);
+        if (lampAxis === 'x') b.box(lx, ly, lz, 0.12, 0.45, 0.3);
+        else b.box(lx, ly, lz, 0.3, 0.45, 0.12);
+      };
+      // the four axial gates — grand on the east (8 treads, 7.2 m wide, x 61..68, tall piers at z = ±4.8),
+      // simpler on the north, south and west (6 treads, 4.2 m wide, small piers) — each descending through its
+      // split wall straight onto the inner axial walkway
+      flight('x', 1, 61, 7, 3.6, 8);
+      landing('x', 1, 61, 7, 3.5, 5.6);
+      for (const s of [1, -1]) pier(68.9, s * 4.8, 1.2, 1.1, 4.1, 'x', -1);
+      flight('x', -1, -61, 5.2, 2.1, 6);
+      landing('x', -1, -61, 5.2, 1.4, 3.4);
+      for (const s of [1, -1]) pier(-66.9, s * 2.8, 0.8, 0.8, 2.6, 'x', 1);
+      flight('z', -1, -47, 5.2, 2.1, 6);
+      landing('z', -1, -47, 5.2, 1.4, 3.4);
+      for (const s of [1, -1]) pier(s * 2.8, -52.9, 0.8, 0.8, 2.6, 'z', 1);
+      flight('z', 1, 47, 5.2, 2.1, 6);
+      landing('z', 1, 47, 5.2, 1.4, 3.4);
+      for (const s of [1, -1]) pier(s * 2.8, 52.9, 0.8, 0.8, 2.6, 'z', -1);
       // four axial sandstone walkways from the outer walls to the central plinth; the west one
       // stops at the Bodhi Tree railing and resumes between the railing and the plinth
       b.ink(0xdcd0bc, M.stone);
@@ -562,7 +730,8 @@ export const landmarks = [
         ],
         32,
       );
-      // the wide lotus-petal base
+      // the wide lotus-petal base, closed with a flat cap disc at y = 4.5 (WO-026: it stopped as an open hollow
+      // ring, showing sunlight through the gap behind the rim)
       b.ink(0xc98a5b, M.plain).loft(
         [
           [8.5, 0.08],
@@ -573,6 +742,7 @@ export const landmarks = [
           [6.8, 3.4],
           [5.8, 3.4],
           [5.8, 4.5],
+          [0, 4.5],
         ],
         16,
       );
@@ -593,86 +763,91 @@ export const landmarks = [
           Math.sin(a) * 8.05,
         );
       }
-      // the seated sandstone figure, facing east: 25 m in all, smooth 16-sided curves
-      b.ink(0xb9a894, M.stone);
-      // the crossed legs: a wide rounded base with knee lobes
-      b.loft(
-        [
-          [5.5, 4.5],
-          [5.8, 5.5],
-          [5.5, 7.0],
-          [4.8, 8.2],
-          [3.8, 9.0],
-        ],
-        16,
-      );
-      for (const s of [1, -1]) b.loft([[1.8, 5.0], [2.0, 6.0], [1.5, 7.2], [0, 7.8]], 10, 0.5, 0, s * 3.8);
-      // the tapered meditating waist and broad rounded shoulders
-      b.loft(
-        [
-          [3.2, 9.0],
-          [3.0, 11.0],
-          [3.3, 13.5],
-          [3.8, 15.5],
-          [4.05, 16.9],
-          [3.95, 17.9],
-          [3.45, 18.7],
-          [2.5, 19.15],
-          [1.4, 19.4],
-        ],
-        16,
-      );
-      // the curved draping robe ridge across the torso
-      b.ink(0xae9c88, M.stone).loft(
-        [
-          [3.95, 12.0],
-          [4.15, 13.5],
-          [3.85, 15.2],
-        ],
-        16,
-      );
-      b.ink(0xb9a894, M.stone);
-      // the smooth rounded arms: right hand reaching down over the knee (bhumisparsha), left resting in the lap (dhyana)
-      b.rod([1.5, 17.5, 3.2], [4.2, 8.5, 4.2], 0.65, 0.5, 8);
-      b.loft([[0.8, 7.8], [0.9, 8.3], [0.5, 8.8], [0, 9.0]], 8, 4.3, 0, 4.3);
-      b.rod([-1.5, 17.5, -3.2], [0.8, 11.5, -1.8], 0.65, 0.5, 8);
-      b.loft([[0.9, 10.8], [1.0, 11.3], [0.6, 11.8], [0, 12.0]], 8, 1.0, 0, -1.5);
-      // the serene rounded head with elongated ears and the curled ushnisha
-      b.loft(
-        [
-          [1.3, 19.4],
-          [1.6, 20.2],
-          [1.7, 21.5],
-          [1.5, 22.8],
-          [1.0, 23.8],
-          [0.5, 24.4],
-          [0.3, 24.7],
-          [0, 25],
-        ],
-        16,
-      );
-      for (const s of [1, -1]) b.rod([s * 1.5, 22.5, 0], [s * 1.7, 20.0, 0], 0.22, 0.18, 6);
-      // the weathered dark hair cap and curled ushnisha, distinct from the sandstone face
-      b.ink(0x4a4138, M.plain).loft(
-        [
-          [1.78, 21.3],
-          [1.72, 22.6],
-          [1.35, 23.6],
-          [0.88, 24.25],
-          [0.5, 24.7],
-          [0, 25.02],
-        ],
-        16,
-      );
-      b.ink(0x4a4138, M.plain).loft(
-        [
-          [0.48, 24.6],
-          [0.55, 24.95],
-          [0.35, 25.25],
-          [0, 25.4],
-        ],
-        10,
-      );
+      // WO-024: when the CC0 Pala Buddha GLB stands on the pedestal (mods.greatBuddhaGlb above), only this
+      // procedural seated figure above the lotus base (y = 4.5) is left out — the plaza, railing, lotus base and
+      // flanking plinths are built either way. If the load failed, this figure is the fallback.
+      if (!buddhaGlbReady) {
+        // the seated sandstone figure, facing east: 25 m in all, smooth 16-sided curves
+        b.ink(0xb9a894, M.stone);
+        // the crossed legs: a wide rounded base with knee lobes
+        b.loft(
+          [
+            [5.5, 4.5],
+            [5.8, 5.5],
+            [5.5, 7.0],
+            [4.8, 8.2],
+            [3.8, 9.0],
+          ],
+          16,
+        );
+        for (const s of [1, -1]) b.loft([[1.8, 5.0], [2.0, 6.0], [1.5, 7.2], [0, 7.8]], 10, 0.5, 0, s * 3.8);
+        // the tapered meditating waist and broad rounded shoulders
+        b.loft(
+          [
+            [3.2, 9.0],
+            [3.0, 11.0],
+            [3.3, 13.5],
+            [3.8, 15.5],
+            [4.05, 16.9],
+            [3.95, 17.9],
+            [3.45, 18.7],
+            [2.5, 19.15],
+            [1.4, 19.4],
+          ],
+          16,
+        );
+        // the curved draping robe ridge across the torso
+        b.ink(0xae9c88, M.stone).loft(
+          [
+            [3.95, 12.0],
+            [4.15, 13.5],
+            [3.85, 15.2],
+          ],
+          16,
+        );
+        b.ink(0xb9a894, M.stone);
+        // the smooth rounded arms: right hand reaching down over the knee (bhumisparsha), left resting in the lap (dhyana)
+        b.rod([1.5, 17.5, 3.2], [4.2, 8.5, 4.2], 0.65, 0.5, 8);
+        b.loft([[0.8, 7.8], [0.9, 8.3], [0.5, 8.8], [0, 9.0]], 8, 4.3, 0, 4.3);
+        b.rod([-1.5, 17.5, -3.2], [0.8, 11.5, -1.8], 0.65, 0.5, 8);
+        b.loft([[0.9, 10.8], [1.0, 11.3], [0.6, 11.8], [0, 12.0]], 8, 1.0, 0, -1.5);
+        // the serene rounded head with elongated ears and the curled ushnisha
+        b.loft(
+          [
+            [1.3, 19.4],
+            [1.6, 20.2],
+            [1.7, 21.5],
+            [1.5, 22.8],
+            [1.0, 23.8],
+            [0.5, 24.4],
+            [0.3, 24.7],
+            [0, 25],
+          ],
+          16,
+        );
+        for (const s of [1, -1]) b.rod([s * 1.5, 22.5, 0], [s * 1.7, 20.0, 0], 0.22, 0.18, 6);
+        // the weathered dark hair cap and curled ushnisha, distinct from the sandstone face
+        b.ink(0x4a4138, M.plain).loft(
+          [
+            [1.78, 21.3],
+            [1.72, 22.6],
+            [1.35, 23.6],
+            [0.88, 24.25],
+            [0.5, 24.7],
+            [0, 25.02],
+          ],
+          16,
+        );
+        b.ink(0x4a4138, M.plain).loft(
+          [
+            [0.48, 24.6],
+            [0.55, 24.95],
+            [0.35, 25.25],
+            [0, 25.4],
+          ],
+          10,
+        );
+      }
       // 10 small flanking pedestal plinths with seated statues, 5 north and 5 south
       for (const s of [1, -1])
         for (let i = 0; i < 5; i++) {

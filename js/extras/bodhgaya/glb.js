@@ -117,14 +117,21 @@ let depthM = null;
 // one DEPTH material serves every caster, as the engine's own landmark casters share one
 const depthMat = () => (depthM ??= mat(GLB_VS, DEPTH_FS, {}, { side: 2 }));
 
-// the engine material for a glTF material, made once per source material and shared by every placement of the file
-const convert = (src, mats) => {
-  let m = mats.get(src);
+// the engine material for a glTF material, made once per source material and shared by every placement of the file.
+// A placement may pass a tint hex (WO-024): uColor is multiplied by it so a dark scan can be warmed toward the local
+// stone while every PBR map stays untouched. The tint joins the cache key, so a tinted placement never reuses (or
+// poisons) the untinted material cached for the same source — the Mahabodhi entries stay exactly as they were.
+const convert = (src, mats, tint = null) => {
+  const key = tint ? `${src.uuid}:${tint}` : src;
+  let m = mats.get(key);
   if (m) return m;
   const map = src.map || null,
     rough = src.roughnessMap || null,
     metal = src.metalnessMap || null,
     norm = src.normalMap || null;
+  // the tint multiplies the base colour only; the shader still computes uColor * texture, so all carving survives
+  const color = src.color ? src.color.clone() : new THREE.Color(1, 1, 1);
+  if (tint) color.multiply(new THREE.Color(tint));
   m = mat(
     GLB_VS,
     COMMON + GLB_FS,
@@ -133,7 +140,7 @@ const convert = (src, mats) => {
       uRough: { value: rough || WHITE },
       uMetal: { value: metal || WHITE },
       uNorm: { value: norm || FLAT_NORM },
-      uColor: { value: src.color ? src.color.clone() : new THREE.Color(1, 1, 1) },
+      uColor: { value: color },
       uHasMap: { value: map ? 1 : 0 },
       uHasRough: { value: rough ? 1 : 0 },
       uHasMetal: { value: metal ? 1 : 0 },
@@ -144,15 +151,16 @@ const convert = (src, mats) => {
     },
     { side: 2 }, // double-sided like the engine's landmarks; the shader turns the normal to the viewer
   );
-  mats.set(src, m);
+  mats.set(key, m);
   return m;
 };
 
 // Loads the .glb once, then stands one placement of it: scaled uniformly so it stands targetHeight metres tall, its
 // bottom flush at footY, centred on (east, north) — Three.js (east, footY, -north) — and turned by rotY about its
-// vertical axis. Resolves with the meshes once they are in the scene, so an awaited mods.*.init() has them in place
-// before ?still screenshots. Rejects on failure: the caller keeps its procedural fallback standing.
-export async function loadLitGlb(url, { east, north, footY = 0, targetHeight, rotY = 0, onReady }) {
+// vertical axis. An optional tint hex multiplies the material colour, warming a dark scan toward the local stone
+// without touching its PBR maps. Resolves with the meshes once they are in the scene, so an awaited mods.*.init()
+// has them in place before ?still screenshots. Rejects on failure: the caller keeps its procedural fallback standing.
+export async function loadLitGlb(url, { east, north, footY = 0, targetHeight, rotY = 0, tint = null, onReady }) {
   const { p, mats } = loadGlb(url);
   const gltf = await p;
   gltf.scene.updateMatrixWorld(true);
@@ -174,7 +182,7 @@ export async function loadLitGlb(url, { east, north, footY = 0, targetHeight, ro
     if (!g.attributes.normal) g.computeVertexNormals();
     g.computeBoundingBox();
     g.computeBoundingSphere();
-    const mesh = new THREE.Mesh(g, convert(o.material, mats));
+    const mesh = new THREE.Mesh(g, convert(o.material, mats, tint));
     mesh.name = 'glb';
     mesh.matrixAutoUpdate = false;
     scene.add(mesh);

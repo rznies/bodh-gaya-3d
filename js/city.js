@@ -43,6 +43,7 @@ export const CITY = {
     'Building heights: Google Open Buildings 2.5D Temporal (CC BY 4.0)',
     'Tree heights: Meta and World Resources Institute canopy height map (CC BY 4.0)',
     'City-wide colour: contains modified Copernicus Sentinel-2 data',
+    'Hero sculptures: Mint.gg Mahabodhi Temple (CC0 1.0); Cleveland Museum of Art 1935.146 Pala Buddha (CC0 1.0)',
   ],
 
   // ---- the shop signs, in place of Bangkok's Thai ----
@@ -121,7 +122,7 @@ export const CITY = {
   water: [0.22, 0.18, 0.13], // colour of wide water, linear: the dusty Lilajan
   // still water that keeps a clear mirror, and the dry-season bed of the Falgu: [middle east, middle north, half width, half height]
   ponds: [[790, -330, 65, 60]], // Muchalinda Lotus Pond, south of the Mahabodhi Temple
-  dryRiver: [[2300, -700, 1250, 4400]], // the Lilajan/Falgu east of town reads as golden sand, not floodwater
+  dryRiver: [[2300, 0, 1250, 5200]], // the Lilajan/Falgu east of town reads as golden sand, full tile edge to edge
 
   // ---- the landmarks the page knows by name, how each looks best, and one fact ----
   // id, name, local name, east, north, look-at height, distance, turn, tilt, best hour, fact, height of the label, weather if not clear
