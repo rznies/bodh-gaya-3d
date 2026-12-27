@@ -13,6 +13,9 @@ const $ = (i) => document.getElementById(i),
   body = document.body.classList;
 export function ui(C) {
   const { bird, weather, lens, sound } = mods;
+  // Bodh Gaya's Walk/Drive street modes (js/extras/bodhgaya/street-mode.js), when this city's extras register them
+  const street = mods.streetMode,
+    streetOn = () => !!street?.getMode && street.getMode() !== 'off';
   const view = (s) => ({
     x: s[3],
     z: -s[4],
@@ -159,7 +162,10 @@ export function ui(C) {
   };
 
   // ---- landmarks ----
-  const ground = () => bird.flying?.() && bird.leave();
+  const ground = () => {
+    if (bird.flying?.()) bird.leave();
+    if (streetOn()) street.leave();
+  };
   const visit = (s, sec, withHour) => {
     ground();
     mark(s);
@@ -235,6 +241,41 @@ export function ui(C) {
     leg(0);
   };
 
+  // ---- street modes (Bodh Gaya only): Walk and Drive on the Rapier carpet, beside the fly button ----
+  const streetGo = (which) => {
+    if (!street?.enterWalk) return;
+    if (street.getMode() === which) return street.leave(); // the active mode's button or key exits again
+    if (bird.flying?.()) bird.leave(); // the bird yields the camera first
+    endTour();
+    hint('');
+    which === 'walk' ? street.enterWalk() : street.enterDrive();
+  };
+  if (street?.enterWalk) {
+    const button = (label, which) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = label;
+      b.setAttribute('aria-pressed', 'false');
+      b.onclick = () => {
+        streetGo(which);
+        b.blur();
+      };
+      return b;
+    };
+    const walkB = button('Walk', 'walk'),
+      driveB = button('Drive', 'drive');
+    // inside #bar right after #fly, so the #dock button styles and the phone layout apply unchanged
+    $('fly').after(walkB, driveB);
+    const paint = (mode) => {
+      walkB.textContent = mode === 'walk' ? 'Exit walk' : 'Walk';
+      walkB.setAttribute('aria-pressed', String(mode === 'walk'));
+      driveB.textContent = mode === 'drive' ? 'Exit drive' : 'Drive';
+      driveB.setAttribute('aria-pressed', String(mode === 'drive'));
+    };
+    street.onModeChange.push(paint);
+    paint(street.getMode());
+  }
+
   // ---- flying ----
   const stick = new Stick($('c'), {
     over: (e) => e.target !== $('c') && !body.contains('rest'),
@@ -258,6 +299,7 @@ export function ui(C) {
       stick.wake();
       return bird.state.auto ? bird.steer() : bird.leave();
     }
+    if (streetOn()) street.leave(); // the street yields the camera to the bird
     endTour();
     C.stop();
     hint('');
@@ -386,10 +428,13 @@ export function ui(C) {
     if (k === 'tab') return wake();
     if (e.repeat) return;
     if (k === 'f') fly();
-    else if (k === 'h') strip();
+    else if (k === 'g' && street?.enterWalk) streetGo('walk');
+    else if (k === 'v' && street?.enterDrive) streetGo('drive');
+    else if (k === 'h' && !streetOn()) strip(); // H is the horn while a street mode is on
     else if (k === 'm' && !$('snd').hidden) $('snd').click();
     else if (k === 'escape') {
       if (bare) strip(false);
+      else if (streetOn()) street.leave();
       else if (bird.flying?.()) bird.leave();
       else if (touring) $('tour').click();
       wake();

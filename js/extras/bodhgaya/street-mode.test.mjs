@@ -1,0 +1,223 @@
+// WO-019 (Tier 2B, issue #16): tests for the street-mode helpers — the pure spring-damper curve, the mode
+// toggle/escape state machine, the walk velocity and spawn clamps, and the REAL Rapier chassis suspension of
+// stepChassis() settling at a stable equilibrium height against the @dimforge/rapier3d-compat WASM from
+// node_modules (the same build the browser loads vendored through the import map). Run with:
+//   node --test js/extras/bodhgaya/street-mode.test.mjs
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { ensureRapier, createPhysicsWorld } from './physics.js';
+import {
+  suspensionForce,
+  createStreetState,
+  walkVelocity,
+  rotateBy,
+  clampWalkSpawn,
+  stepChassis,
+  CHASSIS,
+} from './street-mode.js';
+
+const R = await ensureRapier('@dimforge/rapier3d-compat');
+
+// One 60 Hz step. Rapier only shows newly created colliders to ray casts after the next world.step(), so tests
+// tick once after creating a world or syncing in new carpet boxes (the same gotcha as physics.test.mjs).
+const tick = (pw) => pw.step(1 / 60);
+
+// ---- suspensionForce: the pure spring-damper curve ----
+
+test('suspensionForce is zero when the spring is extended (compression <= 0)', () => {
+  assert.equal(suspensionForce(0, 0), 0);
+  assert.equal(suspensionForce(-0.5, 0), 0);
+  assert.equal(suspensionForce(-0.5, 3), 0); // extended and rebounding: the clamp holds
+  // extended but compressing fast: the damper term still fires (max(0, -56 + 65) = 9) — that is what
+  // cushions a landing; the spring term alone can never pull the chassis down, thanks to the clamp
+  assert.equal(suspensionForce(-2, -10), 9);
+});
+
+test('suspensionForce pushes up positive when compressed', () => {
+  assert.equal(suspensionForce(0.5, 0), 0.5 * 28); // the pure spring at zero velocity
+  assert.ok(suspensionForce(0.2, 0) > 0);
+  assert.ok(suspensionForce(1, 0) > suspensionForce(0.5, 0)); // more compression, more force
+});
+
+test('suspensionForce damps fast compression and rebound, and never goes negative', () => {
+  const still = suspensionForce(0.4, 0);
+  // compressing fast (the spring length shrinking: negative compressionVel) raises the force...
+  assert.ok(suspensionForce(0.4, -2) > still);
+  // ...and rebounding fast (positive compressionVel) bleeds it — the damper acts either way
+  assert.ok(suspensionForce(0.4, 2) < still);
+  assert.ok(suspensionForce(0.4, 2) >= 0);
+  assert.equal(suspensionForce(0.1, 100), 0); // the max(0, ...) clamp
+  // custom k/c are honoured
+  assert.equal(suspensionForce(0.5, 0, { k: 10, c: 1 }), 5);
+  assert.equal(suspensionForce(0.5, 1, { k: 10, c: 1 }), 4);
+});
+
+// ---- createStreetState: the mode toggle / escape state machine ----
+
+test('createStreetState walks off -> walk -> drive -> off and notifies listeners on real changes only', () => {
+  const s = createStreetState(),
+    seen = [];
+  s.onModeChange.push((m) => seen.push(m));
+  assert.equal(s.getMode(), 'off');
+  assert.equal(s.set('walk'), 'walk');
+  assert.equal(s.getMode(), 'walk');
+  assert.equal(s.set('drive'), 'drive'); // straight over, no stop in between
+  assert.equal(s.set('off'), 'off');
+  assert.deepEqual(seen, ['walk', 'drive', 'off']);
+  assert.equal(s.set('off'), 'off'); // a repeat is a no-op: no extra notification
+  assert.equal(s.set('walk'), 'walk');
+  assert.equal(s.set('walk'), 'walk');
+  assert.deepEqual(seen, ['walk', 'drive', 'off', 'walk']);
+  assert.throws(() => s.set('fly'), /unknown mode/);
+});
+
+test('createStreetState toggle() is the G/V key behaviour and leave() is Esc', () => {
+  const s = createStreetState();
+  assert.equal(s.toggle('walk'), 'walk'); // G from the map
+  assert.equal(s.toggle('walk'), 'off'); // G again exits
+  assert.equal(s.toggle('drive'), 'drive'); // V from the map
+  assert.equal(s.toggle('walk'), 'walk'); // G switches straight over
+  assert.equal(s.toggle('drive'), 'drive'); // V switches back
+  s.bob = 1;
+  s.horn = 1;
+  s.speed = 4;
+  assert.equal(s.leave(), 'off'); // Esc
+  assert.equal(s.bob, 0); // leaving resets the ride
+  assert.equal(s.horn, 0);
+  assert.equal(s.speed, 0);
+  assert.equal(s.leave(), 'off'); // Esc on the map is a no-op
+  assert.equal(s.toggle('off'), 'off');
+});
+
+// ---- walkVelocity: the keyed move, speed-clamped ----
+
+test('walkVelocity moves along the camera axes at the walk and sprint speeds', () => {
+  assert.deepEqual(walkVelocity({ f: 0, r: 0 }, 0), { x: 0, z: 0 });
+  const fwd = walkVelocity({ f: 1, r: 0 }, 0);
+  assert.ok(Math.abs(fwd.x) < 1e-9 && Math.abs(fwd.z + 5) < 1e-9, `yaw 0 forward is -z: ${JSON.stringify(fwd)}`);
+  const right = walkVelocity({ f: 0, r: 1 }, 0);
+  assert.ok(Math.abs(right.x - 5) < 1e-9 && Math.abs(right.z) < 1e-9, `yaw 0 right is +x: ${JSON.stringify(right)}`);
+  const sprint = walkVelocity({ f: 1, r: 0 }, 0, { sprinting: true });
+  assert.ok(Math.abs(Math.hypot(sprint.x, sprint.z) - 9.5) < 1e-9, 'Shift sprints at 9.5 m/s');
+  const turned = walkVelocity({ f: 1, r: 0 }, Math.PI / 2);
+  assert.ok(Math.abs(turned.x + 5) < 1e-9 && Math.abs(turned.z) < 1e-9, 'yaw PI/2 turns forward onto -x');
+});
+
+test('walkVelocity clamps diagonals to the straight-line speed', () => {
+  for (const [f, r] of [
+    [1, 1],
+    [1, -1],
+    [-1, 1],
+    [2, 2],
+  ]) {
+    const v = walkVelocity({ f, r }, 0.7);
+    assert.ok(Math.hypot(v.x, v.z) <= 5 + 1e-9, `diagonal ${f},${r} clamped to 5 m/s, got ${Math.hypot(v.x, v.z)}`);
+  }
+  const half = walkVelocity({ f: 0.5, r: 0 }, 0); // analog input keeps its magnitude
+  assert.ok(Math.abs(Math.hypot(half.x, half.z) - 2.5) < 1e-9);
+});
+
+// ---- rotateBy: the pure quaternion rotation the chassis rays and camera share ----
+
+test('rotateBy turns local axes by a yaw quaternion', () => {
+  const yaw = 0.6,
+    q = { x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) };
+  const f = rotateBy(q, 0, 0, -1); // local forward (-Z) -> (-sin yaw, 0, -cos yaw)
+  assert.ok(Math.abs(f.x + Math.sin(yaw)) < 1e-9 && Math.abs(f.z + Math.cos(yaw)) < 1e-9 && Math.abs(f.y) < 1e-9);
+  const r = rotateBy(q, 1, 0, 0); // local right (+X) -> (cos yaw, 0, -sin yaw)
+  assert.ok(Math.abs(r.x - Math.cos(yaw)) < 1e-9 && Math.abs(r.z + Math.sin(yaw)) < 1e-9 && Math.abs(r.y) < 1e-9);
+});
+
+// ---- clampWalkSpawn: the walk capsule clamp, against the real WASM world ----
+
+test('clampWalkSpawn stands the capsule on open street, on a raised slab, and pushes it out of a building', () => {
+  const pw = createPhysicsWorld(R, { radius: 100 });
+  tick(pw); // the ground plane joins the query pipeline on the first step
+  // open street: the spawn stays put, on the ground (y = 0)
+  assert.deepEqual(clampWalkSpawn(pw, 0, 0), { x: 0, y: 0, z: 0 });
+  // a low slab (top at 0.8 m): open but raised, so the capsule stands on it
+  pw.registerBoxes('s', [{ key: 's:0', x: 30, z: 0, halfL: 2, halfW: 2, halfH: 0.4, yaw: 0 }]);
+  pw.syncCarpet(30, 0);
+  tick(pw);
+  const slab = clampWalkSpawn(pw, 30, 0);
+  assert.ok(Math.abs(slab.x - 30) < 1e-9 && Math.abs(slab.z) < 1e-9 && Math.abs(slab.y - 0.8) < 1e-3, `on the slab: ${JSON.stringify(slab)}`);
+  // a building box spanning x 7.5..12.5, z -2.5..2.5, y 0..6: the spawn inside it is pushed cleanly out
+  pw.registerBoxes('a', [{ key: 'a:0', x: 10, z: 0, halfL: 2.5, halfW: 2.5, halfH: 3, yaw: 0 }]);
+  pw.syncCarpet(10, 0);
+  tick(pw);
+  const inside = clampWalkSpawn(pw, 10, 0);
+  assert.ok(Math.hypot(inside.x - 10, inside.z) > 0.5, `moved out of the footprint: ${JSON.stringify(inside)}`);
+  assert.ok(Math.abs(inside.y) < 1e-3, `back on the street: y=${inside.y}`);
+  const probe = pw.raycastDown(inside.x, 1.0, inside.z, 60);
+  assert.ok(probe && probe.toi > 0.02, 'the pushed-out spot is clear of solids');
+  pw.dispose();
+});
+
+// ---- stepChassis: the real Rapier suspension and drive forces ----
+
+// A chassis built exactly the way enterDrive() builds it, on a flat world with no carpet boxes.
+const chassis = (pw, y = 1.4) => {
+  const body = pw.world.createRigidBody(
+    R.RigidBodyDesc.dynamic().setTranslation(0, y, 0).setLinearDamping(0.4).setAngularDamping(2.2),
+  );
+  pw.world.createCollider(
+    R.ColliderDesc.cuboid(CHASSIS.hx, CHASSIS.hy, CHASSIS.hz)
+      .setDensity(CHASSIS.density)
+      .setFriction(0.6)
+      .setRestitution(0.1),
+    body,
+  );
+  return body;
+};
+
+// One drive tick in the mandated order: syncCarpet -> step -> raycastDown (inside stepChassis).
+const drive = (pw, body, rig, input, dt = 1 / 60) => {
+  const t = body.translation();
+  pw.syncCarpet(t.x, t.z);
+  pw.step(dt);
+  return stepChassis(pw, body, rig, input, dt);
+};
+
+test('stepChassis suspension settles at a stable equilibrium height after 120 steps', () => {
+  const pw = createPhysicsWorld(R, { radius: 100 });
+  tick(pw);
+  const body = chassis(pw),
+    rig = { susp: [] };
+  for (let i = 0; i < 120; i++) drive(pw, body, rig, { throttle: 0, steer: 0 });
+  const y = body.translation().y;
+  assert.ok(y > 0.3 && y < 1.8, `equilibrium height y=${y} inside (0.3, 1.8)`);
+  // the spring-damper balance is mass-independent: 4 corners x k x compression = g, so the centre settles at
+  // rest - g / (4k) = 0.95 - 9.81 / 112 = 0.862 m
+  assert.ok(Math.abs(y - (0.95 - 9.81 / 112)) < 0.06, `equilibrium y=${y} near the predicted 0.862 m`);
+  // stable: thirty more steps barely move it, and all four corners carry the chassis
+  const before = body.translation().y;
+  let res = null;
+  for (let i = 0; i < 30; i++) res = drive(pw, body, rig, { throttle: 0, steer: 0 });
+  assert.ok(Math.abs(body.translation().y - before) < 0.02, 'the equilibrium holds');
+  assert.equal(res.grounded, 4, 'all four suspension corners push at rest');
+  pw.dispose();
+});
+
+test('stepChassis throttle drives forward and velocity-scaled steering turns the chassis', () => {
+  const pw = createPhysicsWorld(R, { radius: 100 });
+  tick(pw);
+  const body = chassis(pw),
+    rig = { susp: [] };
+  for (let i = 0; i < 90; i++) drive(pw, body, rig, { throttle: 0, steer: 0 }); // settle first
+  // throttle: 60 steps of full gas reaches a real forward speed along local -Z (world -z at yaw 0)
+  let res = null;
+  for (let i = 0; i < 60; i++) res = drive(pw, body, rig, { throttle: 1, steer: 0 });
+  assert.ok(res.speed > 2, `throttle reaches ${res.speed.toFixed(2)} m/s forward`);
+  const v = body.linvel();
+  assert.ok(v.z < -2 && Math.abs(v.x) < 1.5, `velocity is along -z with little slide: ${JSON.stringify(v)}`);
+  // steering at speed: +steer turns left, so the forward vector tilts towards -x
+  for (let i = 0; i < 45; i++) res = drive(pw, body, rig, { throttle: 1, steer: 1 });
+  const f = rotateBy(body.rotation(), 0, 0, -1);
+  assert.ok(f.x < -0.05, `steering left turned the nose towards -x: fwd=${JSON.stringify(f)}`);
+  // no turning on the spot: at a standstill the yaw rate target is zero
+  const still = chassis(pw, 0.9);
+  const rig2 = { susp: [] };
+  for (let i = 0; i < 30; i++) drive(pw, still, rig2, { throttle: 0, steer: 1 });
+  assert.ok(Math.abs(still.angvel().y) < 0.05, `no yaw on the spot: ${still.angvel().y}`);
+  pw.dispose();
+});

@@ -40,10 +40,15 @@ See [`RESEARCH_FINDINGS.md`](RESEARCH_FINDINGS.md) for verified builder patterns
 - [x] **Live Open-Meteo weather + procedural temple bells** (`WO-016`, `d84e36d`, `#12`): key-free weather sync (9/9 unit tests green, skipped on `?still`/`?w=`) + 3-partial bronze bell chimes within 550 m of sacred spots.
 - [x] **Dungeshwari (Pragbodhi) NE horizon hills** (`WO-017`, `b83dd50`, `#13`): 140 m main ridge + 95 m northern spur verified NE across the Falgu Sandbar.
 
-##### Tier 2B: Physics, Roads & Ground Modes *(next wave)*
-- [ ] **Clipped road junctions & Indian street furniture** (`polygon-clipping` raised sidewalks & curb returns, dusty unpaved Bihari shoulders via HeiGIT/OSM surface tags, zebra crossings, concrete electric poles + sagging black catenary wires, chai stalls, barricades, solar lamps, parked bikes/e-rickshaws).
-- [ ] **Rapier WASM physics + 3 playable modes** (streaming static colliders near player: **Walk** at 1.65 m eye height, **Drive** auto-rickshaw/bike with suspension & horn, **Fly** existing `BR-02 BG` hovering auto-rickshaw).
-- [ ] **4 unmapped OSM monasteries + CC0 Pala Buddha test** for Great Buddha Statue.
+##### Tier 2B: Rapier Physics, Utility Wires & Ground Modes — **DONE (`WO-018`–`WO-021`, Spec `#14`)**
+- [x] **Rapier WASM moving-carpet physics core** (`WO-018`, `e5078b6`, `#15`): `@dimforge/rapier3d-compat@0.21.0` (`Apache-2.0`) vendored in `lib/rapier/rapier.mjs` (lazy-loaded external, 0 boot bytes), `physics.js` oriented cuboid streamer, 10/10 real WASM tests green.
+- [x] **Playable `Walk` + `Drive` suspension modes** (`WO-019`, `#16`): dynamic capsule (`1.65 m`, `G`) + 4-corner raycast spring-damped auto-rickshaw chassis (`V`, steering/brake/horn), `Esc` returns to map, 11/11 real WASM tests green.
+- [x] **Concrete electric poles & sagging black catenary wires** (`WO-020`, `a8c3e4f`, `#17`): instanced along primary..residential town lanes (outside `PLOTS`), GPU-verified at `420, 30`.
+- [x] **Tier 2A polish fixes** (`WO-021`, `3da0909`, `#18`): softened PBR dirt tint `vec3(1.06, 1.00, .88)`, Bihar `PAINT` sync, `buddhist` in `SACRED` bell regex.
+
+##### Tier 2C: Assets & Road Geometry *(next wave)*
+- [ ] **Clipped road junctions & raised sidewalks** (`polygon-clipping`, dusty unpaved Bihari shoulders via HeiGIT/OSM surface tags, zebra crossings, chai stalls, barricades, parked bikes/e-rickshaws).
+- [ ] **4 unmapped OSM monasteries** (Sri Lankan, Bangladesh, Cambodian, Metta Buddharam) + **CC0 Pala Buddha test** for Great Buddha Statue.
 - [ ] **Deeper ~5 m Mahabodhi sunken courtyard stairs & carved 2–3 m river bank drop**.
 
 #### Tier 3: Pinnacle Showcase *(optional, ~2–4 weeks)*

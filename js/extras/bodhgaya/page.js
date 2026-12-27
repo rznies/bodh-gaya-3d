@@ -4,6 +4,7 @@
 import { M, square, temple, thaiRoof } from '../../build.js';
 import { loadLitGlb } from './glb.js';
 import { initPoles, updatePoles } from './poles.js';
+import * as street from './street-mode.js';
 import * as THREE from 'three';
 import { mat, scene } from '../../engine.js';
 import { COMMON } from '../../glsl.js';
@@ -150,6 +151,18 @@ export const mods = {
   utilityPoles: {
     init: initPoles,
     update: (dt, eye) => updatePoles(eye),
+  },
+  // WO-019: the playable street level — Walk (G) on a Rapier capsule and Drive (V) in a spring-suspended
+  // auto-rickshaw (street-mode.js), on the lazy moving-carpet physics of physics.js. init only attaches the
+  // cell hooks; the ~4 MB Rapier WASM loads on the first Walk/Drive entry, so map and fly stay at 0 bytes.
+  streetMode: {
+    init: street.initStreetMode,
+    update: street.updateStreetMode,
+    enterWalk: street.enterWalk,
+    enterDrive: street.enterDrive,
+    leave: street.leave,
+    getMode: street.getMode,
+    onModeChange: street.onModeChange,
   },
 };
 
