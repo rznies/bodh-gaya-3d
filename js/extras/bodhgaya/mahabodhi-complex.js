@@ -1,0 +1,1077 @@
+// WO-039 (Tier 4A Wave 1): the complete Mahabodhi inner complex — the seven UNESCO Sacred Weeks landmarks
+// (Vajrasana & Bodhi Tree polish, Animeshlochana Chaitya, Ratnachakrama Jewel Walk, Ratnaghar Chaitya, Ajapala
+// Nigrodha Pillar, the Muchalinda Lotus Pond centrepiece with the Naga Buddha, and the Rajayatana Tree shrine),
+// plus the East Outer shoe-drop pavilions and the ambient butter-lamp / walkway lantern glow.
+//
+// The scene holds NO THREE.Light, so all three materials are mat() shaders built on COMMON + lit()
+// (js/shade/common.js via js/glsl.js), the same pattern as poles.js and lotuses.js. Zero texture2D/dFdx/dFdy in
+// these shaders (the Windows ANGLE rule); the only branch is the viewer-facing normal ternary both files use.
+// Geometry is baked directly in scene world space (x = east, y = up, z = -north) and merged into THREE meshes —
+// opaque stone/brick/foliage and gilt bronze via the aCol vertex colour, plus one warm emissive mesh for every
+// butter-lamp flame and lantern — added to scene only, never shadowScene. updateMahabodhiComplex(dt, eye) advances
+// one shared uTime clock for the subtle butter-lamp flicker and hides the whole complex past 1400 m from the
+// Mahabodhi Temple.
+//
+// Coordinates: the Mahabodhi Temple centre is map (787.8, -232.6) -> scene (787.8, 0, 232.6); "local" below is the
+// page.js landmark frame (metres from that centre, z = -north), so world = (787.8 + lx, 232.6 + lz). The central
+// plaza slab top lies at y = 0.08; every base is sunk ~0.03 m into whatever it stands on so no two visible faces
+// are ever coplanar. Keep-clear envelope respected: main tower GLB (|x| < 19, |z| < 16 local), the Bodhi stone
+// railing (local x -34.5..-19.5, z +/-6), the axial walkways (|z| < 2.2 / |x| < 2.2, with rail/table gaps left on
+// the walkway axes), the corner lawn trees, and the 27 votive stupas page.js always builds (their positions are
+// mirrored in STUPAS below so every new prop was placed clear of them).
+//
+// Exports (wired into mods.* in page.js by the architect): initMahabodhiComplex(), updateMahabodhiComplex(dt, eye).
+
+import * as THREE from 'three';
+import { mat, scene } from '../../engine.js';
+import { COMMON } from '../../glsl.js';
+
+const TX = 787.8, // Mahabodhi Temple centre, scene x (east)
+  TZ = 232.6, // scene z (-north)
+  TREE = [TX - 27, TZ], // the Bodhi Tree / Vajrasana, local (-27, 0)
+  POND = [790, 330], // Muchalinda Lotus Pond centre, scene (map 790, -330)
+  CULL = 1400; // metres from the Mahabodhi — the whole complex hides beyond this
+
+// palette (linearised through THREE.Color, the lotuses.js convention)
+const BRICK = 0xb86b43,
+  BRICK_D = 0x9c5a38,
+  SAND = 0xd2a673,
+  SAND_D = 0xc99c6d,
+  PALE = 0xcfc4ae,
+  CREAM = 0xe8dcc0,
+  STONE = 0xcfc1ab,
+  STONE_D = 0x8c7f70,
+  GREY = 0x9a958c,
+  GREY_D = 0x8f8a80,
+  RED_SAND = 0xa8603c,
+  GOLD = 0xc9a24a,
+  BRASS = 0xb08d3e,
+  BUDDHA = 0xc09a4a,
+  NAGA = 0x4e5f4a,
+  DARK = 0x2d1e15,
+  WOOD = 0x5a4a3a,
+  MARBLE = 0xe8e4da,
+  TERRA = 0xb06a3e,
+  TRUNK = 0x5a3d28,
+  PINK = 0xf2a7c3,
+  BLOSSOM = 0xf5eef2,
+  FLAME = 0xffc46a,
+  LANTERN = 0xffcf82,
+  GREENS = [0x2b5126, 0x38632e, 0x467236];
+
+// the 27 votive stupas page.js builds around the plinth (local coords), mirrored here so new props stay clear
+const STUPAS = [
+  [-13.5, -17.5], [-9.2, -17.5], [-4.8, -17.5], [4.6, -17.5], [9.0, -17.5], [13.4, -17.5],
+  [-11.2, -20.8], [-6.4, -20.8], [6.2, -20.8], [11.0, -20.8],
+  [-13.5, 17.5], [-9.2, 17.5], [-4.8, 17.5], [4.6, 17.5], [9.0, 17.5], [13.4, 17.5],
+  [-11.2, 20.8], [-6.4, 20.8], [6.2, 20.8], [11.0, 20.8],
+  [-21.2, -12.8], [-23.6, -10.4], [-20.9, -8.4],
+  [-22.9, 8.4], [-20.7, 10.4], [-23.3, 12.8], [-21.5, 13.8],
+];
+
+// ---- flat-shaded triangle soup with per-vertex colour, baked in world space (the poles.js builder, + aCol) ----
+
+const builder = () => {
+  const p = [],
+    n = [],
+    c = [];
+  let col = [1, 1, 1];
+  const api = {
+    p,
+    n,
+    c,
+    ink(hex) {
+      const t = new THREE.Color(hex);
+      col = [t.r, t.g, t.b];
+      return api;
+    },
+    // a, b, d: [x, y, z] corners; out: the direction the face must look to (winding is fixed to match)
+    tri(a, b, d, out) {
+      let ux = b[0] - a[0],
+        uy = b[1] - a[1],
+        uz = b[2] - a[2],
+        vx = d[0] - a[0],
+        vy = d[1] - a[1],
+        vz = d[2] - a[2];
+      let nx = uy * vz - uz * vy,
+        ny = uz * vx - ux * vz,
+        nz = ux * vy - uy * vx;
+      if (out && nx * out[0] + ny * out[1] + nz * out[2] < 0) {
+        const t = b;
+        b = d;
+        d = t;
+        ux = b[0] - a[0];
+        uy = b[1] - a[1];
+        uz = b[2] - a[2];
+        vx = d[0] - a[0];
+        vy = d[1] - a[1];
+        vz = d[2] - a[2];
+        nx = uy * vz - uz * vy;
+        ny = uz * vx - ux * vz;
+        nz = ux * vy - uy * vx;
+      }
+      const l = Math.hypot(nx, ny, nz) || 1;
+      p.push(a[0], a[1], a[2], b[0], b[1], b[2], d[0], d[1], d[2]);
+      n.push(nx / l, ny / l, nz / l, nx / l, ny / l, nz / l, nx / l, ny / l, nz / l);
+      c.push(col[0], col[1], col[2], col[0], col[1], col[2], col[0], col[1], col[2]);
+    },
+    // a, b, d, e: corners in order; degenerate corners (cone tips) are dropped, then fan-triangulated
+    quad(a, b, d, e, out) {
+      const eq = (p, q) => Math.abs(p[0] - q[0]) < 1e-9 && Math.abs(p[1] - q[1]) < 1e-9 && Math.abs(p[2] - q[2]) < 1e-9;
+      const pts = [a, b, d, e].filter((q, i, arr) => i === 0 || !eq(q, arr[i - 1]));
+      if (pts.length > 1 && eq(pts[0], pts[pts.length - 1])) pts.pop();
+      for (let i = 1; i < pts.length - 1; i++) api.tri(pts[0], pts[i], pts[i + 1], out);
+    },
+    // a box centred on (cx, cy, cz) with half-sizes (hx, hy, hz), turned by yaw about Y (poles.js convention:
+    // local +X maps to world (cos yaw, -sin yaw))
+    box(cx, cy, cz, hx, hy, hz, yaw = 0) {
+      const co = Math.cos(yaw),
+        si = Math.sin(yaw),
+        W = (lx, ly, lz) => [cx + lx * co + lz * si, cy + ly, cz - lx * si + lz * co],
+        C = {};
+      for (const sx of [-1, 1]) for (const sy of [-1, 1]) for (const sz of [-1, 1]) C[sx + ',' + sy + ',' + sz] = W(sx * hx, sy * hy, sz * hz);
+      const c = (sx, sy, sz) => C[sx + ',' + sy + ',' + sz],
+        X = W(1, 0, 0),
+        Y = [0, 1, 0],
+        Z = W(0, 0, 1),
+        face = (pts, out) => api.quad(pts[0], pts[1], pts[2], pts[3], out);
+      face([c(1, -1, -1), c(1, 1, -1), c(1, 1, 1), c(1, -1, 1)], [X[0] - cx, 0, X[2] - cz]);
+      face([c(-1, -1, -1), c(-1, -1, 1), c(-1, 1, 1), c(-1, 1, -1)], [cx - X[0], 0, cz - X[2]]);
+      face([c(-1, 1, -1), c(-1, 1, 1), c(1, 1, 1), c(1, 1, -1)], Y);
+      face([c(-1, -1, -1), c(1, -1, -1), c(1, -1, 1), c(-1, -1, 1)], [0, -1, 0]);
+      face([c(-1, -1, 1), c(1, -1, 1), c(1, 1, 1), c(-1, 1, 1)], [Z[0] - cx, 0, Z[2] - cz]);
+      face([c(-1, -1, -1), c(-1, 1, -1), c(1, 1, -1), c(1, -1, -1)], [cx - Z[0], 0, cz - Z[2]]);
+    },
+    // a surface of revolution about the vertical axis at (cx, cz): prof is [[r, y], ...] bottom to top, seg sides.
+    // a0..a1 < 2*PI leaves the revolve open (no wrap) — used for the Naga hood arching over the Buddha.
+    loft(prof, seg, cx = 0, cz = 0, capBottom = false, capTop = false, a0 = 0, a1 = Math.PI * 2) {
+      const full = a1 - a0 >= Math.PI * 2 - 1e-9,
+        cnt = full ? seg : seg + 1,
+        rings = prof.map(([r, y]) => {
+          const ring = [];
+          for (let j = 0; j < cnt; j++) {
+            const a = a0 + ((a1 - a0) * j) / seg;
+            ring.push([cx + Math.cos(a) * r, y, cz + Math.sin(a) * r]);
+          }
+          return ring;
+        });
+      for (let i = 0; i < prof.length - 1; i++)
+        for (let j = 0; j < seg; j++) {
+          const j2 = full ? (j + 1) % seg : j + 1,
+            am = a0 + ((a1 - a0) * (j + 0.5)) / seg;
+          api.quad(rings[i][j], rings[i][j2], rings[i + 1][j2], rings[i + 1][j], [Math.cos(am), 0, Math.sin(am)]);
+        }
+      const cap = (ring, y, up) => {
+        const ctr = [cx, y, cz],
+          out = [0, up ? 1 : -1, 0];
+        for (let j = 0; j < seg; j++) {
+          const j2 = full ? (j + 1) % seg : j + 1;
+          if (j2 < ring.length) api.tri(ctr, ring[j], ring[j2], out);
+        }
+      };
+      if (capBottom && prof[0][0] > 1e-9) cap(rings[0], prof[0][1], false);
+      if (capTop && prof[prof.length - 1][0] > 1e-9) cap(rings[rings.length - 1], prof[prof.length - 1][1], true);
+    },
+  };
+  return api;
+};
+
+// a straight bar between two ground-plane points at height y (rail bars): half-height hy, half-thickness hp
+const bar = (b, x0, z0, x1, z1, y, hy, hp) => {
+  const dx = x1 - x0,
+    dz = z1 - z0,
+    len = Math.hypot(dx, dz);
+  if (len < 1e-6) return;
+  b.box((x0 + x1) / 2, y, (z0 + z1) / 2, len / 2 + hp, hy, hp, Math.atan2(-dz, dx));
+};
+
+// a local frame at world (cx, cz) turned by yaw: local +Z maps to world (sin yaw, cos yaw) — the "front"
+const frame = (cx, cz, yaw = 0) => {
+  const co = Math.cos(yaw),
+    si = Math.sin(yaw),
+    pt = (lx, lz) => [cx + lx * co + lz * si, cz - lx * si + lz * co];
+  return {
+    pt,
+    box: (b, lx, y, lz, hx, hy, hz) => {
+      const [x, z] = pt(lx, lz);
+      b.box(x, y, z, hx, hy, hz, yaw);
+    },
+    loft: (b, prof, seg, lx, lz, cb = false, ct = false, a0 = 0, a1 = Math.PI * 2) => {
+      const [x, z] = pt(lx, lz);
+      b.loft(prof, seg, x, z, cb, ct, a0, a1);
+    },
+  };
+};
+
+// ---- the two lamp kinds: a ground butter-lamp bowl, and a walkway lantern on a short stone post ----
+// Bowls and posts join the opaque stone mesh; only the flame joins the warm emissive mesh.
+
+const lampBowl = (B, x, z, y0 = 0.06) => {
+  B.stone.ink(STONE);
+  B.stone.loft(
+    [
+      [0.13, y0],
+      [0.17, y0 + 0.07],
+      [0.14, y0 + 0.15],
+      [0.09, y0 + 0.19],
+    ],
+    6,
+    x,
+    z,
+  );
+  B.lamp.ink(FLAME);
+  B.lamp.loft(
+    [
+      [0.045, y0 + 0.15],
+      [0.07, y0 + 0.22],
+      [0.035, y0 + 0.3],
+      [0, y0 + 0.36],
+    ],
+    5,
+    x,
+    z,
+  );
+};
+
+const lampPost = (B, x, z, y0 = 0.06) => {
+  B.stone.ink(STONE);
+  B.stone.box(x, y0 + 0.5, z, 0.09, 0.5, 0.09);
+  B.stone.loft(
+    [
+      [0.15, y0 + 0.98],
+      [0.19, y0 + 1.06],
+      [0.16, y0 + 1.16],
+      [0.09, y0 + 1.2],
+    ],
+    6,
+    x,
+    z,
+  );
+  B.lamp.ink(FLAME);
+  B.lamp.loft(
+    [
+      [0.05, y0 + 1.16],
+      [0.075, y0 + 1.24],
+      [0.04, y0 + 1.34],
+      [0, y0 + 1.42],
+    ],
+    5,
+    x,
+    z,
+  );
+};
+
+// ---- Week 1: Vajrasana & Bodhi Tree polish (local -27, 0) ----
+
+const week1 = (B) => {
+  const cx = TREE[0],
+    cz = TREE[1],
+    RX = 8.5, // brass rail half-extents: ~1 m outside the 15 x 12 m stone railing
+    RZ = 6.6,
+    GAP = 2.4; // walkway gap on the west and east runs (|z| < GAP local)
+  // the low gilded brass circumambulation rail just outside the stone railing; the east run stands in the real
+  // gap between the stone railing and the tower GLB, and both axial walkway crossings stay open
+  B.gold.ink(BRASS);
+  const seen = new Set(),
+    post = (x, z) => {
+      const k = x.toFixed(2) + ',' + z.toFixed(2);
+      if (seen.has(k)) return;
+      seen.add(k);
+      B.gold.box(x, 0.485, z, 0.055, 0.425, 0.055);
+    };
+  for (const [x0, z0, x1, z1] of [
+    [-RX, -RZ, RX, -RZ],
+    [-RX, RZ, RX, RZ],
+    [-RX, -RZ, -RX, -GAP],
+    [-RX, GAP, -RX, RZ],
+    [RX, -RZ, RX, -GAP],
+    [RX, GAP, RX, RZ],
+  ]) {
+    const ax = cx + x0,
+      az = cz + z0,
+      bx = cx + x1,
+      bz = cz + z1,
+      n = Math.max(1, Math.round(Math.hypot(bx - ax, bz - az) / 2.1));
+    for (let i = 0; i <= n; i++) post(ax + ((bx - ax) * i) / n, az + ((bz - az) * i) / n);
+    bar(B.gold, ax, az, bx, bz, 0.86, 0.035, 0.035);
+    bar(B.gold, ax, az, bx, bz, 0.47, 0.03, 0.03);
+  }
+  // ornate offering tables: two flanking the west walkway gap, two at the east end of the ring (placed clear of
+  // the votive stupas at local (-20.9, -8.4) and (-20.7, 10.4))
+  const table = (x, z) => {
+    B.stone.ink(PALE);
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) B.stone.box(x + sx * 0.68, 0.41, z + sz * 0.3, 0.08, 0.35, 0.08);
+    B.stone.box(x, 0.8, z, 0.85, 0.06, 0.42);
+    B.stone.ink(SAND);
+    B.stone.box(x, 0.3, z, 0.72, 0.04, 0.32);
+    B.gold.ink(BRASS);
+    B.gold.box(x, 0.87, z, 0.8, 0.015, 0.37);
+  };
+  table(cx - 11.8, cz - 4.8);
+  table(cx - 11.8, cz + 4.8);
+  table(cx + 7.0, cz - 11.5);
+  table(cx + 7.0, cz + 7.9);
+  // the warm butter-lamp row circling the tree base — on an ellipse that clears the 9 x 7 m Vajrasana slab and
+  // stays inside the stone railing
+  for (let i = 0; i < 14; i++) {
+    const a = (i / 14) * Math.PI * 2;
+    lampBowl(B, cx + Math.cos(a) * 6.6, cz + Math.sin(a) * 5.2);
+  }
+  // item 9: lamp bowls along the outside of the rail (north, south and west runs; the east side is the temple
+  // approach and stays clear)
+  for (const lx of [-7, -3.5, 0, 3.5]) lampBowl(B, cx + lx, cz - RZ - 0.45);
+  for (const lx of [-7, -3.5, 0, 3.5, 7]) lampBowl(B, cx + lx, cz + RZ + 0.45);
+  for (const lz of [-5.6, -3.2, 3.2, 5.6]) lampBowl(B, cx - RX - 0.45, cz + lz);
+};
+
+// ---- Week 2: Animeshlochana Chaitya (local +28, -24 -> scene 815.8, 208.6) ----
+
+const week2 = (B) => {
+  const cx = TX + 28,
+    cz = TZ - 24,
+    yaw = Math.atan2(TREE[0] - cx, TREE[1] - cz), // the front (+Z local) faces SW toward the Bodhi Tree
+    F = frame(cx, cz, yaw);
+  // raised platform: two brick courses + a sandstone cap, top ~1.4 m above the plaza
+  B.stone.ink(BRICK_D);
+  F.box(B.stone, 0, 0.31, 0, 4.6, 0.25, 4.6);
+  B.stone.ink(BRICK);
+  F.box(B.stone, 0, 0.975, 0, 4.25, 0.445, 4.25);
+  B.stone.ink(STONE);
+  F.box(B.stone, 0, 1.445, 0, 4.35, 0.055, 4.35);
+  // the 7.5 x 7.5 m shrine body, walls 4.2 m, sunk 0.03 into the cap
+  B.stone.ink(BRICK);
+  F.box(B.stone, 0, 3.585, 0, 3.75, 2.115, 3.75);
+  // carved sandstone corner pilasters and mid-wall strips (the front face carries the door instead)
+  B.stone.ink(PALE);
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) F.box(B.stone, sx * 3.55, 3.6, sz * 3.55, 0.28, 2.1, 0.28);
+  F.box(B.stone, 0, 3.6, -3.72, 0.22, 2.1, 0.14);
+  F.box(B.stone, 3.72, 3.6, 0, 0.14, 2.1, 0.22);
+  F.box(B.stone, -3.72, 3.6, 0, 0.14, 2.1, 0.22);
+  // the recessed dark arched doorway, its jambs, lintel and gilt band on the front
+  B.stone.ink(DARK);
+  F.box(B.stone, 0, 2.85, 3.7, 0.85, 1.35, 0.12);
+  F.box(B.stone, 0, 4.32, 3.7, 0.62, 0.12, 0.12);
+  F.box(B.stone, 0, 4.54, 3.7, 0.36, 0.1, 0.12);
+  B.stone.ink(PALE);
+  for (const s of [-1, 1]) F.box(B.stone, s * 1.02, 2.9, 3.76, 0.15, 1.4, 0.1);
+  F.box(B.stone, 0, 4.36, 3.76, 1.17, 0.12, 0.1);
+  B.gold.ink(GOLD);
+  F.box(B.gold, 0, 4.52, 3.78, 1.22, 0.05, 0.08);
+  // three steps down to the plaza on the front
+  B.stone.ink(STONE);
+  for (let k = 1; k <= 3; k++) {
+    const top = 1.5 - k * 0.47;
+    F.box(B.stone, 0, (0.06 + top) / 2, 4.35 + (k - 0.5) * 0.45, 1.6, (top - 0.06) / 2, 0.245);
+  }
+  // the stepped pyramidal shikhara: 7 receding courses alternating brick and carved sandstone
+  for (let i = 0; i < 7; i++) {
+    B.stone.ink(i % 2 ? SAND_D : BRICK);
+    const h = 3.3 - i * 0.4;
+    F.box(B.stone, 0, 5.7 + i * 1.05 + 0.505, 0, h, 0.545, h);
+  }
+  // the fluted amalaka and the gold finial, to ~15 m
+  B.stone.ink(STONE);
+  F.loft(
+    B.stone,
+    [
+      [1.05, 13.02],
+      [1.05, 13.35],
+      [0.85, 13.55],
+      [0.85, 13.75],
+    ],
+    10,
+    0,
+    0,
+    false,
+    true,
+  );
+  B.gold.ink(GOLD);
+  F.loft(
+    B.gold,
+    [
+      [0.5, 13.75],
+      [0.55, 14.0],
+      [0.32, 14.4],
+      [0.16, 14.75],
+      [0, 15.05],
+    ],
+    8,
+    0,
+    0,
+  );
+  // dark blind niches on the three closed faces
+  B.stone.ink(DARK);
+  for (const s of [-1, 1]) {
+    F.box(B.stone, s * 3.76, 3.3, -1.6, 0.08, 0.6, 0.45);
+    F.box(B.stone, -1.6, 3.3, -3.76, 0.45, 0.6, 0.08);
+    F.box(B.stone, s * 1.6, 3.3, -3.76, 0.45, 0.6, 0.08);
+  }
+  // item 9: butter lamps flanking the foot of the steps
+  lampBowl(B, ...F.pt(-2.3, 6.1));
+  lampBowl(B, ...F.pt(2.3, 6.1));
+};
+
+// ---- Week 3: Ratnachakrama / Jewel Walk (local 0, -19.2 -> scene 787.8, 213.4) ----
+
+const week3 = (B) => {
+  const cx = TX,
+    cz = TZ - 19.2;
+  // the UNESCO dossier promenade: 16.2 m east-west x 1.15 m wide x 0.9 m tall, red sandstone with a pale cap,
+  // running alongside the north wall of the main temple (it crosses the north axial walkway, as specified)
+  B.stone.ink(RED_SAND);
+  B.stone.box(cx, 0.45, cz, 8.1, 0.39, 0.575);
+  B.stone.ink(SAND);
+  B.stone.box(cx, 0.9, cz, 8.15, 0.06, 0.6);
+  // 18 raised cream-sandstone lotus medallions, 0.42 m across, spaced evenly along the top
+  for (let i = 0; i < 18; i++) {
+    B.stone.ink(CREAM);
+    B.stone.loft(
+      [
+        [0.21, 0.96],
+        [0.21, 1.01],
+        [0.12, 1.05],
+        [0, 1.07],
+      ],
+      8,
+      cx - 7.65 + i * 0.9,
+      cz,
+    );
+  }
+  // subtle low stone pillar bases along the north flank, in the gap left clear of the votive stupa rows
+  B.stone.ink(PALE);
+  for (const lx of [-4, -2, 0, 2, 4]) B.stone.box(cx + lx, 0.26, cz - 0.95, 0.25, 0.2, 0.25);
+  // item 9: butter lamps at the four ends of the walk (vetted clear of the votive stupas)
+  lampBowl(B, cx - 8.9, cz);
+  lampBowl(B, cx + 8.9, cz);
+  lampBowl(B, cx - 8.9, cz - 1.2);
+  lampBowl(B, cx + 8.9, cz - 1.2);
+};
+
+// ---- Week 4: Ratnaghar Chaitya (local +11, -35 -> scene 798.8, 197.6; clear of the NE lawn bed) ----
+
+const week4 = (B) => {
+  const cx = TX + 11,
+    cz = TZ - 35;
+  B.stone.ink(BRICK_D);
+  B.stone.box(cx, 0.235, cz, 3.5, 0.175, 3.5);
+  // the historic square unroofed shrine: four brick walls, 6.2 x 6.2 m outer, 0.5 m thick, 4.2 m tall
+  B.stone.ink(BRICK);
+  const wy = 2.48,
+    wh = 2.13; // y 0.35..4.61, sunk into the plinth
+  B.stone.box(cx, wy, cz - 2.85, 3.1, wh, 0.25);
+  B.stone.box(cx, wy, cz + 2.85, 3.1, wh, 0.25);
+  B.stone.box(cx - 2.85, wy, cz, 0.25, wh, 2.65);
+  B.stone.box(cx + 2.85, wy, cz, 0.25, wh, 2.65);
+  // the interior floor and the small central altar
+  B.stone.ink(STONE_D);
+  B.stone.box(cx, 0.425, cz, 2.6, 0.035, 2.6);
+  B.stone.ink(PALE);
+  B.stone.box(cx, 0.73, cz, 0.6, 0.28, 0.6);
+  // the dark arched portal facing south (grand), and smaller open arches on the other three faces
+  B.stone.ink(DARK);
+  B.stone.box(cx, 1.93, cz + 3.03, 0.7, 1.52, 0.1);
+  B.stone.box(cx, 3.55, cz + 3.03, 0.5, 0.1, 0.1);
+  B.stone.box(cx, 3.73, cz + 3.03, 0.28, 0.08, 0.1);
+  B.stone.box(cx, 1.9, cz - 3.03, 0.45, 1.0, 0.1);
+  B.stone.box(cx, 2.98, cz - 3.03, 0.3, 0.08, 0.1);
+  for (const s of [-1, 1]) {
+    B.stone.box(cx + s * 3.03, 1.9, cz, 0.1, 1.0, 0.45);
+    B.stone.box(cx + s * 3.03, 2.98, cz, 0.1, 0.08, 0.3);
+  }
+  B.stone.ink(PALE);
+  for (const s of [-1, 1]) B.stone.box(cx + s * 0.85, 1.95, cz + 3.07, 0.12, 1.55, 0.08);
+  B.stone.box(cx, 3.66, cz + 3.07, 1.0, 0.1, 0.08);
+  // the stepped cornice and the gold roof corner markers
+  B.stone.ink(STONE);
+  B.stone.box(cx, 4.725, cz, 3.4, 0.145, 3.4);
+  B.stone.box(cx, 4.955, cz, 3.55, 0.115, 3.55);
+  B.gold.ink(GOLD);
+  for (const sx of [-1, 1])
+    for (const sz of [-1, 1])
+      B.gold.loft(
+        [
+          [0.16, 5.07],
+          [0.2, 5.22],
+          [0.12, 5.5],
+          [0, 5.75],
+        ],
+        6,
+        cx + sx * 3.3,
+        cz + sz * 3.3,
+      );
+};
+
+// ---- Week 5: Ajapala Nigrodha Pillar (local +46, +5.2 -> scene 833.8, 237.8) ----
+
+const week5 = (B) => {
+  const cx = TX + 46,
+    cz = TZ + 5.2;
+  // the stepped plinth and the carved plaque base
+  B.stone.ink(STONE);
+  B.stone.box(cx, 0.21, cz, 0.8, 0.15, 0.8);
+  B.stone.ink(PALE);
+  B.stone.box(cx, 0.665, cz, 0.65, 0.335, 0.65);
+  // the carved plaque on the north face, toward the east central path
+  B.stone.ink(DARK);
+  B.stone.box(cx, 0.685, cz - 0.67, 0.45, 0.235, 0.03);
+  B.stone.ink(SAND);
+  B.stone.box(cx, 0.42, cz - 0.68, 0.5, 0.03, 0.04);
+  // the octagonal pale-sandstone shaft with two carved bands
+  B.stone.ink(PALE);
+  B.stone.loft(
+    [
+      [0.34, 0.97],
+      [0.3, 1.4],
+      [0.28, 3.7],
+      [0.32, 3.8],
+    ],
+    8,
+    cx,
+    cz,
+  );
+  B.stone.ink(SAND);
+  B.stone.loft(
+    [
+      [0.36, 1.7],
+      [0.36, 1.82],
+    ],
+    8,
+    cx,
+    cz,
+    false,
+    true,
+  );
+  B.stone.loft(
+    [
+      [0.34, 2.8],
+      [0.34, 2.92],
+    ],
+    8,
+    cx,
+    cz,
+    false,
+    true,
+  );
+  // the lotus capital, abacus and bud finial — top ~4.8 m above the plaza
+  B.stone.ink(PALE);
+  B.stone.loft(
+    [
+      [0.32, 3.8],
+      [0.52, 3.98],
+      [0.56, 4.18],
+      [0.4, 4.36],
+      [0.24, 4.46],
+    ],
+    8,
+    cx,
+    cz,
+  );
+  B.stone.box(cx, 4.54, cz, 0.45, 0.1, 0.45);
+  B.stone.loft(
+    [
+      [0.2, 4.62],
+      [0.24, 4.72],
+      [0.12, 4.82],
+      [0, 4.88],
+    ],
+    8,
+    cx,
+    cz,
+  );
+  // the paired low marble offering curb with its butter lamp, between the pillar and the path
+  B.stone.ink(MARBLE);
+  B.stone.box(cx, 0.2, cz - 1.35, 1.2, 0.14, 0.25);
+  B.stone.ink(TERRA);
+  B.stone.loft(
+    [
+      [0.12, 0.34],
+      [0.16, 0.4],
+      [0.13, 0.46],
+      [0.08, 0.49],
+    ],
+    6,
+    cx,
+    cz - 1.35,
+  );
+  B.lamp.ink(FLAME);
+  B.lamp.loft(
+    [
+      [0.04, 0.45],
+      [0.065, 0.52],
+      [0.03, 0.6],
+      [0, 0.66],
+    ],
+    5,
+    cx,
+    cz - 1.35,
+  );
+};
+
+// ---- Week 6: the Muchalinda Lotus Pond centrepiece (scene 790, 330) ----
+
+const week6 = (B) => {
+  const px = POND[0],
+    pz = POND[1],
+    F = frame(px, pz, Math.PI); // the Buddha faces north (-z), back toward the Mahabodhi Temple
+  // the carved circular grey-sandstone stepped water plinth, r = 4.6 m, y = -0.5..1.8
+  B.stone.ink(GREY);
+  B.stone.loft(
+    [
+      [4.6, -0.5],
+      [4.6, 0.3],
+    ],
+    16,
+    px,
+    pz,
+    false,
+    true,
+  );
+  B.stone.loft(
+    [
+      [3.9, 0.3],
+      [3.9, 1.0],
+    ],
+    16,
+    px,
+    pz,
+    false,
+    true,
+  );
+  B.stone.ink(GREY_D);
+  B.stone.loft(
+    [
+      [3.2, 1.0],
+      [3.2, 1.8],
+    ],
+    16,
+    px,
+    pz,
+    false,
+    true,
+  );
+  // the golden-bronze seated meditating Buddha, y = 1.8..5.6, facing the temple
+  B.gold.ink(BUDDHA);
+  F.loft(
+    B.gold,
+    [
+      [1.45, 1.8],
+      [1.65, 2.05],
+      [1.55, 2.45],
+      [1.25, 2.75],
+      [0.95, 2.95],
+    ],
+    12,
+    0,
+    0,
+  ); // the crossed legs
+  F.loft(
+    B.gold,
+    [
+      [0.85, 2.95],
+      [0.78, 3.4],
+      [0.88, 3.9],
+      [1.0, 4.3],
+      [0.92, 4.6],
+      [0.66, 4.8],
+    ],
+    12,
+    0,
+    0,
+  ); // the torso
+  for (const s of [-1, 1]) {
+    F.loft(
+      B.gold,
+      [
+        [0.16, 3.05],
+        [0.18, 3.6],
+        [0.16, 4.35],
+        [0.13, 4.55],
+      ],
+      6,
+      s * 1.02,
+      0.05,
+    ); // the arms
+    F.loft(
+      B.gold,
+      [
+        [0.2, 2.9],
+        [0.22, 3.0],
+        [0.14, 3.12],
+        [0, 3.18],
+      ],
+      6,
+      s * 1.05,
+      0.28,
+    ); // the hands resting on the knees
+  }
+  F.loft(
+    B.gold,
+    [
+      [0.28, 4.8],
+      [0.4, 5.0],
+      [0.44, 5.2],
+      [0.36, 5.42],
+      [0.2, 5.54],
+      [0, 5.6],
+    ],
+    10,
+    0,
+    0.02,
+  ); // the head
+  // Muchalinda: the layered coiled base around the seated figure
+  B.gold.ink(NAGA);
+  B.gold.loft(
+    [
+      [1.9, 1.85],
+      [2.05, 2.0],
+      [1.9, 2.15],
+    ],
+    14,
+    px,
+    pz,
+  );
+  B.gold.loft(
+    [
+      [1.75, 2.25],
+      [1.9, 2.4],
+      [1.75, 2.55],
+    ],
+    14,
+    px,
+    pz,
+  );
+  B.gold.loft(
+    [
+      [1.5, 2.65],
+      [1.65, 2.8],
+      [1.5, 2.95],
+    ],
+    14,
+    px,
+    pz,
+  );
+  // the neck rising behind the Buddha (south of the centre)
+  F.loft(
+    B.gold,
+    [
+      [0.5, 1.8],
+      [0.42, 2.6],
+      [0.36, 3.4],
+      [0.3, 4.2],
+      [0.26, 4.9],
+    ],
+    8,
+    0,
+    -1.35,
+  );
+  // the sweeping flared fan hood arching cleanly overhead — an open revolve, closed toward the back (+z) and
+  // open in a wedge toward the front (-z) so the face stays clear
+  const HA = -Math.PI / 2 + 0.55,
+    HB = (3 * Math.PI) / 2 - 0.55;
+  B.gold.loft(
+    [
+      [0.35, 4.7],
+      [0.95, 5.05],
+      [1.6, 5.5],
+      [2.15, 6.0],
+      [2.35, 6.35],
+    ],
+    12,
+    px,
+    pz + 0.9,
+    false,
+    false,
+    HA,
+    HB,
+  );
+  // the seven hood lobes along the back rim
+  for (let k = 0; k < 7; k++) {
+    const a = Math.PI / 2 + (k - 3) * 0.42;
+    B.gold.loft(
+      [
+        [0.22, 6.3],
+        [0.26, 6.5],
+        [0.14, 6.7],
+        [0, 6.8],
+      ],
+      6,
+      px + Math.cos(a) * 2.3,
+      pz + 0.9 + Math.sin(a) * 2.3,
+    );
+  }
+  // the north-bank ghat: a landing and five sandstone treads descending into the water at scene z ~291..294.5
+  // (south of the Mahabodhi embankment outer edge at 287.6), with the low twin lantern piers
+  B.stone.ink(STONE);
+  B.stone.box(px, 0.175, 290.2, 2.2, 0.375, 1.3);
+  for (let k = 0; k < 5; k++) {
+    const top = 0.55 - (k + 1) * 0.16;
+    B.stone.ink(k % 2 ? STONE : STONE_D);
+    B.stone.box(px, (top - 0.6) / 2, 291.5 + (k + 0.5) * 0.6, 1.8, (top + 0.6) / 2, 0.32);
+  }
+  for (const s of [-1, 1]) {
+    const lx = px + s * 2.6;
+    B.stone.ink(STONE);
+    B.stone.box(lx, 0.35, 291.0, 0.28, 0.65, 0.28);
+    B.stone.box(lx, 1.07, 291.0, 0.36, 0.07, 0.36);
+    B.lamp.ink(LANTERN);
+    B.lamp.box(lx, 1.36, 291.0, 0.2, 0.22, 0.2);
+    B.stone.ink(STONE);
+    B.stone.box(lx, 1.63, 291.0, 0.26, 0.05, 0.26);
+  }
+  // the festive single ring of floating pink/white lotus blossoms around the plinth, on the water at y = 0.04
+  for (let i = 0; i < 18; i++) {
+    const a = (i / 18) * Math.PI * 2;
+    B.stone.ink(i % 2 ? PINK : BLOSSOM);
+    B.stone.loft(
+      [
+        [0.14, 0.04],
+        [0.2, 0.1],
+        [0.11, 0.15],
+        [0, 0.17],
+      ],
+      6,
+      px + Math.cos(a) * 6.2,
+      pz + Math.sin(a) * 6.2,
+    );
+  }
+};
+
+// ---- Week 7: Rajayatana Tree Shrine (local +20, +25 -> scene 807.8, 257.6) ----
+
+const week7 = (B) => {
+  const cx = TX + 20,
+    cz = TZ + 25;
+  // the curved octagonal stone pedestal, r = 3.2 m, h = 0.75 m
+  B.stone.ink(STONE);
+  B.stone.loft(
+    [
+      [3.2, 0.06],
+      [3.2, 0.5],
+      [3.05, 0.62],
+    ],
+    8,
+    cx,
+    cz,
+    false,
+    true,
+  );
+  B.stone.ink(PALE);
+  B.stone.loft(
+    [
+      [3.05, 0.62],
+      [3.05, 0.81],
+    ],
+    8,
+    cx,
+    cz,
+    false,
+    true,
+  );
+  // the spreading sacred tree: trunk, root flares and a multi-lobed rich green canopy
+  B.stone.ink(TRUNK);
+  B.stone.loft(
+    [
+      [0.42, 0.81],
+      [0.34, 1.6],
+      [0.28, 2.6],
+      [0.22, 3.3],
+    ],
+    7,
+    cx,
+    cz,
+  );
+  for (const [dx, dz] of [
+    [1, 0],
+    [-1, 0],
+    [0, 1],
+    [0, -1],
+  ])
+    B.stone.loft(
+      [
+        [0.16, 0.81],
+        [0.1, 1.15],
+        [0.05, 1.35],
+      ],
+      5,
+      cx + dx * 0.55,
+      cz + dz * 0.55,
+    );
+  const LOBES = [
+    [0, 4.3, 0, 2.3],
+    [1.9, 4.0, 0.6, 1.7],
+    [-1.9, 4.0, -0.6, 1.7],
+    [0.6, 4.1, -1.9, 1.6],
+    [-0.6, 4.1, 1.9, 1.6],
+    [1.2, 4.9, -1.2, 1.5],
+    [-1.2, 4.9, 1.2, 1.5],
+  ];
+  for (let i = 0; i < LOBES.length; i++) {
+    const [dx, dy, dz, r] = LOBES[i];
+    B.stone.ink(GREENS[i % 3]);
+    B.stone.loft(
+      [
+        [r, dy - r * 0.55],
+        [r * 1.04, dy],
+        [r * 0.7, dy + r * 0.5],
+        [0, dy + r * 0.8],
+      ],
+      8,
+      cx + dx,
+      cz + dz,
+    );
+  }
+  // the dark offering plaque on the north side of the pedestal, with a gilt top trim, and the warm lamp
+  B.stone.ink(DARK);
+  B.stone.box(cx, 1.35, cz - 2.75, 0.35, 0.5, 0.08);
+  B.gold.ink(GOLD);
+  B.gold.box(cx, 1.88, cz - 2.75, 0.38, 0.03, 0.1);
+  lampBowl(B, cx + 2.3, cz, 0.81);
+};
+
+// ---- item 8: the East Outer shoe-drop & security pavilions (local +68.5, +/-11.5) ----
+// ---- item 9 (cont.): the East Gate approach lanterns ----
+
+const eastGate = (B) => {
+  const pavilion = (cx, cz) => {
+    B.stone.ink(STONE);
+    B.stone.box(cx, 0.21, cz, 2.3, 0.15, 1.6);
+    B.stone.ink(PALE);
+    for (const sx of [-1.9, 0, 1.9])
+      for (const sz of [-1.15, 1.15])
+        B.stone.loft(
+          [
+            [0.15, 0.36],
+            [0.13, 2.5],
+            [0.16, 2.56],
+          ],
+          6,
+          cx + sx,
+          cz + sz,
+        );
+    // the low terracotta tiled hip roof, stepped
+    B.stone.ink(TERRA);
+    B.stone.box(cx, 2.65, cz, 2.6, 0.09, 1.9);
+    B.stone.box(cx, 2.83, cz, 2.2, 0.09, 1.55);
+    B.stone.box(cx, 3.01, cz, 1.7, 0.09, 1.15);
+    B.stone.box(cx, 3.19, cz, 1.1, 0.09, 0.7);
+    B.stone.box(cx, 3.35, cz, 0.5, 0.07, 0.32);
+    // the shoe-rack benches and the small dark sign board on the gate side
+    B.stone.ink(WOOD);
+    B.stone.box(cx, 0.55, cz - 0.7, 1.7, 0.06, 0.3);
+    B.stone.box(cx, 0.85, cz - 0.7, 1.7, 0.06, 0.3);
+    for (const sx of [-1.5, 1.5]) B.stone.box(cx + sx, 0.45, cz - 0.7, 0.06, 0.2, 0.25);
+    B.stone.ink(DARK);
+    B.stone.box(cx - 2.0, 1.6, cz, 0.06, 0.35, 0.5);
+  };
+  pavilion(TX + 68.5, TZ - 11.5); // scene 856.3, 221.1
+  pavilion(TX + 68.5, TZ + 11.5); // scene 856.3, 244.1
+  // walkway lanterns flanking the East Gate approach: two inside the wall on the plaza, four outside on the ground
+  lampPost(B, TX + 58.5, TZ - 3.5);
+  lampPost(B, TX + 58.5, TZ + 3.5);
+  for (const lx of [74, 79]) for (const s of [-1, 1]) lampPost(B, TX + lx, TZ + s * 3.6, -0.05);
+};
+
+// ---- shaders: one world-space vertex shader serves all three materials ----
+
+const VS = `
+attribute vec3 aCol;
+varying vec3 vP, vN, vCol;
+void main() {
+  vP = position;
+  vN = normal;
+  vCol = aCol;
+  gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.);
+}
+`;
+
+// opaque stone / brick / foliage: the vertex colour under lit(), with a subtle branchless per-cell hash so the
+// large flat walls read as weathered masonry instead of flat paint (no texture2D, no derivatives)
+const STONE_FS = `
+varying vec3 vP, vN, vCol;
+void main() {
+  vec3 N = normalize(vN);
+  N *= dot(N, uCam - vP) < 0. ? -1. : 1.;
+  float h = fract(sin(dot(floor(vP * 1.7), vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+  vec3 o = lit(vCol * (0.93 + 0.14 * h), N, vP, 0.88, 0.0, 0.04, 0.9);
+  gl_FragColor = vec4(max(o, vec3(0.0)), 1.0);
+}
+`;
+
+// gilt brass, gold finials and the golden-bronze Buddha / Naga: lit() with a high metal share so the albedo
+// tints the specular, the lotuses.js gold recipe
+const GOLD_FS = `
+varying vec3 vP, vN, vCol;
+void main() {
+  vec3 N = normalize(vN);
+  N *= dot(N, uCam - vP) < 0. ? -1. : 1.;
+  vec3 o = lit(vCol, N, vP, 0.34, 0.82, 0.5, 0.9);
+  gl_FragColor = vec4(max(o, vec3(0.0)), 1.0);
+}
+`;
+
+// the warm emissive mesh: every butter-lamp flame and lantern. Subtle in daylight, rich magical amber at dusk
+// via uNight, with a soft position-phased flicker driven by the shared uTime clock updateMahabodhiComplex advances
+const LAMP_FS = `
+varying vec3 vP, vN, vCol;
+void main() {
+  vec3 N = normalize(vN);
+  N *= dot(N, uCam - vP) < 0. ? -1. : 1.;
+  float fl = 0.78 + 0.22 * sin(uTime * 6.7 + vP.x * 0.9 + vP.z * 1.3) * sin(uTime * 2.9 + vP.z * 0.7 - vP.x * 0.5);
+  vec3 o = vCol * (0.32 + 1.5 * uNight) * fl;
+  o += lit(vCol * 0.18, N, vP, 0.7, 0.0, 0.06, 0.9) * (1.0 - 0.85 * uNight);
+  gl_FragColor = vec4(max(o, vec3(0.0)), 1.0);
+}
+`;
+
+// one shared flicker clock (the prayer-flags / lotuses pattern) and the three materials, made once
+const clock = { uTime: { value: 0 } };
+let stoneMat = null,
+  goldMat = null,
+  lampMat = null;
+const stoneMaterial = () => (stoneMat ??= mat(VS, COMMON + STONE_FS, {}, { side: 2 }));
+const goldMaterial = () => (goldMat ??= mat(VS, COMMON + GOLD_FS, {}, { side: 2 }));
+const lampMaterial = () => (lampMat ??= mat(VS, COMMON + LAMP_FS, { uTime: clock.uTime }, { side: 2 }));
+
+// ---- the three merged meshes, baked in world space and standing at the origin ----
+
+const meshes = [];
+const addMesh = (b, material, name) => {
+  if (!b.p.length) return;
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(b.p, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(b.n, 3));
+  g.setAttribute('aCol', new THREE.Float32BufferAttribute(b.c, 3));
+  g.computeBoundingSphere();
+  const m = new THREE.Mesh(g, material);
+  m.name = name;
+  m.matrixAutoUpdate = false;
+  scene.add(m); // scene only, never shadowScene
+  meshes.push(m);
+};
+
+let built = false;
+export function initMahabodhiComplex() {
+  if (built) return;
+  built = true;
+  const B = { stone: builder(), gold: builder(), lamp: builder() };
+  week1(B);
+  week2(B);
+  week3(B);
+  week4(B);
+  week5(B);
+  week6(B);
+  week7(B);
+  eastGate(B);
+  addMesh(B.stone, stoneMaterial(), 'mahabodhi complex: stone & brick');
+  addMesh(B.gold, goldMaterial(), 'mahabodhi complex: gilt bronze');
+  addMesh(B.lamp, lampMaterial(), 'mahabodhi complex: butter lamps');
+}
+
+// Advances the shared flicker clock softly and hides the whole complex once the eye is past CULL metres from
+// the Mahabodhi Temple, so distant horizon shots stay clean and fast.
+export function updateMahabodhiComplex(dt, eye) {
+  clock.uTime.value += dt || 0;
+  if (!eye || !meshes.length) return;
+  const vis = Math.hypot(eye.x - TX, eye.y - 8, eye.z - TZ) < CULL;
+  for (const m of meshes) m.visible = vis;
+}
