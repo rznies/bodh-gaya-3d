@@ -206,7 +206,7 @@ const STREET_KEEPOUT = [
   // [centre x, centre z, radius, nudge x, nudge z]
   [787.8, 232.6, 74, 868, 232.6], // Mahabodhi Temple raised terrace -> the open east street outside the grand stairs
   [-191.4, 823.6, 28, -160, 823.6], // Great Buddha Statue circular plaza -> the open east approach outside the railing
-  [790, 330, 66, 718, 330], // Muchalinda Lotus Pond -> the west bank road edge, clear of both pond and temple
+  [786.5, 370.9, 44, 738, 370.9], // WO-043: Muchalinda Sarovar surveyed water polygon -> the west bank road edge (guards the south bank; the north-bank ghat at z = 325.7..330 stays walkable)
 ];
 
 // WO-041: the Mahabodhi Temple disc (the first keep-out above) — the one disc an explicit raw teleport may
@@ -369,7 +369,7 @@ let ctx = null,
   driveOrbit = 0, // the drive chase-camera yaw offset from pointer drags (reset on enterDrive)
   look3 = null, // a reused THREE.Vector3 for the camera focus
   audio = null, // the Web Audio context shared by the horn and the engine purr, built on first use
-  baseFov = 0, // WO-032: the camera's own FOV, saved on drive entry and restored by restoreFov() on leave
+  baseFov = null, // WO-032/043: the camera's own FOV, saved on drive entry and restored by restoreFov() on leave (null until saved, so enterDrive's ??= captures it exactly once per session)
   brakeMat = null, // WO-032: the shared tail-light material; stepDrive() raises its uBrake uniform while braking
   engine = null, // WO-032: the 2-stroke purr's audio graph { osc, filter, gain }, only while driving
   engineTried = false, // WO-032: one start attempt per drive session, so blocked autoplay never spams contexts
@@ -508,7 +508,12 @@ export async function enterWalk(opts = {}) {
   }
   const myGen = ++gen; // this entry's generation: a newer enter/leave while the WASM loads cancels this one
   try {
-    if (body) dropBody(); // switching straight over from drive
+    if (body) {
+      // WO-043: switching straight over from Drive ends the active Pilgrim Fare BEFORE the chassis drops,
+      // so pressing G during Drive never leaves an orphaned fare ticking on foot
+      if (state.mode === 'drive') fares?.stop?.();
+      dropBody();
+    }
     await ensureReady(); // the one-time ~4 MB WASM load (ADR-009): map and fly never pay it
     if (myGen !== gen || !ctx) return getMode(); // superseded while loading: abort without spawning or touching C.pilot
     const { C } = ctx,
@@ -582,7 +587,7 @@ export async function enterDrive(opts = {}) {
     state.braking = false;
     camPos = null; // the chase camera snaps in behind on the first frame
     driveOrbit = 0; // ...and centred, until a pointer drag swings it around the chassis
-    if (!opts.respawn) baseFov = ctx.E.camera?.fov || 50; // WO-032: the map camera's own FOV, restored by restoreFov() on leave (never re-captured mid-drive, or the pull would ratchet)
+    baseFov ??= ctx.E.camera?.fov || 50; // WO-032/043: the map camera's own FOV, restored by restoreFov() on leave — ??= saves it on EVERY entry (respawn teleports included) yet never re-captures mid-session, so the pull cannot ratchet
     rickshaw().visible = true;
     shakeT = 0; // WO-038: no leftover bump shake on a fresh chassis
     if (!opts.respawn) C.hold?.(0.7); // a teleport cuts straight in instead of easing from the old view
@@ -736,6 +741,7 @@ function stepDrive(dt) {
         body.setLinvel({ x: bv.x - hit.nx * (vn - bounce), y: bv.y, z: bv.z - hit.nz * (vn - bounce) }, true);
       }
       fares?.onBump?.(hit.normalSpeed);
+      if (hit.normalSpeed > 1.1) playBumpThud(hit.normalSpeed); // WO-043: a real hit gets a crisp thud
       shakeT = 0.25; // a quick micro camera shake
       shakeAmp = Math.min(0.3, 0.1 + hit.normalSpeed * 0.04);
     }
@@ -755,10 +761,13 @@ function stepDrive(dt) {
   if (engine) {
     try {
       const now = audio.currentTime,
-        hz = computeEnginePitch(state.speed);
+        hz = computeEnginePitch(state.speed),
+        // WO-043: the continuous purr follows the #snd Sound toggle (gain 0 while muted); the explicit
+        // horn keypress stays audible either way
+        audible = modsRef?.sound ? modsRef.sound.playing : true;
       engine.osc.frequency.setTargetAtTime(hz, now, 0.07); // the purr follows the speed curve
       engine.filter.frequency.setTargetAtTime(300 + hz * 2.4, now, 0.09); // ...and brightens with it
-      engine.gain.gain.setTargetAtTime(0.02 + Math.min(state.speed / 11, 1) * 0.01, now, 0.15);
+      engine.gain.gain.setTargetAtTime(audible ? 0.02 + Math.min(state.speed / 11, 1) * 0.01 : 0, now, 0.15);
     } catch {}
   }
   stepDust(dt, t, q);
@@ -814,7 +823,7 @@ function listen() {
     if (k === ' ' && e.target.tagName === 'BUTTON') return; // a focused button keeps its space
     if (!isStreetKey(k)) return; // WO-027: the old /^(wasd|...)$/ regex matched the literal string "wasd"
     if (k === ' ' || k.startsWith('arrow')) e.preventDefault();
-    if ((k === 'h' || k === 'b' || k === ' ') && !e.repeat) horn();
+    if ((k === 'h' || k === 'b' || k === ' ') && state.mode === 'drive' && !e.repeat) horn(); // WO-043: the horn is the rickshaw's — Drive only, never an invisible honk on foot
     keys.add(k);
   });
   addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
@@ -876,6 +885,51 @@ function horn() {
   } catch {}
 }
 
+// WO-043: the traffic-bump thud — a crisp short "thump" fired from stepDrive() when resolveTrafficBump
+// reports a real hit (hit.normalSpeed > 1.1 m/s): a low sine pitch drop 120 -> 38 Hz plus a brief muffled
+// lowpass noise puff, louder the harder the hit. Pure Web Audio like the horn, wrapped in try/catch so
+// blocked or absent audio never throws; unlike the horn (an explicit keypress) it respects the #snd Sound
+// toggle, so a muted drive stays silent.
+function playBumpThud(normalSpeed) {
+  try {
+    if (modsRef?.sound && !modsRef.sound.playing) return; // the Sound toggle is off
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    audio ||= new AC();
+    if (audio.state === 'suspended') audio.resume().catch(() => {});
+    const t0 = audio.currentTime,
+      loud = Math.min(1, 0.25 + normalSpeed * 0.1); // harder hits thud louder, capped
+    // the low sine drop: 120 -> 38 Hz over 0.18 s
+    const o = audio.createOscillator(),
+      g = audio.createGain();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(120, t0);
+    o.frequency.exponentialRampToValueAtTime(38, t0 + 0.18);
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.exponentialRampToValueAtTime(0.14 * loud, t0 + 0.008);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.22);
+    o.connect(g).connect(audio.destination);
+    o.start(t0);
+    o.stop(t0 + 0.24);
+    // the muffled puff: 0.12 s of decaying noise through a lowpass, heard through the chassis
+    const len = Math.max(1, Math.floor(audio.sampleRate * 0.12)),
+      buf = audio.createBuffer(1, len, audio.sampleRate),
+      data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / len);
+    const src = audio.createBufferSource(),
+      lp = audio.createBiquadFilter(),
+      ng = audio.createGain();
+    src.buffer = buf;
+    lp.type = 'lowpass';
+    lp.frequency.value = 420;
+    ng.gain.setValueAtTime(0.09 * loud, t0);
+    ng.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.12);
+    src.connect(lp).connect(ng).connect(audio.destination);
+    src.start(t0);
+    src.stop(t0 + 0.14);
+  } catch {}
+}
+
 // WO-032: the 2-stroke auto-rickshaw purr — one quiet sawtooth oscillator through a lowpass filter, started
 // lazily on the first drive frame (the V keypress already counts as a user gesture) and stopped inside
 // dropBody()/leave() so no hum leaks into Walk, Map or Fly. Autoplay-blocked or absent audio never throws:
@@ -924,7 +978,7 @@ function restoreFov() {
     cam.fov = baseFov;
     cam.updateProjectionMatrix();
   }
-  baseFov = 0;
+  baseFov = null; // unsaved again: the next enterDrive() ??= captures a fresh base
 }
 
 // ---- WO-032: the pooled rear-wheel dust puffs ----

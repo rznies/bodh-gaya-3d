@@ -21,7 +21,7 @@
 //
 // Exports: initLotuses(ctx), updateLotuses(dt, eye), getPassport() (the initialized passport, or null before init).
 import * as THREE from 'three';
-import { mat, scene } from '../../engine.js';
+import { mat, moving, scene } from '../../engine.js';
 import { COMMON } from '../../glsl.js';
 import { CITY } from '../../city.js';
 import { LOTUSES, createPassport } from './passport.js';
@@ -180,18 +180,23 @@ export async function initLotuses(ctx) {
   modsRef = M && M.mods;
   // CITY.spots tuples are MAP coords [id, name, local, east, north]; createPassport flips them to scene points
   passport = createPassport({ spots: CITY.spots, lotuses: LOTUSES });
-  // the synthesized bronze temple bell on every unlock — dynamic import, fire-and-forget, never throws
+  // the synthesized bronze temple bell on every unlock — dynamic import, fire-and-forget, never throws.
+  // WO-043: ring only while the Sound mod is playing (the #snd mute wins); bell() itself no-ops when muted,
+  // so a missing mod or blocked audio stays a silent, gentle no-op
   passport.onEvent((e) => {
-    if (e && (e.type === 'spot' || e.type === 'lotus' || e.type === 'complete'))
-      import('../../mod/sound.js')
-        .then((m) => m.bell?.(0.11))
-        .catch(() => {});
+    if (!e || (e.type !== 'spot' && e.type !== 'lotus' && e.type !== 'complete')) return;
+    if (modsRef?.sound && !modsRef.sound.playing) return;
+    import('../../mod/sound.js')
+      .then((m) => m.bell?.(0.11))
+      .catch(() => {});
   });
   const geo = buildLotusGeometry();
   for (let i = 0; i < LOTUSES.length; i++) {
     const l = LOTUSES[i],
-      // one material per lotus — identical shader code (one compiled program), only uPhase differs
-      material = mat(LOTUS_VS, COMMON + LOTUS_FS, { uTime: clock.uTime, uPhase: { value: i * 0.9 } }, { side: 2 }),
+      // one material per lotus — identical shader code (one compiled program), only uPhase differs; moving()
+      // (WO-043, the prayer-flags pattern) marks the bobbing/spinning blossom so the TAA forgets it quickly
+      // and leaves zero ghost trails behind it
+      material = moving(mat(LOTUS_VS, COMMON + LOTUS_FS, { uTime: clock.uTime, uPhase: { value: i * 0.9 } }, { side: 2 })),
       mesh = new THREE.Mesh(geo, material);
     mesh.name = 'golden lotus: ' + l.id;
     mesh.position.set(l.x, l.y, l.z);

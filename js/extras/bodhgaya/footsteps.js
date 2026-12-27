@@ -10,7 +10,8 @@
 //   SURFACE_PROFILES            acoustic recipe per walking surface (heel/noise freqs, Q, dur, gain)
 //   BODHGAYA_SURFACES           default dryRivers + stonePlots for Bodh Gaya
 //   surfaceAt(x, z, opts)       pure scene-coords surface classifier -> 'sand'|'road'|'grass'|'stone'|'dirt'
-//   createFootsteps({ audioCtx })  lazy Web Audio synth: play(surface, { sprinting }), dispose()
+//   createFootsteps({ audioCtx, isMuted })  lazy Web Audio synth: play(surface, { sprinting }), dispose()
+//                                       isMuted?.() === true skips scheduling entirely (WO-043 #snd mute)
 //
 // Scene Points (GLOSSARY.md): x = east, z = -north, metres from CITY.origin. Map plots are
 // [w, s, e, n] (west/south/east/north map metres, so scene z = -north flips the sign); dry river
@@ -74,7 +75,7 @@ export function surfaceAt(x, z, opts = {}) {
 const NOISE_SECONDS = 0.22; // cached mono noise buffer length
 const TOE_DELAY = 0.038; // toe scuff lands ~38 ms after the heel thump (blendi/manhattan pattern)
 
-export function createFootsteps({ audioCtx = null } = {}) {
+export function createFootsteps({ audioCtx = null, isMuted = null } = {}) {
   let ctx = audioCtx,
     ownsCtx = false,
     noise = null; // cached noise AudioBuffer, created on first step
@@ -129,6 +130,7 @@ export function createFootsteps({ audioCtx = null } = {}) {
   // Never throws: Node / headless / autoplay-blocked / partial Web Audio impls all no-op.
   const play = (surface = 'dirt', { sprinting = false } = {}) => {
     try {
+      if (isMuted?.()) return false; // WO-043: the Sound toggle is off — schedule no audio nodes, stay quietly silent
       const c = ensureCtx();
       if (!c || c.state === 'closed') return false;
       if (c.state === 'suspended' && typeof c.resume === 'function') {

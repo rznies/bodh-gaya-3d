@@ -257,16 +257,16 @@ test('safeStreetSpawn nudges the hero-monument centres out to open street, clear
     Math.abs(buddha.x + 160) < 1e-9 && Math.abs(buddha.z - 823.6) < 1e-9 && Math.abs(buddha.y) < 1e-3,
     `Great Buddha nudged east: ${JSON.stringify(buddha)}`,
   );
-  const pond = safeStreetSpawn(790, 330, pw); // Muchalinda Lotus Pond
+  const pond = safeStreetSpawn(786.5, 370.9, pw); // Muchalinda Sarovar surveyed water (WO-043)
   assert.ok(
-    Math.abs(pond.x - 718) < 1e-9 && Math.abs(pond.z - 330) < 1e-9 && Math.abs(pond.y) < 1e-3,
+    Math.abs(pond.x - 738) < 1e-9 && Math.abs(pond.z - 370.9) < 1e-9 && Math.abs(pond.y) < 1e-3,
     `Lotus Pond nudged to the west bank: ${JSON.stringify(pond)}`,
   );
   // every nudged point sits cleanly outside all three keep-out discs
   const discs = [
     [787.8, 232.6, 74],
     [-191.4, 823.6, 28],
-    [790, 330, 66],
+    [786.5, 370.9, 44],
   ];
   for (const s of [temple, buddha, pond])
     for (const [cx, cz, r] of discs)
@@ -279,24 +279,24 @@ test('safeStreetSpawn nudges the hero-monument centres out to open street, clear
 // ---- clampOutOfWater: the WO-027 pond bank clamp (Muchalinda Lotus Pond) ----
 
 test('clampOutOfWater pushes a point inside the Muchalinda Lotus Pond out to the dry bank', () => {
-  const ponds = [[790, -330, 65, 60]]; // CITY.ponds: [east, north, halfW, halfH] in map coords; scene z = -north
-  // the pond centre in scene coords (790, 330): pushed out along the shallowest axis to a bank edge
-  const c = clampOutOfWater(790, 330, ponds);
+  const ponds = [[786.5, -370.9, 44, 48]]; // CITY.ponds: [east, north, halfW, halfH] in map coords; scene z = -north (WO-043: the surveyed Muchalinda Sarovar water polygon)
+  // the pond centre in scene coords (786.5, 370.9): pushed out along the shallowest axis to a bank edge
+  const c = clampOutOfWater(786.5, 370.9, ponds);
   assert.ok(c.wet, 'the centre reads as wet');
   assert.ok(
-    Math.abs(c.x - 790) >= 66.5 || Math.abs(c.z - 330) >= 61.5,
+    Math.abs(c.x - 786.5) >= 45.5 || Math.abs(c.z - 370.9) >= 49.5,
     `pushed out to a dry edge: ${JSON.stringify(c)}`,
   );
   assert.ok(!clampOutOfWater(c.x, c.z, ponds).wet, 'the pushed-out point is dry when re-checked');
-  // near the east bank: pushed out east, outward normal +x (halfW + 1.5 m margin = 66.5)
-  assert.deepEqual(clampOutOfWater(850, 330, ponds), { x: 856.5, z: 330, wet: true, nx: 1, nz: 0 });
+  // near the east bank: pushed out east, outward normal +x (halfW + 1.5 m margin = 45.5)
+  assert.deepEqual(clampOutOfWater(826.5, 370.9, ponds), { x: 832, z: 370.9, wet: true, nx: 1, nz: 0 });
   // near the west bank: pushed out west, outward normal -x
-  assert.deepEqual(clampOutOfWater(730, 330, ponds), { x: 723.5, z: 330, wet: true, nx: -1, nz: 0 });
-  // near the south bank (scene +z): pushed out south, outward normal +z (halfH + margin = 61.5)
-  assert.deepEqual(clampOutOfWater(790, 385, ponds), { x: 790, z: 391.5, wet: true, nx: 0, nz: 1 });
+  assert.deepEqual(clampOutOfWater(746.5, 370.9, ponds), { x: 741, z: 370.9, wet: true, nx: -1, nz: 0 });
+  // near the south bank (scene +z): pushed out south, outward normal +z (halfH + margin = 49.5)
+  assert.deepEqual(clampOutOfWater(786.5, 410.9, ponds), { x: 786.5, z: 420.4, wet: true, nx: 0, nz: 1 });
   // dry land and an empty pond list are untouched
   assert.deepEqual(clampOutOfWater(700, 100, ponds), { x: 700, z: 100, wet: false, nx: 0, nz: 0 });
-  assert.deepEqual(clampOutOfWater(790, 330, []), { x: 790, z: 330, wet: false, nx: 0, nz: 0 });
+  assert.deepEqual(clampOutOfWater(786.5, 370.9, []), { x: 786.5, z: 370.9, wet: false, nx: 0, nz: 0 });
 });
 
 // ---- WO-032: computeEnginePitch — the 2-stroke purr curve ----
