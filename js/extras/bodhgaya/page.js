@@ -3,6 +3,7 @@
 // colours first, detail later: each is well under 10k triangles.
 import { M, square, temple, thaiRoof } from '../../build.js';
 import { loadLitGlb } from './glb.js';
+import { initPoles, updatePoles } from './poles.js';
 import * as THREE from 'three';
 import { mat, scene } from '../../engine.js';
 import { COMMON } from '../../glsl.js';
@@ -143,6 +144,12 @@ export const mods = {
         scene.add(mesh);
       }
     },
+  },
+  // WO-020: the concrete electric poles and their sagging black catenary wires along the town roads (poles.js) —
+  // per-cell meshes on scene only, distance-culled past 1400 m in updatePoles(eye).
+  utilityPoles: {
+    init: initPoles,
+    update: (dt, eye) => updatePoles(eye),
   },
 };
 
