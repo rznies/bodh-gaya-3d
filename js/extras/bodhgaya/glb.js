@@ -24,33 +24,59 @@ void main() {
 }
 `;
 
-// texture2D stays outside every branch and loop (the Windows Direct3D compiler lays branches out flat): a missing map
-// is a 1x1 stand-in and the mixes below choose between the sample and the scalar. GLTFLoader tags the base-colour map
-// THREE.SRGBColorSpace, which three r170 uploads as SRGB8_ALPHA8, so the card itself hands back linear values here —
-// no pow() in the shader; the roughness map is linear already. lit() returns linear HDR before the engine's
-// tonemapping, exactly like the landmark shaders in js/lmshade.js. No normal map yet: the asset carries no tangents,
-// and a screen-space TBN can follow once the silhouette is verified on screen.
+// texture2D and dFdx/dFdy stay outside every branch and loop (the Windows Direct3D compiler lays branches out flat):
+// a missing map is a 1x1 stand-in and the mixes below choose between the sample and the scalar. GLTFLoader tags the
+// base-colour map THREE.SRGBColorSpace, which three r170 uploads as SRGB8_ALPHA8, so the card itself hands back linear
+// values here — no pow() in the shader; the ORM and normal maps are linear already. The normal map is applied through
+// a screen-space cotangent frame built from dFdx/dFdy (the asset carries no baked tangents), and the glTF ORM texture
+// decodes as g = roughness, b = metalness straight into lit(), whose Schlick Fresnel lets gilded finials catch the
+// sun. lit() returns linear HDR before the engine's tonemapping, exactly like the landmark shaders in js/lmshade.js.
 const GLB_FS = `
 varying vec3 vP, vN;
 varying vec2 vUv;
 uniform sampler2D uMap;
 uniform sampler2D uRough;
+uniform sampler2D uMetal;
+uniform sampler2D uNorm;
 uniform vec3 uColor;
 uniform float uHasMap;
 uniform float uHasRough;
+uniform float uHasMetal;
+uniform float uHasNorm;
 uniform float uRoughVal;
+uniform float uMetalVal;
+uniform float uNormScale;
 void main() {
-  vec3 N = normalize(vN);
-  if (dot(N, uCam - vP) < 0.) N = -N;
+  vec3 Ng = normalize(vN);
+  float fd = dot(Ng, uCam - vP) < 0. ? -1. : 1.; // double-sided: the normal and its tangent frame turn to the viewer
+  Ng *= fd;
   vec3 tex = texture2D(uMap, vUv).rgb;
-  float rgh = texture2D(uRough, vUv).g;
+  vec3 rghOrm = texture2D(uRough, vUv).rgb;
+  vec3 metOrm = texture2D(uMetal, vUv).rgb;
+  vec3 nTex = texture2D(uNorm, vUv).xyz * 2.0 - 1.0;
+  // screen-space cotangent frame, so no baked vertex tangents are needed; fd mirrors it on back faces like the
+  // normal. Degenerate UVs leave T and B at zero: the epsilon keeps inversesqrt finite and the +1e-5 keeps
+  // normalize off a zero vector, so NaN is impossible on flat triangles.
+  vec3 dp1 = dFdx(vP), dp2 = dFdy(vP);
+  vec2 duv1 = dFdx(vUv), duv2 = dFdy(vUv);
+  vec3 dp2perp = cross(dp2, Ng), dp1perp = cross(Ng, dp1);
+  vec3 T = (dp2perp * duv1.x + dp1perp * duv2.x) * fd;
+  vec3 B = (dp2perp * duv1.y + dp1perp * duv2.y) * fd;
+  float invmax = max(inversesqrt(max(dot(T, T), dot(B, B)) + 1e-8), 0.0);
+  // glTF authors normal maps +Y up the image (toward decreasing V), but a derivative frame's bitangent runs toward
+  // increasing V, so green is negated here — the same compensation GLTFLoader bakes into normalScale.y for
+  // tangent-less meshes (three.js #11438); uNormScale carries normalScale.x, the magnitude.
+  vec2 nxy = vec2(nTex.x, -nTex.y) * uNormScale;
+  vec3 pertN = normalize(T * invmax * nxy.x + B * invmax * nxy.y + Ng * nTex.z + vec3(1e-5));
+  vec3 N = normalize(mix(Ng, pertN, uHasNorm));
   vec3 a = uColor * mix(vec3(1.), tex, uHasMap);
-  float ro = clamp(uRoughVal * mix(1., rgh, uHasRough), 0.25, 0.95);
+  float ro = clamp(uRoughVal * mix(1., rghOrm.g, uHasRough), 0.12, 0.95);
+  float me = clamp(uMetalVal * mix(1., metOrm.b, uHasMetal), 0.0, 1.0);
   float ao = mix(0.65, 1.0, smoothstep(0.0, 10.0, vP.y));
-  vec3 o = lit(a, N, vP, ro, 0.0, 0.04, ao);
+  vec3 o = lit(a, N, vP, ro, me, 0.04, ao);
   // a subtle warm uplight after dark, strongest at the foot of the building
   o += a * vec3(1.0, 0.70, 0.34) * uNight * 0.78 * smoothstep(46.0, 0.0, vP.y);
-  gl_FragColor = vec4(o, 1.0);
+  gl_FragColor = vec4(max(o, vec3(0.0)), 1.0);
 }
 `;
 
@@ -78,6 +104,13 @@ const WHITE = (() => {
   return t;
 })();
 
+// the same for a missing normal map: a neutral tangent-space normal, linear like every data map
+const FLAT_NORM = (() => {
+  const t = new THREE.DataTexture(new Uint8Array([128, 128, 255, 255]), 1, 1);
+  t.needsUpdate = true;
+  return t;
+})();
+
 let depthM = null;
 // one DEPTH material serves every caster, as the engine's own landmark casters share one
 const depthMat = () => (depthM ??= mat(GLB_VS, DEPTH_FS, {}, { side: 2 }));
@@ -87,17 +120,25 @@ const convert = (src, mats) => {
   let m = mats.get(src);
   if (m) return m;
   const map = src.map || null,
-    rough = src.roughnessMap || null;
+    rough = src.roughnessMap || null,
+    metal = src.metalnessMap || null,
+    norm = src.normalMap || null;
   m = mat(
     GLB_VS,
     COMMON + GLB_FS,
     {
       uMap: { value: map || WHITE },
       uRough: { value: rough || WHITE },
+      uMetal: { value: metal || WHITE },
+      uNorm: { value: norm || FLAT_NORM },
       uColor: { value: src.color ? src.color.clone() : new THREE.Color(1, 1, 1) },
       uHasMap: { value: map ? 1 : 0 },
       uHasRough: { value: rough ? 1 : 0 },
+      uHasMetal: { value: metal ? 1 : 0 },
+      uHasNorm: { value: norm ? 1 : 0 },
       uRoughVal: { value: src.roughness ?? 1 },
+      uMetalVal: { value: src.metalness ?? 0.0 },
+      uNormScale: { value: src.normalScale ? src.normalScale.x : 1.0 },
     },
     { side: 2 }, // double-sided like the engine's landmarks; the shader turns the normal to the viewer
   );
