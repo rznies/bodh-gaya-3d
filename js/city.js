@@ -119,6 +119,9 @@ export const CITY = {
   middle: [788, -233], // where the town lights the clouds most: the Mahabodhi Temple
   bare: [[788, -233, 65], [-191, -824, 38]], // no trees in these circles: the Mahabodhi precinct and the Great Buddha plaza
   water: [0.22, 0.18, 0.13], // colour of wide water, linear: the dusty Lilajan
+  // still water that keeps a clear mirror, and the dry-season bed of the Falgu: [middle east, middle north, half width, half height]
+  ponds: [[790, -330, 65, 60]], // Muchalinda Lotus Pond, south of the Mahabodhi Temple
+  dryRiver: [[2300, -700, 1250, 4400]], // the Lilajan/Falgu east of town reads as golden sand, not floodwater
 
   // ---- the landmarks the page knows by name, how each looks best, and one fact ----
   // id, name, local name, east, north, look-at height, distance, turn, tilt, best hour, fact, height of the label, weather if not clear
