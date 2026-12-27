@@ -286,6 +286,26 @@ export function ui(C) {
     paint(street.getMode());
   }
 
+  // ---- WO-033 game HUD (Bodh Gaya only): passport pill & drawer, street pill + radar, stamp toasts, photo/share.
+  // Dynamic import, only when this city's extras registered the shared passport (WO-034 mods.lotuses), so every
+  // other city stays 100% untouched; the HUD mounts its own DOM, subscribes to street mode itself, and hands
+  // back an update() that the frame loop below calls (it throttles to ~15 Hz).
+  let hud = null;
+  if (CITY.extras === 'bodhgaya' && mods.lotuses?.getPassport)
+    import('./extras/bodhgaya/game-hud.js')
+      .then(({ initGameHud }) => {
+        hud = initGameHud({
+          mods,
+          spots: SPOTS,
+          onVisit: (s) => {
+            endTour();
+            visit(s);
+          },
+          canvas: $('c'),
+        });
+      })
+      .catch((e) => console.error('game-hud', e));
+
   // ---- flying ----
   const stick = new Stick($('c'), {
     over: (e) => e.target !== $('c') && !body.contains('rest'),
@@ -694,6 +714,7 @@ export function ui(C) {
       say(CITY.name, CITY.local, '');
     }
     if ((up ? named : names) && (up || !resting)) labels();
+    hud?.update(); // WO-033: the game HUD refreshes itself, throttled to ~15 Hz
   };
   return { step, begin };
 }

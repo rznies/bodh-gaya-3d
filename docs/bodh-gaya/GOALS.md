@@ -54,7 +54,18 @@ See [`RESEARCH_FINDINGS.md`](RESEARCH_FINDINGS.md) for verified builder patterns
 - [x] **Mahabodhi sunken courtyard terrace & Falgu horizon fix** (`WO-026`, `#24`): stepped outer brick/sandstone embankment + split axial gate walls + 8-step East grand descending staircase and twin gate piers + `dryRiver` extended edge-to-edge (`[2300, 0, 1250, 5200]`).
 - [ ] *(Optional polish)* Fix pre-existing 21×2 m `PLOTS` overlap between Great Buddha & Daijokyo; `polygon-clipping` raised sidewalks + unpaved HeiGIT shoulders + chai stalls/barricades.
 
-#### Tier 3: Pinnacle Showcase *(optional, ~2–4 weeks)*
+#### Tier 3A: Addictive Gameplay, Pilgrim Passport, Prayer Flags & Auto-Rickshaw Juice — **DONE (`WO-030`–`WO-034`, Spec `#25`)**
+- [x] **Pilgrim Passport & 12 Golden Lotuses** (`WO-030`, `4f2e7b6`, `#26`; `WO-034`, `#30`): `localStorage` stamp book for all 22 sacred sites + 12 bobbing glowing 3D Golden Lotuses (rooftops, courtyards, Falgu sandbar) with `sound.bell()` chime & toast card (`17/17` tests pass).
+- [x] **Tibetan prayer flags (`lungta`) & rooftop Sintex tanks** (`WO-031`, `2a4a368`, `#27`): 13 wind-animated 5-colour prayer flag strings (`moving()` TAA guard) + blue/charcoal rooftop Sintex water tanks across Bodh Gaya town center.
+- [x] **Auto-rickshaw juice & telemetry** (`WO-032`, `377a5d8`, `#28`): `getTelemetry()`, `triggerHorn()`, dynamic FOV pull, glowing red brake lights, speed-pitched 2-stroke engine purr, 40-puff dust pool (`18/18` WASM tests pass).
+- [x] **Auto-collapse street HUD, radar & Share/Photo** (`WO-033`, `#29`): sleek 46 px `#streetHud` pill + `110×110` corner compass/radar (clears BR-02 wheels/plate), clickable Passport drawer (`Go` + 2-click Reset), Copy Link & Photo PNG, `style.css` `#bar` overlap fixed.
+
+#### Tier 3B: Inspired by `blendi/manhattan` (MIT) *(next wave)*
+- [ ] **Auto-Rickshaw Pilgrim Fare Shift (`fares.js` pattern):** timed passenger drop-offs between real landmarks, `comfort = 100` scoring, mid-ride gentle-driving bonus, 3D→screen waypoint pin with safe-zone culling.
+- [ ] **Anti-ghost traffic & bump physics (`traffic.js` + `motor.js` pattern):** AI vehicles yield around your auto-rickshaw and wake into dynamic recoil on collision.
+- [ ] **`U` Activities quick-launch menu, worker-synthesized material footsteps (`sand`/`stone`/`asphalt`), & walkable Mahabodhi East stairs ramp.**
+
+#### Tier 3C: Pinnacle Showcase *(optional, ~2–4 weeks)*
 - [ ] **Hero 3DGS `.spz` precinct** via `sparkjsdev/spark` (WebGL2, inside existing Three.js scene) paired with invisible Rapier collision mesh — only for Mahabodhi inner courtyard / Great Buddha plaza from legally captured multi-angle video or open scans.
 - [ ] **Opt-in WebGPU/TSL branch** (`@takram/three-atmosphere` + `@takram/three-clouds`, wet-road puddle SSR, parallax interior windows) only after Tier 2 ships.
 

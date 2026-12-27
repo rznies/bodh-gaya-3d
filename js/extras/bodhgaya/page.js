@@ -5,6 +5,8 @@ import { M, square, temple, thaiRoof } from '../../build.js';
 import { loadLitGlb } from './glb.js';
 import { initPoles, updatePoles } from './poles.js';
 import * as street from './street-mode.js';
+import { initPrayerFlags, updatePrayerFlags } from './prayer-flags.js';
+import { initLotuses, updateLotuses, getPassport } from './lotuses.js';
 import * as THREE from 'three';
 import { mat, scene } from '../../engine.js';
 import { COMMON } from '../../glsl.js';
@@ -178,6 +180,7 @@ export const mods = {
   // WO-019: the playable street level — Walk (G) on a Rapier capsule and Drive (V) in a spring-suspended
   // auto-rickshaw (street-mode.js), on the lazy moving-carpet physics of physics.js. init only attaches the
   // cell hooks; the ~4 MB Rapier WASM loads on the first Walk/Drive entry, so map and fly stay at 0 bytes.
+  // WO-034: getTelemetry and triggerHorn are exposed alongside for the HUD and the lotus collect checks.
   streetMode: {
     init: street.initStreetMode,
     update: street.updateStreetMode,
@@ -186,6 +189,21 @@ export const mods = {
     leave: street.leave,
     getMode: street.getMode,
     onModeChange: street.onModeChange,
+    getTelemetry: street.getTelemetry,
+    triggerHorn: street.triggerHorn,
+  },
+  // WO-031 (wired here in WO-034): the wind-animated Tibetan prayer-flag strings and Sintex rooftop tanks.
+  prayerFlags: {
+    init: initPrayerFlags,
+    update: updatePrayerFlags,
+  },
+  // WO-034 (Tier 3A Wave 2): the 12 Golden Lotus collectibles and the one shared Pilgrim Passport —
+  // getPassport() hands the single passport instance to game-hud.js, so stamps and collects have one source
+  // of truth.
+  lotuses: {
+    init: initLotuses,
+    update: updateLotuses,
+    getPassport,
   },
 };
 

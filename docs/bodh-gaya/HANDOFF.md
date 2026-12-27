@@ -2,7 +2,7 @@
 
 Rolling snapshot (overwrite after each completed Work Order; keep concise).
 
-## Current state (2026-12-27 — Tier 1 + Tier 2A + Tier 2B + Tier 2C COMPLETE!)
+## Current state (2026-12-27 — Tier 1 + 2A + 2B + 2C + Playtest Blitz + Tier 3A COMPLETE!)
 - **Public repo:** `https://github.com/rznies/bodh-gaya-3d` (`origin`, branch `main-bodh-gaya` tracking `origin/main`).
 - **Skills & workflow LIVE:** 17 `mattpocock/skills` (MIT) installed in `.agents/skills/`, **GitHub Issues (`--repo rznies/bodh-gaya-3d` — ALWAYS pass `--repo` because bare `gh` resolves to `upstream`!)** via `docs/agents/issue-tracker.md`, single-context `GLOSSARY.md` + `docs/bodh-gaya/DECISIONS.md` (`ADR-001`–`ADR-009`) via `docs/agents/domain.md`, and full operating manual in [`docs/bodh-gaya/WORKFLOW.md`](WORKFLOW.md).
 - **Role split (HARD RULE — see [`WORKFLOW.md`](WORKFLOW.md#2-role-split-hard-rule)):**
@@ -27,16 +27,22 @@ Rolling snapshot (overwrite after each completed Work Order; keep concise).
     - `WO-027` (`e6f4075`): Fixed `^(wasd|...)$` → `^([wasd]|...)$` showstopper (`isStreetKey`), `safeStreetSpawn()` monument keep-outs, `clampOutOfWater()` Muchalinda pond barrier, chase camera `7.6 m / 3.2 m` + pointer orbit, upgraded BR-02 auto-rickshaw mesh, explicit Web Audio horn (**14/14 WASM tests green**).
     - `WO-028` (`336d41c`, incl. `WO-028b/c`): Closed floating clerestory gaps on Cambodian & Metta Buddharam monasteries, aligned Cambodian spire, rhythmic arched Metta windows, cleared Bangladesh walkway + pitched west roof, terracotta Sri Lankan roof, flush weathered Chunar sandstone rear backing arch on Great Buddha, calmed Mahabodhi dusk terrace glow.
     - `WO-029` (`671d1e7`): Fixed `#find`/header overlap, `#bar` wrap at `683×604`, scrollable `dialog#about`, search-box blur on `Walk`/`Drive`/`Fly`, key hints, Walk/Drive docs + `Rapier (Apache-2.0)` credit, carryover copy cleanup.
-  - **Build & verification:** `npm run build` clean (`dist/js/main.js` `1.29 MB`); `street-mode.test.mjs` **14/14 pass**; all 6 fixed tight GPU close-ups **`good`** (`21 data files read`); live browser re-playtest **PASS** (`0` console errors, `0` 404s across 50 requests, `WASD`, safe spawns, upgraded BR-02 rickshaw, horn, orbit, HUD, About).
+  - **Tier 3A (`Spec #25` — Addictive Gameplay, Passport, Prayer Flags & Juice):**
+    - `WO-030` (`4f2e7b6`, `#26`): Pure `localStorage` Pilgrim Passport (`22` sacred sites) + `12` curated Golden Lotuses (`passport.js`, **17/17 tests green**).
+    - `WO-031` (`2a4a368`, `#27`): 13 wind-animated 5-colour Tibetan prayer flag strings (`lungta`, shared wind uniform + `moving()` TAA guard) + rooftop blue/charcoal Sintex tanks (`prayer-flags.js`).
+    - `WO-032` (`377a5d8`, `#28`): `getTelemetry()`, `triggerHorn()`, dynamic FOV pull, glowing red brake lights, speed-pitched 2-stroke engine purr, 40-puff dust pool (`street-mode.js`, **18/18 WASM tests green**).
+    - `WO-034` (`#30`): 12 glowing bobbing 3D Golden Lotuses (`lotuses.js`) + wired `prayerFlags`, `lotuses`, `getTelemetry`, `triggerHorn` in `page.js`.
+    - `WO-033` (`#29`, incl. `WO-033b`): Auto-collapse 46 px `#streetHud` pill + `110×110` corner compass/radar, clickable Passport drawer (`Go` + 2-click Reset), celebratory Stamp Toast + `sound.bell()`, Copy Link & Photo PNG (`game-hud.js`, `ui.js`, `style.css`).
+  - **Build & verification:** `npm run build` clean (`dist/js/main.js` `1.32 MB`); **`35/35` unit + WASM tests pass**; tight GPU close-ups **`good`** (prayer flags + Golden Lotus at Great Buddha plaza, Sintex tanks on town rooftops); live browser playtest **PASS** (`0` console errors, `0` 404s across 50 requests).
 
 ## Minor Backlog
-- At narrow `683×604` pane height, the wrapped 4-row `#dock` can overlap the lower rear wheels of the auto-rickshaw in Drive mode (wide desktop clears cleanly).
+- Minor polish: `lotuses.js` can wrap its bobbing/spinning material in `moving()` if TAA trails ever show on fast fly-bys; click `Drive` during mid-flight fly-to waits cleanly once arrived.
 - Pre-existing 21×2 m `PLOTS` overlap between Great Buddha `[-225,-860,-155,-790]` and Daijokyo `[-176,-792,-116,-728]` (from `HEAD`).
-- Optional Tier 2C++: `polygon-clipping` raised sidewalks + unpaved Bihari shoulders (HeiGIT), chai stalls/parked bikes/barricades.
-- **Tier 3:** Hero 3DGS `.spz` precinct (`sparkjsdev/spark`) or opt-in WebGPU/TSL branch (`@takram/three-atmosphere` + `@takram/three-clouds`).
+- **Tier 3B** (inspired by MIT `https://git.patch.gg/blendi/manhattan.git`): Auto-Rickshaw Pilgrim Fare Shift (`comfort = 100` scoring + 3D waypoint pins), Anti-Ghost Traffic bump recoil, `U` Activities menu, material-specific footsteps (`sand`/`stone`/`asphalt`), walkable Mahabodhi East stairs ramp.
+- **Tier 3C:** Hero 3DGS `.spz` precinct (`sparkjsdev/spark`) or opt-in WebGPU/TSL branch (`@takram/three-atmosphere` + `@takram/three-clouds`).
 
 ## Next Action (Start Here in a New Conversation)
-Explore at **`http://127.0.0.1:8000/`** (live & playtest-verified!) or choose **Tier 2C++** (sidewalks/chai stalls/narrow-pane auto-hide dock in Drive mode) vs **Tier 3** (3DGS hero precinct / WebGPU branch) via `grill-with-docs` + `to-spec` + `to-tickets`.
+Explore at **`http://127.0.0.1:8000/`** (stamp monasteries, hunt the 12 Golden Lotuses, drive the BR-02 auto-rickshaw!), then kick off **Tier 3B** (optionally cloning `https://git.patch.gg/blendi/manhattan.git` into `.work/` for `fares.js` / `traffic.js` / `sound.js` reference) via `grill-with-docs` + `to-spec` + `to-tickets`.
 
 ## Milestone log
 - `2026-12-26`: Research, live coverage audit, ADRs, `AGENTS.md` + `docs/bodh-gaya/` created.
@@ -47,3 +53,4 @@ Explore at **`http://127.0.0.1:8000/`** (live & playtest-verified!) or choose **
 - `2026-12-27`: **Tier 2B (`Spec #14`):** `WO-021` `3da0909`, `WO-020` `a8c3e4f`, `WO-018` `e5078b6`, `WO-019` `2899857` (`Walk` + `Drive` Rapier modes).
 - `2026-12-27`: **Tier 2C (`Spec #19`):** `WO-022` `b967e67`, `WO-025` `7cb9eab`, `WO-023` `d4333a7`, `WO-024` + `WO-026` `d506c6b` (CC0 Pala Buddha GLB, Mahabodhi sunken courtyard stairs, Falgu horizon extend).
 - `2026-12-27`: **Playtest Bug-Fix Blitz:** `WO-027` `e6f4075`, `WO-029` `671d1e7`, `WO-028` `336d41c` (all verified via 14/14 tests, 6 close-up GPU shots, and live browser re-playtest).
+- `2026-12-27`: **Tier 3A (`Spec #25`):** `WO-030` `4f2e7b6`, `WO-031` `2a4a368`, `WO-032` `377a5d8`, `WO-033` + `WO-034` (Pilgrim Passport, 12 Golden Lotuses, Prayer Flags, Sintex tanks, Drive juice, auto-collapse `#streetHud` + radar, Share/Photo).
