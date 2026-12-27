@@ -275,22 +275,22 @@ export const landmarks = [
       // WO-026 (issue #24): the UNESCO sunken-courtyard impression on the flat y = 0 engine (ADR-003) — nothing
       // inside the wall moves. A raised stepped embankment ring strictly OUTSIDE the perimeter wall (|x| > 61.6,
       // |z| > 47.6) and inside the cleared PLOTS envelope (x -67.8..72.2, z -62.6..72.4) frames the whole
-      // enclosure as sitting ~1.5 m down inside a sunken stone terrace: weathered brick terraces with flush
-      // sandstone caps, the inner promenade rim at y = 1.55 m stepping outward through 1.05 -> 0.55 -> 0.08 m,
+      // enclosure as sitting ~1.5 m down inside a sunken stone terrace: weathered sandstone-grey terraces with
+      // flush stone caps, the inner promenade rim at y = 1.55 m stepping outward through 1.05 -> 0.55 -> 0.08 m,
       // with clear openings on the four axial gate axes (|z| < 4.5 east/west, |x| < 3.5 north/south). Every
       // abutting box reaches 0.05 m into its downhill neighbour so no two visible faces are ever coplanar (the
       // landmark material is double-sided); bottom treads wear the plaza tone, their tops lying on the slab.
-      const WO26_BRICK = 0xb4774c,
-        WO26_SAND = 0xcfc1ab,
+      const WO26_RISER = 0x8c7f70,
+        WO26_CAPSTONE = 0xb2a592,
         WO26_CAP = 0.12;
-      // one embankment terrace: brick body + flush sandstone cap, or a bare sandstone slab at the 0.08 m apron
+      // one embankment terrace: weathered stone riser + flush capstone, or a bare capstone slab at the 0.08 m apron
       const terrace = (cx, cz, sx, sz, top) => {
         if (top < 0.2) {
-          b.ink(WO26_SAND, M.stone).box(cx, 0, cz, sx, top, sz);
+          b.ink(WO26_CAPSTONE, M.stone).box(cx, 0, cz, sx, top, sz);
           return;
         }
-        b.ink(WO26_BRICK, M.plain).box(cx, 0, cz, sx, top - WO26_CAP, sz);
-        b.ink(WO26_SAND, M.stone).box(cx, top - WO26_CAP, cz, sx, WO26_CAP, sz);
+        b.ink(WO26_RISER, M.stone).box(cx, 0, cz, sx, top - WO26_CAP, sz);
+        b.ink(WO26_CAPSTONE, M.stone).box(cx, top - WO26_CAP, cz, sx, WO26_CAP, sz);
       };
       // terrace bands, inner to outer: [walking top, centre offset from the run's inner edge, box plan size].
       // Each box already carries the 0.05 m downhill burial, so consecutive bands overlap inside the lower one.
@@ -337,12 +337,12 @@ export const landmarks = [
             hi = Math.max(p, q),
             c = (lo + hi) / 2,
             len = hi - lo;
-          b.ink(k === n ? 0xcbb89d : WO26_SAND, M.stone);
+          b.ink(k === n ? 0xcbb89d : WO26_CAPSTONE, M.stone);
           if (axis === 'x') b.box(c, 0, 0, len, top, 2 * halfW);
           else b.box(0, 0, c, 2 * halfW, top, len);
         }
       };
-      // the raised outer landing (top y = 1.55, brick + sandstone cap) at the head of a flight
+      // the raised outer landing (top y = 1.55, stone riser + capstone) at the head of a flight
       const landing = (axis, sign, wallAt, run, depth, halfW) => {
         const p = wallAt + sign * run,
           q = wallAt + sign * (run + depth),
@@ -351,14 +351,14 @@ export const landmarks = [
           c = (lo + hi) / 2,
           len = hi - lo,
           w = 2 * halfW;
-        b.ink(WO26_BRICK, M.plain);
+        b.ink(WO26_RISER, M.stone);
         if (axis === 'x') b.box(c, 0, 0, len, 1.55 - WO26_CAP, w);
         else b.box(0, 0, c, w, 1.55 - WO26_CAP, len);
-        b.ink(WO26_SAND, M.stone);
+        b.ink(WO26_CAPSTONE, M.stone);
         if (axis === 'x') b.box(c, 1.55 - WO26_CAP, 0, len, WO26_CAP, w);
         else b.box(0, 1.55 - WO26_CAP, c, w, WO26_CAP, len);
       };
-      // a gate pier on the landing top (y = 1.55): sandstone plinth, brick shaft, two stepped sandstone
+      // a gate pier on the landing top (y = 1.55): stone plinth, stone shaft, two stepped stone
       // cornices, a lotus-bud cap, and a small warm lamp half-sunk into the face looking back at the temple
       const pier = (px, pz, w, d, shaftH, lampAxis, lampSign) => {
         const yS = 1.85,
@@ -366,9 +366,9 @@ export const landmarks = [
           yC2 = yC1 + 0.2,
           yL = yC2 + 0.16,
           r = Math.min(w, d) / 2 + 0.02;
-        b.ink(WO26_SAND, M.stone).box(px, 1.55, pz, w + 0.3, 0.3, d + 0.3);
-        b.ink(WO26_BRICK, M.plain).box(px, yS, pz, w, shaftH, d);
-        b.ink(WO26_SAND, M.stone).box(px, yC1, pz, w + 0.3, 0.2, d + 0.3);
+        b.ink(WO26_CAPSTONE, M.stone).box(px, 1.55, pz, w + 0.3, 0.3, d + 0.3);
+        b.ink(WO26_RISER, M.stone).box(px, yS, pz, w, shaftH, d);
+        b.ink(WO26_CAPSTONE, M.stone).box(px, yC1, pz, w + 0.3, 0.2, d + 0.3);
         b.box(px, yC2, pz, w + 0.1, 0.16, d + 0.1);
         b.loft(
           [
@@ -847,6 +847,34 @@ export const landmarks = [
           ],
           10,
         );
+      } else {
+        // Weathered Chunar sandstone backing arch and stepped buttress for the GLB stele.
+        b.ink(0x8e6f56, M.stone).box(-2.95, 4.0, 0, 1.6, 11.5, 11.2);
+        b.ink(0x8e6f56, M.stone).box(-2.85, 15.5, 0, 1.5, 5.0, 9.6);
+        b.ink(0x8e6f56, M.stone);
+        b.push()
+          .move(-2.85, 20.5, 0)
+          .size(0.16, 1, 1)
+          .loft(
+            [
+              [4.8, 0],
+              [4.5, 1.4],
+              [3.6, 2.5],
+              [2.2, 3.2],
+              [0, 3.6],
+            ],
+            10,
+          )
+          .pop();
+        b.ink(0x8e6f56, M.stone).box(-3.75, 4.0, 0, 0.8, 10.5, 1.4);
+        b.ink(0x8e6f56, M.stone).box(-3.65, 14.5, 0, 0.6, 6.0, 1.0);
+        for (const s of [1, -1]) {
+          b.ink(0x8e6f56, M.stone).box(-2.9, 4.0, s * 5.0, 0.8, 12.5, 0.9);
+          b.ink(0x765a45, M.stone).box(-2.9, 16.5, s * 5.0, 1.0, 0.3, 1.1);
+        }
+        b.ink(0x765a45, M.stone).box(-2.95, 9.0, 0, 1.7, 0.18, 11.4);
+        b.ink(0x765a45, M.stone).box(-2.95, 14.2, 0, 1.7, 0.18, 11.4);
+        b.ink(0x765a45, M.stone).box(-2.85, 18.8, 0, 1.6, 0.18, 9.8);
       }
       // 10 small flanking pedestal plinths with seated statues, 5 north and 5 south
       for (const s of [1, -1])
@@ -1744,14 +1772,16 @@ export const landmarks = [
       }
       b.ink(GOLD, M.gold);
       for (const gz of [0, 6]) b.loft([[0.3, 2.62], [0.35, 2.9], [0.18, 3.3], [0, 3.6]], 8, 21, 0, gz);
-      // the Kandyan vihara hall: whitewashed walls under a stepped pale-terracotta hipped roof
+      // the Kandyan vihara hall: whitewashed walls under a stepped terracotta clay-tile hipped roof
       b.ink(PALE, M.stone);
       b.box(-8, 0, 3, 25, 0.5, 19);
       b.box(5.9, 0, 3, 4.6, 0.5, 14); // the porch plinth
       b.ink(WHITE, M.white).box(-8, 0.5, 3, 23, 5.4, 17);
-      b.ink(0xc9a48a, M.plain).box(-8, 5.9, 3, 23.6, 0.5, 17.6);
-      b.ink(0xc9a48a, M.plain).loft([[13.2, 6.4], [13.2, 7.1], [9.0, 9.9], [9.0, 10.4]], rect(17 / 23), -8, 0, 3);
-      b.ink(0xb08360, M.plain).loft([[9.0, 10.4], [9.0, 10.9], [4.4, 12.9], [4.4, 13.3], [0, 14.0]], rect(17 / 23), -8, 0, 3);
+      b.ink(0x9c452c, M.plain).box(-8, 5.9, 3, 23.6, 0.5, 17.6);
+      b.ink(0xa84d32, M.plain).loft([[13.2, 6.4], [13.2, 7.1], [9.0, 9.9], [9.0, 10.4]], rect(17 / 23), -8, 0, 3);
+      b.ink(0x9c452c, M.plain).loft([[9.0, 10.4], [9.0, 10.9], [4.4, 12.9], [4.4, 13.3], [0, 14.0]], rect(17 / 23), -8, 0, 3);
+      // the darker ridge cap closing the apex pyramid, under the gold finial
+      b.ink(0x7d3320, M.plain).loft([[4.55, 13.28], [4.55, 13.5], [0, 14.08]], rect(17 / 23), -8, 0, 3);
       b.ink(GOLD, M.gold).loft([[0.4, 14.0], [0.45, 14.3], [0.25, 14.8], [0, 15.2]], 8, -8, 0, 3);
       // the colonnaded porch facing east
       b.ink(WHITE, M.white);
@@ -1760,7 +1790,7 @@ export const landmarks = [
         b.rod([6.3, 0.8, pz], [6.3, 5.2, pz], 0.3, 0.26, 6);
       }
       b.box(5.4, 5.2, 3, 3.4, 0.5, 13);
-      b.ink(0xc9a48a, M.plain).loft([[2.6, 5.7], [2.6, 6.0], [0, 6.9]], rect(13 / 5.2), 5.4, 0, 3);
+      b.ink(0xa84d32, M.plain).loft([[2.6, 5.7], [2.6, 6.0], [0, 6.9]], rect(13 / 5.2), 5.4, 0, 3);
       b.ink(PALE, M.stone).box(7.6, 0, 3, 1.8, 0.22, 5);
       // the door with its gold frame, and the dark recessed windows
       b.ink(0x1a1210, M.plain).box(3.57, 0.5, 3, 0.15, 2.8, 2.4);
@@ -1774,6 +1804,8 @@ export const landmarks = [
         b.box(wx, 2.2, 11.57, 1.4, 1.8, 0.15);
       }
       for (const wz of [-1, 7]) b.box(-19.57, 2.2, wz, 0.15, 1.8, 1.4);
+      // WO-028: two extra arched windows so the long south wall reads rhythmic, not sparse
+      for (const wx of [-17.5, 1.5]) archWindow(b, wx, 2.2, 11.56, 1.3, 1.8, 'z');
       // the gleaming white bell dagoba on a lotus-stepped square plinth, with its gold hti spire
       b.ink(PALE, M.stone).loft([[4.6, 0], [4.6, 0.3], [4.1, 0.3], [4.1, 0.55]], square, 13, 0, -13);
       b.ink(WHITE, M.white).loft([[4.1, 0.55], [4.1, 0.85], [3.5, 0.85], [3.5, 1.15], [3.0, 1.15], [3.0, 1.45]], square, 13, 0, -13);
@@ -1879,27 +1911,34 @@ export const landmarks = [
         b.box(27.22, 3.9, wz, 0.25, 0.22, 1.7);
         b.box(-6.02, 3.9, wz, 0.25, 0.22, 1.7);
       }
-      // the stepped golden mini-shikhara on the courtyard axis
-      b.ink(PALE, M.stone).loft([[2.6, 0], [2.6, 0.3], [2.2, 0.3], [2.2, 0.6], [1.8, 0.6], [1.8, 0.9]], square, 10.3, 0, 0);
+      // WO-028: a rhythmic row of arched windows with saffron lintels on the blank south wall of the hall
+      for (const wx of [-1.4, 4.6, 10.6, 16.6, 22.6]) {
+        archWindow(b, wx, 2.0, 28.16, 1.5, 2.0, 'z');
+        b.ink(0xd9a05b, M.plain).box(wx, 4.85, 28.19, 1.9, 0.22, 0.3);
+      }
+      // the stepped golden mini-shikhara on the west lawn flanking the walkway (WO-028: it stood on the axial
+      // walkway, blocking it) — 8 m off the walkway centreline, on its square stone plinth, so the axial
+      // walkway runs clear from the north gate straight to the main hall porch
+      b.ink(PALE, M.stone).loft([[2.6, 0], [2.6, 0.3], [2.2, 0.3], [2.2, 0.6], [1.8, 0.6], [1.8, 0.9]], square, 2.3, 0, 0);
       b.ink(GOLD, M.gold).loft(
         [[1.7, 0.9], [1.7, 1.3], [1.35, 1.3], [1.35, 1.9], [1.0, 1.9], [1.0, 2.6], [0.65, 2.6], [0.65, 3.3], [0.35, 3.3], [0.35, 4.0], [0, 4.6]],
         square,
-        10.3,
+        2.3,
         0,
         0,
       );
-      b.ink(GOLD, M.gold).loft([[0.55, 4.6], [0.55, 4.9], [0.35, 5.2], [0.35, 5.5], [0, 5.5]], 12, 10.3, 0, 0);
-      b.ink(GOLD, M.gold).rod([10.3, 5.5, 0], [10.3, 6.1, 0], 0.07, 0.02, 6);
-      // the west residential wing on its mapped footprint: two storeys of cream wall under a parapet
+      b.ink(GOLD, M.gold).loft([[0.55, 4.6], [0.55, 4.9], [0.35, 5.2], [0.35, 5.5], [0, 5.5]], 12, 2.3, 0, 0);
+      b.ink(GOLD, M.gold).rod([2.3, 5.5, 0], [2.3, 6.1, 0], 0.07, 0.02, 6);
+      // the west residential wing on its mapped footprint: two storeys of cream wall under a hipped
+      // terracotta-tiled roof with projecting white cornice eaves (WO-028: it read as a bare flat box)
       b.ink(PALE, M.stone).box(-25, 0, -4, 18, 0.4, 29);
       b.ink(0xe6d7b8, M.plain).box(-25, 0.4, -4, 16, 6.8, 27);
       b.ink(0xc98a4b, M.plain).box(-25, 3.8, -4, 16.4, 0.3, 27.4);
       b.ink(0xb08360, M.plain).box(-25, 7.2, -4, 16.6, 0.3, 27.6);
-      b.ink(0xe6d7b8, M.plain);
-      b.box(-25, 7.5, -17.8, 16.6, 0.7, 0.3);
-      b.box(-25, 7.5, 9.8, 16.6, 0.7, 0.3);
-      b.box(-33.15, 7.5, -4, 0.3, 0.7, 27.6);
-      b.box(-16.85, 7.5, -4, 0.3, 0.7, 27.6);
+      // the projecting white cornice eave, then the hipped saffron-fascia / terracotta-tile roof closing to its cap
+      b.ink(WHITE, M.white).box(-25, 7.5, -4, 17.2, 0.3, 28.2);
+      b.ink(0xc98a4b, M.plain).loft([[8.4, 7.8], [8.4, 8.4]], rect(28.2 / 17.2), -25, 0, -4);
+      b.ink(0xb06a3e, M.plain).loft([[8.4, 8.4], [2.2, 11.2], [2.2, 11.5], [0, 12.1]], rect(28.2 / 17.2), -25, 0, -4);
       // arched windows and the canopied door on the courtyard face of the wing
       for (const wz of [-12, -6, 0, 6]) archWindow(b, -16.93, 1.0, wz, 1.3, 2.0, 'x');
       b.ink(0x1a1210, M.plain);
@@ -1932,20 +1971,21 @@ export const landmarks = [
     f(b) {
       b.at(-105.0, -896.0, 0);
       // the lawn courtyard and the stone axial walkway from the north gate
-      b.ink(0x4d6b3c, M.plain).box(0, 0, 2, 62, 0.05, 60);
+      b.ink(0x4d6b3c, M.plain).box(0.5, 0, 2, 61, 0.05, 60);
       b.ink(0xdcd0bc, M.stone).box(0, 0.05, -3, 4, 0.03, 46);
-      // the low cream courtyard wall with a gold coping, open at the north gate
+      // the low cream courtyard wall with a gold coping, open at the north gate; the west run is pulled 1 m
+      // inward (WO-028) so it no longer visually crowds the neighbouring auto-building on the west
       b.ink(0xe8e0c8, M.plain);
-      b.box(-17, 0, -28, 28, 1.0, 0.45);
+      b.box(-16.5, 0, -28, 27, 1.0, 0.45);
       b.box(17, 0, -28, 28, 1.0, 0.45);
-      b.box(0, 0, 32, 62, 1.0, 0.45);
-      b.box(-31, 0, 2, 0.45, 1.0, 60);
+      b.box(0.5, 0, 32, 61, 1.0, 0.45);
+      b.box(-30, 0, 2, 0.45, 1.0, 60);
       b.box(31, 0, 2, 0.45, 1.0, 60);
       b.ink(GOLD, M.gold);
-      b.box(-17, 1.0, -28, 28.3, 0.12, 0.6);
+      b.box(-16.5, 1.0, -28, 27.3, 0.12, 0.6);
       b.box(17, 1.0, -28, 28.3, 0.12, 0.6);
-      b.box(0, 1.0, 32, 62.3, 0.12, 0.6);
-      b.box(-31, 1.0, 2, 0.6, 0.12, 60.3);
+      b.box(0.5, 1.0, 32, 61.3, 0.12, 0.6);
+      b.box(-30, 1.0, 2, 0.6, 0.12, 60.3);
       b.box(31, 1.0, 2, 0.6, 0.12, 60.3);
       // the north gate and its stepped stone apron
       b.ink(0xe8e0c8, M.plain);
@@ -1973,7 +2013,21 @@ export const landmarks = [
         for (const sz of [1, -1]) b.box(sx * 4, 0.8, 12 + sz * 5.05, 0.6, 4.6, 0.3);
       }
       b.ink(0xc8952e, M.metal).loft([[10.5, 5.4], [10.5, 6.2], [6.8, 8.8], [6.8, 9.3]], rect(10 / 16), 0, 0, 12);
-      b.ink(0xe8e0c8, M.plain).box(0, 9.3, 12, 9, 1.6, 5.6);
+      // WO-028: the clerestory drum bridging the lower roof ridge into the upper roof eave — both roof openings
+      // are x ±6.8, z 12 ±4.25, so the drum plugs them with a 0.05 m inset and 0.1 m burial into each roof:
+      // zero air gap from any angle. Cream wall, gold corner pilasters, recessed dark arched clerestory windows
+      b.ink(WHITE, M.white).box(0, 9.2, 12, 13.5, 1.8, 8.4);
+      b.ink(GOLD, M.gold);
+      for (const sx of [1, -1])
+        for (const sz of [1, -1]) b.box(sx * 6.53, 9.2, 12 + sz * 3.98, 0.5, 1.75, 0.5);
+      for (const wx of [-4.5, -1.5, 1.5, 4.5]) {
+        archWindow(b, wx, 9.55, 7.74, 1.1, 0.7, 'z');
+        archWindow(b, wx, 9.55, 16.26, 1.1, 0.7, 'z');
+      }
+      for (const wz of [10, 14]) {
+        archWindow(b, 6.81, 9.55, wz, 1.1, 0.7, 'x');
+        archWindow(b, -6.81, 9.55, wz, 1.1, 0.7, 'x');
+      }
       b.ink(0xd9a02f, M.metal).loft([[6.8, 10.9], [6.8, 11.5], [3.4, 13.9], [3.4, 14.3], [0, 15.0]], rect(10 / 16), 0, 0, 12);
       // the curved upturned chofah finials on the lower roof corners and the apex spire
       b.ink(GOLD, M.gold);
@@ -2002,17 +2056,18 @@ export const landmarks = [
       b.box(0, 0, 2.2, 4.5, 0.12, 1.0);
       for (const sx of [1, -1])
         for (const wz of [9.5, 14.5]) archWindow(b, sx * 8.07, 1.8, wz, 1.2, 1.8, 'x');
-      // the central lotus-crown Khmer stepped prang spire on the courtyard axis
-      b.ink(PALE, M.stone).loft([[3.2, 0], [3.2, 0.35], [2.7, 0.35], [2.7, 0.7], [2.2, 0.7], [2.2, 1.0]], square, 0, 0, -8);
+      // the central lotus-crown Khmer stepped prang spire on the courtyard axis, shifted behind the hall
+      // (WO-028: it stood on the axial walkway in front of the hall) so the walkway runs clear gate to porch
+      b.ink(PALE, M.stone).loft([[3.2, 0], [3.2, 0.35], [2.7, 0.35], [2.7, 0.7], [2.2, 0.7], [2.2, 1.0]], square, 0, 0, 26);
       b.ink(GOLD, M.gold).loft(
         [[2.1, 1.0], [2.5, 1.3], [2.1, 1.6], [1.8, 1.6], [1.8, 2.2], [1.5, 2.2], [1.5, 2.9], [1.2, 2.9], [1.2, 3.7], [0.95, 3.7], [0.95, 4.6], [0.7, 4.6], [0.7, 5.5], [0.5, 5.5], [0.5, 6.4], [0.32, 6.4], [0.32, 7.2], [0, 7.9]],
         square,
         0,
         0,
-        -8,
+        26,
       );
-      b.ink(GOLD, M.gold).loft([[0.4, 7.9], [0.45, 8.2], [0.25, 8.6], [0.25, 8.9], [0, 9.4]], 8, 0, 0, -8);
-      b.ink(GOLD, M.gold).rod([0, 9.4, -8], [0, 10.0, -8], 0.06, 0.02, 6);
+      b.ink(GOLD, M.gold).loft([[0.4, 7.9], [0.45, 8.2], [0.25, 8.6], [0.25, 8.9], [0, 9.4]], 8, 0, 0, 26);
+      b.ink(GOLD, M.gold).rod([0, 9.4, 26], [0, 10.0, 26], 0.06, 0.02, 6);
       // courtyard trees
       for (const [tx, tz] of [
         [-24, -20],
@@ -2051,7 +2106,21 @@ export const landmarks = [
       b.box(16, 6.8, 0, 0.25, 0.18, 14.9);
       b.box(-16, 6.8, 0, 0.25, 0.18, 14.9);
       for (const sx of [1, -1]) for (const sz of [1, -1]) b.rod([sx * 15.6, 7.6, sz * 7.2], [sx * 16.6, 8.6, sz * 7.9], 0.12, 0.03, 5);
-      b.ink(WHITE, M.white).box(0, 10.7, 0, 13, 2.0, 7);
+      // WO-028: the clerestory drum bridging the lower roof ridge (top opening x ±10.5, z ±4.875 at y = 10.7)
+      // into the upper roof eave (bottom opening x ±8, z ±4.31 at y = 12.7): a white drum plugging the lower
+      // opening, a pale-gold cornice band, small recessed dark arched windows, and a silver skirt roof rising
+      // into the upper tier — the tiers overlap vertically everywhere, so zero air gap shows from any angle
+      b.ink(WHITE, M.white).box(0, 10.4, 0, 20.9, 1.5, 9.64);
+      b.ink(0xd9c9a3, M.plain).box(0, 11.74, 0, 21.04, 0.14, 9.76);
+      for (const wx of [-6, -2, 2, 6]) {
+        archWindow(b, wx, 10.85, -4.88, 0.9, 0.45, 'z');
+        archWindow(b, wx, 10.85, 4.88, 0.9, 0.45, 'z');
+      }
+      for (const wz of [-2, 2]) {
+        archWindow(b, 10.51, 10.85, wz, 0.9, 0.45, 'x');
+        archWindow(b, -10.51, 10.85, wz, 0.9, 0.45, 'x');
+      }
+      b.ink(0xdadce0, M.metal).loft([[10.6, 11.85], [10.6, 12.05], [8.0, 12.8]], rect(13 / 28), 0, 0, 0);
       b.ink(0xdadce0, M.metal).loft([[8, 12.7], [8, 13.3], [4, 15.5], [4, 15.9], [0, 16.6]], rect(7 / 13), 0, 0, 0);
       b.ink(GOLD, M.gold).loft([[0.5, 16.6], [0.55, 16.9], [0.35, 17.5], [0.2, 18.1], [0.08, 18.6], [0, 18.9]], 8, 0, 0, 0);
       for (const [r, y] of [
@@ -2076,13 +2145,23 @@ export const landmarks = [
       b.ink(PALE, M.stone);
       b.box(18.3, 0, 0, 1.8, 0.3, 5.4);
       b.box(19.4, 0, 0, 1.0, 0.15, 5.4);
-      // the horizontal dark glass window bands
-      b.ink(0x2a3a4a, M.plain);
-      b.box(-5, 3.0, -6.57, 14, 1.5, 0.15);
-      b.box(7, 3.0, -6.57, 8, 1.5, 0.15);
-      b.box(-5, 3.0, 6.57, 14, 1.5, 0.15);
-      b.box(7, 3.0, 6.57, 8, 1.5, 0.15);
-      b.box(-14.07, 3.0, 0, 0.15, 1.5, 8);
+      // WO-028: rhythmic arched monastic windows with crisp white mullions and sills replace the long
+      // featureless dark glass bands on the hall side walls
+      for (const wx of [-11, -6.6, -2.2, 2.2, 6.6, 11])
+        for (const sz of [1, -1]) {
+          archWindow(b, wx, 2.2, sz * 6.56, 1.6, 2.2, 'z');
+          b.ink(WHITE, M.white);
+          b.box(wx, 2.2, sz * 6.56, 0.1, 2.2, 0.2);
+          b.box(wx, 3.25, sz * 6.56, 1.6, 0.1, 0.2);
+          b.box(wx, 2.02, sz * 6.56, 2.0, 0.18, 0.34);
+        }
+      for (const wz of [-3.5, 0, 3.5]) {
+        archWindow(b, -14.06, 2.2, wz, 1.6, 2.2, 'x');
+        b.ink(WHITE, M.white);
+        b.box(-14.06, 2.2, wz, 0.2, 2.2, 0.1);
+        b.box(-14.06, 3.25, wz, 0.2, 0.1, 1.6);
+        b.box(-14.06, 2.02, wz, 0.34, 0.18, 2.0);
+      }
       // the west hall pavilion on its mapped footprint
       b.ink(PALE, M.stone).box(-36.9, 0, -24.5, 22, 0.5, 16);
       b.ink(WHITE, M.white).box(-36.9, 0.5, -24.5, 20, 5.0, 14);
