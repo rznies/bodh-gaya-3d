@@ -13,23 +13,24 @@ The experience must **feel like Bodh Gaya**, not a stylized box town or generic 
 - [x] Verified Overture footprint count, height split, Falgu River shape, and `lookup.py` coordinates recorded in `HANDOFF.md` and `LANDMARKS.md`.
 - [x] Baseline desktop and mobile GPU screenshots verified via `tools/check.mjs --window`.
 
-### V1 (recognizable Bodh Gaya) — MOSTLY DONE (`WO-003`–`WO-007`)
+### V1 (recognizable Bodh Gaya) — DONE (except 4 OSM monasteries + Pala Buddha follow-up)
 - [x] `js/city.js` tuned for winter pilgrimage season (`Asia/Kolkata`, `drive: left`, 18 `spots`, `tour`, opening flight loop, `credits`, `BR-02 BG` auto-rickshaw, boosted saffron/maroon monk ratio, `CITY.words` overrides).
 - [x] 17 built landmarks live on cleared plots (CC0 Mint Mahabodhi GLB via `js/extras/bodhgaya/glb.js`, Great Buddha Statue, 13 monasteries/temples, Archaeological Museum, Amitabha Rotunda, Kalachakra Pavilion, Sujata Stupa) + static `index.html` cleanup.
-- [ ] Fix runtime `#fly` button label in `js/page.js` (currently resets `"Fly the auto-rickshaw"` → `"Fly the tuk-tuk"`).
-- [ ] Rebuild winter-season Sentinel-2 ground tile (`Nov–Mar` rank already in `pipeline/satellite.py`) and promote `g0*/g1*` to `data/`.
+- [x] Fix runtime `#fly` button label in `js/ui.js:317` (`"Fly the auto-rickshaw"` — `WO-009`).
+- [x] Rebuild winter-season Sentinel-2 ground tile (`Feb 2023 + Mar 2024`, 0.0% cloud, `missing before fill: 0.00%` — `WO-012`).
 - [ ] Trace and build the 4 unmapped monasteries from OSM (Sri Lankan, Bangladesh, Cambodian, Metta Buddharam).
+- [ ] Test CC0 Pala Buddha GLB for Great Buddha Statue.
 - [ ] Run `npm run check:windows` if Wine/MinGW become available (currently using native Windows Direct3D/ANGLE `--window` checks).
 
 ### V2: 100x Photorealism, Physics, Real Shops & Geography *(Active North Star)*
 See [`RESEARCH_FINDINGS.md`](RESEARCH_FINDINGS.md) for verified builder patterns, exact local bottlenecks, and live Alexandria probe numbers.
 
-#### Tier 1: Instant 10x Authenticity *(zero engine rewrite, ~3–5 days)*
-- [ ] **Overture `theme=places` pipeline** (`pipeline/fetch.py` + `places.py` → `data/shops.json`) with `min_confidence >= 0.55`, spam blocklist, monastery category cleanup (e.g. fix `The Royal Butanese Temple` mis-tagged as `hindu_place_of_worship`), and provenance tags (`verified` / `estimated` / `procedural`).
-- [ ] **Real Bodh Gaya shopfronts** (replace fake Bangkok-mapped strings in `js/mod/shopart.js` with real Bodh Gaya businesses, Devanagari + English signage, monastery-script gates, front-wall-faces-biggest-road placement check, ribbed shutters after dark).
-- [ ] **Falgu/Niranjana dry sandbar override** (`js/shade/water.js` + sandy bed mesh with thin meandering channel; keep reflective mirror water strictly for Muchalinda Lotus Pond).
-- [ ] **`glb.js` full PBR upgrade** (screen-space derivative TBN normal mapping without baked tangents + metallic/ORM decoding for gilded spire & bronze Buddhas; test CC0 Pala Buddha GLB for Great Buddha Statue).
-- [ ] Finish V1 leftovers (`#fly` runtime label in `js/page.js`, winter Sentinel-2 rebuild, 4 missing OSM monasteries).
+#### Tier 1: Instant 10x Authenticity — **DONE (`WO-008`–`WO-012`, Spec `#2`)**
+- [x] **Overture `theme=places` pipeline** (`WO-008`, `e3a9229`, `#3`) — `1,021` raw → `699` cleaned real Bodh Gaya Shops in `data/shops.json`, 32/32 Python unit tests green.
+- [x] **Real Bodh Gaya shopfronts** (`WO-011`, `#6`) — 48/16 Devanagari + English sign slots, `pickFrontWall()` highest-class-road orientation (7/7 unit tests), branchless retail night dimming, 677 deduplicated searchable places in `js/spots.js`.
+- [x] **Falgu/Niranjana dry sandbar override** (`WO-009`, `14f11a2`, `#4`) — organic braided golden sandbar + thin meandering trickle at `east ~1430 m`; Muchalinda Lotus Pond stays mirror-reflective; `#fly` label fixed.
+- [x] **`glb.js` full PBR upgrade** (`WO-010`, `8074b06`, `#5`) — screen-space `dFdx`/`dFdy` TBN normal mapping + ORM metallic/roughness decoding verified on Mahabodhi day/dusk GPU checks.
+- [x] **Winter `Nov–Mar` Sentinel-2 ground rebuild** (`WO-012`, `cc4b4e8`, `#7`).
 
 #### Tier 2: Street-Level Photorealism & Physics *(~1–2 weeks)*
 - [ ] **CC0 PBR ground blend** (`ambientcg-com` / `polyhaven-com` 2K packed dust, worn asphalt, cracked sandstone pavers, brick rubble, grass tufts replacing the 21 m synthetic grid in `js/shade/ground.js`; Sentinel-2 used only as low-frequency tint).

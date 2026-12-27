@@ -2,14 +2,28 @@
 // SPOTS: id, name, local name, east, north, look-at height, distance, turn, tilt, best hour, fact, height of the label, weather
 import { CITY } from './city.js';
 import { START, SUNSET } from './place.js';
+import { shopListEntry } from './mod/shop-feed.js';
 export const SPOTS = CITY.spots || [];
 export const MORE = CITY.more || []; // the same, found by search and by link only: no button and no label
 export const PASSING = CITY.passing || []; // named on the way past: name, local name, east, north, how near
 export const TOUR = CITY.tour ? [...CITY.tour] : [];
-// every place there is for the search: name, local name, east, north, distance to see it from, kind (b t s p d)
-export const places = fetch('data/places.json')
-  .then((r) => (r.ok ? r.json() : []))
-  .catch(() => []);
+// every place there is for the search: name, local name, east, north, distance to see it from, kind (b t s p d).
+// The real Shops of data/shops.json merge in after data/places.json, deduplicated on name, case-insensitively —
+// a places.json entry always wins when the two name the same place.
+export const places = Promise.all([
+  fetch('data/places.json').then((r) => (r.ok ? r.json() : [])).catch(() => []),
+  fetch('data/shops.json').then((r) => (r.ok ? r.json() : [])).catch(() => []),
+]).then(([base, shops]) => {
+  const seen = new Set((Array.isArray(base) ? base : []).map((p) => String(p[0] || '').toLowerCase())),
+    added = [];
+  for (const s of Array.isArray(shops) ? shops : []) {
+    const key = String((s && s.name) || '').toLowerCase();
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    added.push(shopListEntry(s));
+  }
+  return [...(Array.isArray(base) ? base : []), ...added];
+});
 const BEST = { b: [14, 7], p: [8, 2], d: [6, 2], s: [3, 1], t: [6, 2] }; // which kinds make a good stop: how much sooner, how many
 /** Resolves when SPOTS is complete */
 export const spotted = CITY.spots

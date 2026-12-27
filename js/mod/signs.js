@@ -8,6 +8,8 @@ import { Props, model, PROP_VS } from '../props.js';
 import { inHero } from '../extras/ground.js';
 import { lay, unitKey, rnd, isShop, isFront, upperStyle, inTown, onYaowarat, YAOWARAT } from '../shade/low.js';
 import { fonts, signJobs, roomJobs } from './shopart.js';
+import { pickFrontWall } from './shop-orient.js';
+import { buildSignSlots } from './shop-feed.js';
 
 // ---- the two painted sheets every facade reads; they start as one plain pixel ----
 const sheet = (w, h) => {
@@ -136,7 +138,11 @@ void main() {
     vec3 t = pow(textureGrad(tBoard, vec2((vK.x + q.x) / 16., .75 + q.y * .25), dFdx(vW) * vec2(.0625, .25), dFdy(vW) * vec2(.0625, .25)).rgb, vec3(2.2));
     a = t * .8 * (.8 + .3 * g.r);
     float bad = step(.93, vK.y) * step(.5, h11(floor(uTime * 11.) + vK.y * 91.));  // a tube on its way out
-    e = t * (1.55 / (.75 + dot(t, vec3(.4, .5, .3)))) * uNight * (1. - .8 * bad) * step(.12, vK.y) * (.85 + .3 * sin(vW.y * 9.));
+    // slots 1, 2, 4, 6, 8, 11 are the lodgings, monasteries, temples, pharmacy and clinic of shop-feed.js: they keep a warm
+    // glow at night, while the retail slots dim like shuttered shops. Branchless: no texture fetch inside the branch.
+    float warm = (1. - step(.5, abs(vK.x - 1.))) + (1. - step(.5, abs(vK.x - 2.))) + (1. - step(.5, abs(vK.x - 4.)))
+               + (1. - step(.5, abs(vK.x - 6.))) + (1. - step(.5, abs(vK.x - 8.))) + (1. - step(.5, abs(vK.x - 11.)));
+    e = t * (1.55 / (.75 + dot(t, vec3(.4, .5, .3)))) * uNight * (1. - .8 * bad) * step(.12, vK.y) * (.85 + .3 * sin(vW.y * 9.)) * mix(.7, 1., warm);
     ro = .3;
   } else if (m == 9) {  // corrugated roofing, sheet by sheet
     float x = vW.x / .16, sh = floor(vW.x / .9), keep = 1. - smoothstep(.15, .5, fw.x / .16);
@@ -1029,7 +1035,7 @@ export const wallsOf = (b) =>
     : boxWalls(b);
 const blocked = (r, self, x, z) => r.grid.at(x, z).some((b) => b !== self && inside(b, x, z));
 
-function dressWall(r, b, w, out) {
+function dressWall(r, b, w, out, frontWall = null) {
   const { x, z, nx, nz, l, face } = w,
     H = b.H,
     town = inTown(x, z),
@@ -1040,7 +1046,11 @@ function dressWall(r, b, w, out) {
     tz = -nx;
   const put = (name, u, y, o, sx, sy, sz, kind, c, seed, turn = 0) =>
     out[name].push(x + tx * u + nx * o, y, z + tz * u + nz * o, yaw + turn, sx, sy, sz, kind, c[0], c[1], c[2], seed);
-  if (!isFront(box, face, b.L, b.W) && !(H < 34 && onYaowarat(x, z, nx, nz))) {
+  // the shopfront is the wall pickFrontWall chose — the one facing the highest-class road; with no pick, the old heuristic
+  const front = frontWall
+    ? w === frontWall || (x === frontWall.x && z === frontWall.z && nx === frontWall.nx && nz === frontWall.nz)
+    : isFront(box, face, b.L, b.W);
+  if (!front && !(H < 34 && onYaowarat(x, z, nx, nz))) {
     // a party wall gets a condenser or two and nothing else
     if (H > 5 && !blocked(r, b, x + nx * 1.2, z + nz * 1.2)) {
       const key = unitKey(b.s, l, face, 77);
@@ -1418,7 +1428,10 @@ function dress(r, i) {
       else dressRoof(r, b, out);
       continue;
     }
-    for (const w of wallsOf(b)) dressWall(r, b, w, out);
+    // a shop building dresses only its front wall — the one facing the highest-class road within reach
+    const walls = wallsOf(b),
+      frontWall = pickFrontWall(walls, (w) => street(r, w.x, w.z, w.nx, w.nz));
+    for (const w of walls) dressWall(r, b, w, out, frontWall);
     dressRoof(r, b, out);
   }
   for (const k in prop) if (out[k].length) prop[k].set(key, new Float32Array(out[k]));
@@ -1444,10 +1457,17 @@ export async function init(ctx) {
   const small = Q.near < 2000 && Q.load > 4000; // phones and tablets
   if (small) far = near * 0.6;
   else roomTex.size_ = [3072, 1536];
-  const ready = fonts(still ? 9000 : 6000).then(() => {
-    paint(signTex, signJobs);
-    paint(roomTex, roomJobs);
-  });
+  // the real Shops of data/shops.json (WO-008) paint the sign sheet when it is there; the invented WIDE/TALL are the fallback
+  const ready = fetch('data/shops.json')
+    .then((r) => (r.ok ? r.json() : []))
+    .catch(() => [])
+    .then((shops) => {
+      const slots = Array.isArray(shops) && shops.length ? buildSignSlots(shops) : null;
+      return fonts(still ? 9000 : 6000, slots ? JSON.stringify(slots.wide) + JSON.stringify(slots.tall) : undefined).then(() => {
+        paint(signTex, slots ? (c) => signJobs(c, slots.wide, slots.tall) : signJobs);
+        paint(roomTex, roomJobs);
+      });
+    });
   if (still) await ready;
   for (const k in SPEC) {
     const [range, max, shadow] = SPEC[k];

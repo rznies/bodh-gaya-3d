@@ -5,8 +5,12 @@ const TH = 'Kanit, Loma, sans-serif',
   FAT = '"Chonburi", Kanit, Loma, serif',
   SOFT = 'Mitr, Kanit, Loma, sans-serif',
   PEN = 'Sriracha, Kanit, Loma, cursive',
-  HAN = '"Noto Serif TC", "WenQuanYi Zen Hei", "PingFang TC", "Microsoft JhengHei", serif';
-export const FONTS = { TH, FAT, SOFT, PEN, HAN };
+  HAN = '"Noto Serif TC", "WenQuanYi Zen Hei", "PingFang TC", "Microsoft JhengHei", serif',
+  DEV = '"Noto Sans Devanagari", Kanit, sans-serif';
+export const FONTS = { TH, FAT, SOFT, PEN, HAN, DEV };
+
+// Devanagari draws in Noto Sans Devanagari whatever font the sign was designed for; every other script keeps its own
+const script = (t, font) => (typeof t === 'string' && /[\u0900-\u097F]/.test(t) ? DEV : font);
 
 // kinds of shop, in the order the shader counts them
 export const ROOMS = [
@@ -99,10 +103,12 @@ export const TALL = [
 
 // ---- web fonts; the fallbacks above cover a visitor who has none of them ----
 export async function fonts(ms = 6000, text = JSON.stringify(WIDE) + JSON.stringify(TALL) + '金') {
-  const han = [...new Set(text.replace(/[^\u4e00-\u9fff]/g, ''))].join('');
+  const han = [...new Set(String(text).replace(/[^\u4e00-\u9fff]/g, ''))].join('') || '金',
+    dev = [...new Set(('बोधगयाहोटलचायमठ' + String(text)).replace(/[^\u0900-\u097F]/g, ''))].join('');
   const css = [
     'https://fonts.googleapis.com/css2?family=Chonburi&family=Kanit:wght@700;800&family=Mitr:wght@600&family=Sriracha&display=swap',
     'https://fonts.googleapis.com/css2?family=Noto+Serif+TC:wght@900&display=swap&text=' + encodeURIComponent(han),
+    'https://fonts.googleapis.com/css2?family=Noto+Sans+Devanagari:wght@600;700;800&display=swap',
   ];
   const wait = (p) => Promise.race([p, new Promise((r) => setTimeout(r, ms))]);
   await wait(
@@ -125,6 +131,9 @@ export async function fonts(ms = 6000, text = JSON.stringify(WIDE) + JSON.string
       document.fonts.load('600 64px Mitr', s),
       document.fonts.load('64px Sriracha', s),
       document.fonts.load('900 64px "Noto Serif TC"', han),
+      document.fonts.load('600 64px "Noto Sans Devanagari"', dev),
+      document.fonts.load('700 64px "Noto Sans Devanagari"', dev),
+      document.fonts.load('800 64px "Noto Sans Devanagari"', dev),
     ]),
   );
 }
@@ -365,9 +374,9 @@ function wide(c, [look, main, sub, bg, ink, two, ic, font]) {
     c.lineWidth = 1.5;
     c.strokeRect(12, 12, W - 24, H - 24);
     c.fillStyle = goldInk(c, 18, 78);
-    fit(c, main, font, 26, 16, W * 0.62, 62, { weight, stroke: 7, line: '#3a0204', align: 0.5 });
+    fit(c, main, script(main, font), 26, 16, W * 0.62, 62, { weight, stroke: 7, line: '#3a0204', align: 0.5 });
     c.fillStyle = two;
-    fit(c, sub, TH, 26, 88, W * 0.62, 24, { weight: 600 });
+    fit(c, sub, script(sub, TH), 26, 88, W * 0.62, 24, { weight: 600 });
     c.fillStyle = goldInk(c, 20, 108);
     fit(c, ic, HAN, W * 0.68, 22, W * 0.32 - 24, 84, { weight: 900, stroke: 6, line: '#3a0204' });
     return;
@@ -400,9 +409,9 @@ function wide(c, [look, main, sub, bg, ink, two, ic, font]) {
     R(c, ink, 0, 22, W, 9);
     R(c, two, 0, H - 14, W, 14);
     c.fillStyle = ink;
-    fit(c, main, font, 20, 40, W * 0.66, 62, { weight });
+    fit(c, main, script(main, font), 20, 40, W * 0.66, 62, { weight });
     c.fillStyle = two;
-    fit(c, sub, TH, W * 0.72, 46, W * 0.25, 46, { weight: 800 });
+    fit(c, sub, script(sub, TH), W * 0.72, 46, W * 0.25, 46, { weight: 800 });
     return;
   } else if (look === 'wood') {
     for (let i = 0; i < 60; i++) {
@@ -433,11 +442,11 @@ function wide(c, [look, main, sub, bg, ink, two, ic, font]) {
     c.shadowColor = ink;
     c.shadowBlur = 16;
     c.fillStyle = '#fff2ff';
-    fit(c, main, font, x, 20, w, 56, { weight, stroke: 5, line: ink });
+    fit(c, main, script(main, font), x, 20, w, 56, { weight, stroke: 5, line: ink });
     c.shadowBlur = 8;
     c.shadowColor = two;
     c.fillStyle = two;
-    fit(c, sub, TH, x, 86, w, 22, { weight: 600 });
+    fit(c, sub, script(sub, TH), x, 86, w, 22, { weight: 600 });
     c.shadowBlur = 0;
     return;
   } else if (look === 'bar') {
@@ -448,9 +457,9 @@ function wide(c, [look, main, sub, bg, ink, two, ic, font]) {
       w = W - x - 14;
     }
     c.fillStyle = ink;
-    fit(c, main, font, x, 12, w, 68, { weight, stroke: 6, line: 'rgba(0,0,0,.28)' });
+    fit(c, main, script(main, font), x, 12, w, 68, { weight, stroke: 6, line: 'rgba(0,0,0,.28)' });
     c.fillStyle = bg;
-    fit(c, sub, TH, 16, 96, W - 32, 24, { weight: 700 });
+    fit(c, sub, script(sub, TH), 16, 96, W - 32, 24, { weight: 700 });
     return;
   } else if (look === 'serif') {
     icon(c, ic, 52, 60, 30, ink, bg);
@@ -466,10 +475,10 @@ function wide(c, [look, main, sub, bg, ink, two, ic, font]) {
     }
   }
   c.fillStyle = look === 'wood' ? goldInk(c, 14, 84) : ink;
-  fit(c, main, font, x, 14, w, 66, { weight, stroke: look === 'grad' ? 9 : 0, line: 'rgba(40,0,50,.65)' });
+  fit(c, main, script(main, font), x, 14, w, 66, { weight, stroke: look === 'grad' ? 9 : 0, line: 'rgba(40,0,50,.65)' });
   c.fillStyle = look === 'han' ? ink : two;
   if (look === 'grad') c.fillStyle = '#fff';
-  fit(c, sub, TH, x, 91, w, 24, { weight: 600 });
+  fit(c, sub, script(sub, TH), x, 91, w, 24, { weight: 600 });
 }
 // ---- one upright sign, 128 x 512: letters stacked, a caption at the foot ----
 function tall(c, [main, sub, bg, ink]) {
@@ -485,10 +494,10 @@ function tall(c, [main, sub, bg, ink]) {
   c.strokeRect(7, 7, W - 14, H - 14);
   const y0 = top + ((Math.max(L.length, 3) - L.length) * h) / 2;
   c.fillStyle = ink;
-  stack(c, L, TH, 18, y0, W - 36, h, { weight: 800, squeeze: 0.95 });
+  stack(c, L, script(main, TH), 18, y0, W - 36, h, { weight: 800, squeeze: 0.95 });
   R(c, ink, 7, H - cap - 6, W - 14, cap);
   c.fillStyle = bg;
-  fit(c, sub, /[\u4e00-\u9fff]/.test(sub) ? HAN : TH, 15, H - cap + 6, W - 30, cap - 24, { weight: 800, squeeze: 0.6 });
+  fit(c, sub, script(sub, /[\u4e00-\u9fff]/.test(sub) ? HAN : TH), 15, H - cap + 6, W - 30, cap - 24, { weight: 800, squeeze: 0.6 });
 }
 const inCell = (c, x, y, w, h, f) => {
   c.save();
@@ -499,10 +508,11 @@ const inCell = (c, x, y, w, h, f) => {
   f(c);
   c.restore();
 };
-// jobs that paint the whole sheet, 2048 x 2048: twelve rows of four wide signs, then a row of sixteen upright ones
-export const signJobs = (c) => [
-  ...WIDE.map((s, i) => () => inCell(c, (i % 4) * 512, (i >> 2) * 128, 512, 128, () => wide(c, s))),
-  ...TALL.map((s, i) => () => inCell(c, i * 128, 1536, 128, 512, () => tall(c, s))),
+// jobs that paint the whole sheet, 2048 x 2048: twelve rows of four wide signs, then a row of sixteen upright ones.
+// wideList and tallList override the invented WIDE and TALL (48 and 16 entries) with e.g. the real Shops of shop-feed.js
+export const signJobs = (c, wideList = WIDE, tallList = TALL) => [
+  ...wideList.map((s, i) => () => inCell(c, (i % 4) * 512, (i >> 2) * 128, 512, 128, () => wide(c, s))),
+  ...tallList.map((s, i) => () => inCell(c, i * 128, 1536, 128, 512, () => tall(c, s))),
 ];
 
 // ---- shop interiors: cells of 256 x 256, eight across; two rows of back walls, then two rows of the goods in front of them ----
