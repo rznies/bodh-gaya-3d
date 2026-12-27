@@ -3,8 +3,11 @@
 // physics.js (WO-018). WO-027 (playtest bug-fix blitz) fixed the WASD key regex (isStreetKey), trapped spawns
 // inside hand-made landmarks (safeStreetSpawn keep-out discs), driving across the Muchalinda Lotus Pond
 // (clampOutOfWater), the low chase camera (7.6 m back, 3.2 m up, plus a pointer-drag driveOrbit), the blocky
-// rickshaw visual, and the horn, which now always plays on h / b / space. Like physics.js and live-weather.js
-// this module is pure at load: zero static imports
+// rickshaw visual, and the horn, which now always plays on h / b / space. WO-032 (Tier 3A wave 1) added the
+// juice and the telemetry: the pure computeEnginePitch/headingDegreesFromYaw curves, getTelemetry()/triggerHorn()
+// for the corner HUD (WO-033), the dynamic FOV pull in stepDrive (restored on leave so map and fly never keep
+// it), the glowing uBrake tail lights, the quiet 2-stroke Web Audio purr and the pooled rear-wheel dust puffs.
+// Like physics.js and live-weather.js this module is pure at load: zero static imports
 // apart from physics.js itself (which is pure too) and no DOM, so `node --test js/extras/bodhgaya/street-mode.test.mjs`
 // runs it directly. Everything browser-shaped (THREE, the engine's mat/scene/camera, the COMMON shader chunk, the
 // cell hooks, the sound mod, CITY) arrives through initStreetMode(ctx) — by injection or lazy dynamic import — and the
@@ -19,6 +22,8 @@
 //   clampWalkSpawn(phys, x, z)                                a safe capsule spawn, pushed out of buildings (WASM)
 //   safeStreetSpawn(x, z, phys)                               clampWalkSpawn + hero-monument keep-out nudges
 //   clampOutOfWater(x, z, ponds)                              a scene point pushed out of a pond to its bank (pure)
+//   computeEnginePitch(speedMs)                               the 2-stroke purr: 52 Hz idle -> 155 Hz at 12 m/s (pure)
+//   headingDegreesFromYaw(yaw)                                scene yaw -> compass degrees [0, 360) (pure)
 //   stepChassis(phys, body, rig, input, dt, opts)             4-corner raycast suspension + drive forces (WASM)
 //   CHASSIS                                                   the auto-rickshaw rig constants shared by both
 //
@@ -27,6 +32,8 @@
 //   enterWalk() / enterDrive() async: load Rapier on first use, spawn the body, take the camera (C.pilot)
 //   leave()                    release C.pilot, drop the body, glide the map camera back to the player
 //   getMode() / onModeChange   the mode and its listeners, like bird.onChange
+//   getTelemetry()             the WO-033 HUD snapshot: mode, position, speed, heading, braking, horn
+//   triggerHorn()              the HUD pill's clickable horn button, same horn() as the h / b / space keys
 //
 // All positions are Scene Points (GLOSSARY.md): x = east, y = up, z = -north, metres from CITY.origin.
 // The frame order follows the physics.js gotcha exactly: syncCarpet(px, pz) -> step(dt) -> raycastDown(...).
@@ -74,9 +81,10 @@ export function suspensionForce(compression, compressionVel, { k = 28, c = 6.5 }
 }
 
 // The whole street-mode state in one pure object: the mode ('off' | 'walk' | 'drive'), where the visitor looks
-// (yaw, pitch), the head-bob phase (bob), the horn pulse countdown (horn) and the ground speed (speed). set()
-// hard-sets a mode, toggle() is the G/V key behaviour (pressing the active mode leaves it, the other mode
-// switches straight over), leave() is Esc. Listeners on onModeChange hear every real change, like bird.onChange.
+// (yaw, pitch), the head-bob phase (bob), the horn pulse countdown (horn), the ground speed (speed) and the
+// brake flag (braking: throttle < 0 in drive, read by the tail lights and the WO-033 HUD). set() hard-sets a
+// mode, toggle() is the G/V key behaviour (pressing the active mode leaves it, the other mode switches straight
+// over), leave() is Esc. Listeners on onModeChange hear every real change, like bird.onChange.
 export function createStreetState() {
   const s = {
     mode: 'off',
@@ -85,6 +93,7 @@ export function createStreetState() {
     bob: 0,
     horn: 0,
     speed: 0,
+    braking: false,
     onModeChange: [],
     getMode: () => s.mode,
     set(next) {
@@ -92,7 +101,10 @@ export function createStreetState() {
         throw new Error(`street mode: unknown mode "${next}"`);
       if (next === s.mode) return s.mode;
       s.mode = next;
-      if (next === 'off') s.bob = s.horn = s.speed = 0;
+      if (next === 'off') {
+        s.bob = s.horn = s.speed = 0;
+        s.braking = false;
+      }
       for (const f of s.onModeChange) f(next);
       return next;
     },
@@ -215,6 +227,22 @@ export function clampOutOfWater(x, z, ponds, margin = 1.5) {
   return { x, z, wet: false, nx: 0, nz: 0 };
 }
 
+// WO-032: the 2-stroke engine purr's pitch at a ground speed — 52 Hz at idle, rising smoothly (a smoothstep,
+// so the note never jumps when pulling away or settling) to 155 Hz at 12 m/s, and capped cleanly past that.
+// Pure: the Web Audio graph in stepDrive() simply follows this curve, and node --test exercises it directly.
+export function computeEnginePitch(speedMs) {
+  const t = Math.min(Math.max(0, +speedMs || 0) / 12, 1); // 0..1 across 0..12 m/s, clamped at both ends
+  return 52 + 103 * t * t * (3 - 2 * t); // smoothstep: 52 Hz idle -> 155 Hz at 12 m/s
+}
+
+// WO-032: the scene yaw turned into compass degrees [0, 360). The scene's forward at `yaw` is
+// (-sin yaw, -cos yaw) in (x = east, z = -north), so the heading is atan2(east, north) = atan2(-sin yaw, cos yaw)
+// = -yaw: yaw 0 faces north (-Z) -> 0, yaw -PI/2 faces east (+X) -> 90, yaw PI faces south (+Z) -> 180 and
+// yaw PI/2 faces west (-X) -> 270. Pure; getTelemetry() hands the result to the HUD.
+export function headingDegreesFromYaw(yaw) {
+  return (((-(+yaw || 0) * 180) / Math.PI) % 360 + 360) % 360;
+}
+
 // One drive-mode physics tick for the auto-rickshaw chassis. Four suspension rays (one per corner, transformed
 // to world space) each push up with the spring-damper curve applied at the corner point, so the chassis visibly
 // leans on turns, bounces gently over landings and stays glued to the ground; then the drive forces —
@@ -305,7 +333,14 @@ let ctx = null,
   camPos = null, // the smoothed chase-camera position in drive
   driveOrbit = 0, // the drive chase-camera yaw offset from pointer drags (reset on enterDrive)
   look3 = null, // a reused THREE.Vector3 for the camera focus
-  audio = null, // the horn's Web Audio context, built on first use
+  audio = null, // the Web Audio context shared by the horn and the engine purr, built on first use
+  baseFov = 0, // WO-032: the camera's own FOV, saved on drive entry and restored by restoreFov() on leave
+  brakeMat = null, // WO-032: the shared tail-light material; stepDrive() raises its uBrake uniform while braking
+  engine = null, // WO-032: the 2-stroke purr's audio graph { osc, filter, gain }, only while driving
+  engineTried = false, // WO-032: one start attempt per drive session, so blocked autoplay never spams contexts
+  dust = null, // WO-032: the pooled rear-wheel dust puffs, built lazily on the first drive frame
+  dustAcc = 0, // WO-032: seconds since the last dust puff was emitted
+  dustSide = 0, // WO-032: which rear wheel puffs next — 0 left, 1 right; they alternate
   keys = new Set(), // movement keys held right now
   drag = null, // the pointer drag that turns the walk view or orbits the drive chase camera
   gen = 0, // enter/leave generation: an enter*() still awaiting its WASM load aborts when this moves
@@ -314,6 +349,36 @@ const state = createStreetState();
 
 export const onModeChange = state.onModeChange;
 export const getMode = () => state.mode;
+
+// WO-032: the clean telemetry snapshot for the corner HUD (WO-033). While a street mode is live it reads the
+// live body and state; when the mode is off (or no body exists yet) it returns a zeroed 'off' snapshot, so the
+// HUD can poll it unconditionally every frame without guarding. Positions are Scene Points; speedMs is the
+// ground speed, speedKmh its km/h, headingDeg the compass heading of state.yaw, braking the throttle < 0 flag
+// and horn whether the horn pulse is still sounding.
+export function getTelemetry() {
+  if (state.mode === 'off' || !body)
+    return { mode: 'off', x: 0, y: 0, z: 0, speedMs: 0, speedKmh: 0, headingDeg: 0, braking: false, horn: false };
+  const t = body.translation(),
+    speedMs = state.speed || 0;
+  return {
+    mode: state.mode,
+    x: t.x,
+    y: t.y,
+    z: t.z,
+    speedMs,
+    speedKmh: speedMs * 3.6,
+    headingDeg: headingDegreesFromYaw(state.yaw),
+    braking: !!state.braking,
+    horn: state.horn > 0,
+  };
+}
+
+// WO-032: the HUD pill's clickable Horn button calls this instead of reaching into the key handling — the same
+// horn() as the h / b / space keys. Ignored on the map, where there is no rickshaw to honk.
+export function triggerHorn() {
+  if (state.mode === 'off') return;
+  horn();
+}
 
 // The shared one-time phys.ready(): concurrent enters await the same WASM load instead of building two worlds,
 // and a rejection clears readyPromise so the next entry retries instead of failing forever.
@@ -425,8 +490,10 @@ export async function enterDrive() {
     state.yaw = yaw;
     state.pitch = 0;
     state.speed = 0;
+    state.braking = false;
     camPos = null; // the chase camera snaps in behind on the first frame
     driveOrbit = 0; // ...and centred, until a pointer drag swings it around the chassis
+    baseFov = ctx.E.camera?.fov || 50; // WO-032: the map camera's own FOV, restored by restoreFov() on leave
     rickshaw().visible = true;
     C.hold?.(0.7);
     C.pilot = pilot;
@@ -438,7 +505,8 @@ export async function enterDrive() {
 }
 
 // Remove the live body from the Rapier world and hide the rickshaw; the carpet and the world itself stay, so the
-// next entry is instant.
+// next entry is instant. WO-032: also stops the engine purr, restores the camera FOV and hides the dust pool,
+// so no hum, FOV pull or hanging dust leaks into Walk, Map or Fly.
 function dropBody() {
   if (body && phys?.world) {
     try {
@@ -448,6 +516,10 @@ function dropBody() {
   body = null;
   rig = null;
   if (mesh) mesh.visible = false;
+  stopEngine();
+  restoreFov();
+  hideDust();
+  engineTried = false; // the next drive session gets one fresh start attempt
   keys.clear();
   drag = null;
   camPos = null;
@@ -455,6 +527,8 @@ function dropBody() {
 
 export function leave() {
   gen++; // cancel any enter*() still awaiting the WASM load: it aborts at its generation check, even while the mode still reads 'off'
+  stopEngine(); // WO-032: even a half-entered drive never leaks its hum or FOV pull into map/fly
+  restoreFov();
   if (state.mode === 'off' || !ctx) return getMode();
   const { C } = ctx,
     t = body ? body.translation() : { x: C.t.x, y: 0, z: C.t.z },
@@ -512,6 +586,8 @@ function stepWalk(dt) {
   body.setLinvel({ x: vel.x, y: v.y, z: vel.z }, true);
   const speed = Math.hypot(vel.x, vel.z);
   state.speed = speed;
+  state.braking = false; // WO-032: on foot there is no brake light
+  if (state.horn > 0) state.horn = Math.max(0, state.horn - dt); // WO-032: the HUD's horn pill fades here too
   // a gentle sinusoidal head-bob while moving, its phase locked to the distance walked
   if (speed > 0.1) state.bob += dt * (3.5 + speed * 1.1);
   const bob = speed > 0.1 ? Math.sin(state.bob * 2) * 0.03 * Math.min(1, speed / WALK) : 0;
@@ -532,17 +608,44 @@ function stepDrive(dt) {
     t = body.translation(),
     q = body.rotation(),
     on = (...ks) => (ks.some((k) => keys.has(k)) ? 1 : 0),
-    res = stepChassis(
-      phys,
-      body,
-      rig,
-      { throttle: on('w', 'arrowup') - on('s', 'arrowdown'), steer: on('a', 'arrowleft') - on('d', 'arrowright') },
-      dt,
-    );
+    throttle = on('w', 'arrowup') - on('s', 'arrowdown'),
+    steer = on('a', 'arrowleft') - on('d', 'arrowright'),
+    res = stepChassis(phys, body, rig, { throttle, steer }, dt);
   state.speed = Math.abs(res.speed);
+  state.braking = throttle < 0; // WO-032: braking or reversing — the tail lights and the HUD read this
   const f = rotateBy(q, 0, 0, -1);
   state.yaw = Math.atan2(-f.x, -f.z); // the chassis heading, for the map view leave() returns to
   if (state.horn > 0) state.horn = Math.max(0, state.horn - dt);
+  // ---- WO-032 juice: brake lights, engine purr, dust puffs and the dynamic FOV pull ----
+  if (brakeMat) {
+    // the shared tail-light glow: bright while the throttle is negative, a subtle dim ember otherwise
+    const u = brakeMat.uniforms.uBrake;
+    u.value += ((throttle < 0 ? 1 : 0.1) - u.value) * Math.min(1, dt * 14);
+  }
+  if (!engine && !engineTried) {
+    engineTried = true;
+    startEngine(); // lazily, on the first drive frame — the V keypress already counts as a user gesture
+  }
+  if (engine) {
+    try {
+      const now = audio.currentTime,
+        hz = computeEnginePitch(state.speed);
+      engine.osc.frequency.setTargetAtTime(hz, now, 0.07); // the purr follows the speed curve
+      engine.filter.frequency.setTargetAtTime(300 + hz * 2.4, now, 0.09); // ...and brightens with it
+      engine.gain.gain.setTargetAtTime(0.02 + Math.min(state.speed / 11, 1) * 0.01, now, 0.15);
+    } catch {}
+  }
+  stepDust(dt, t, q);
+  // the dynamic FOV pull: baseFov when stopped, opening smoothly to baseFov + 7 at ~11 m/s; the projection
+  // matrix is refreshed only when the FOV actually moved more than 0.05 degrees. restoreFov() puts baseFov
+  // back on leave(), so Map and Fly never keep the pull.
+  if (!baseFov) baseFov = cam.fov || 50;
+  const wantFov = baseFov + 7 * Math.min(state.speed / 11, 1),
+    nextFov = cam.fov + (wantFov - cam.fov) * (1 - Math.exp(-dt * 2.2));
+  if (Math.abs(nextFov - cam.fov) > 0.05) {
+    cam.fov = nextFov;
+    cam.updateProjectionMatrix();
+  }
   // the chase camera: 7.6 m behind and 3.2 m above the chassis, smoothed, so all three wheels, the shadow,
   // the chassis and the road sit comfortably above the bottom dock; driveOrbit swings it around the chassis
   const a = state.yaw + driveOrbit, // behind the chassis is (sin yaw, cos yaw); the orbit rotates that
@@ -639,6 +742,207 @@ function horn() {
   } catch {}
 }
 
+// WO-032: the 2-stroke auto-rickshaw purr — one quiet sawtooth oscillator through a lowpass filter, started
+// lazily on the first drive frame (the V keypress already counts as a user gesture) and stopped inside
+// dropBody()/leave() so no hum leaks into Walk, Map or Fly. Autoplay-blocked or absent audio never throws:
+// everything is wrapped, and engineTried gives each drive session exactly one start attempt. stepDrive()
+// retunes the oscillator with computeEnginePitch(state.speed) every tick.
+function startEngine() {
+  if (engine) return;
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    audio ||= new AC();
+    if (audio.state === 'suspended') audio.resume().catch(() => {});
+    const osc = audio.createOscillator(),
+      filter = audio.createBiquadFilter(),
+      gain = audio.createGain();
+    osc.type = 'sawtooth'; // the 2-stroke buzz
+    osc.frequency.value = computeEnginePitch(0);
+    filter.type = 'lowpass';
+    filter.frequency.value = 420; // heard from under the seat, not from the exhaust pipe
+    filter.Q.value = 0.6;
+    gain.gain.value = 0.024; // a quiet purr under the horn and the city
+    osc.connect(filter).connect(gain).connect(audio.destination);
+    osc.start();
+    engine = { osc, filter, gain };
+  } catch {
+    engine = null;
+  }
+}
+
+// WO-032: stop and disconnect the purr cleanly; a no-op when the engine never started.
+function stopEngine() {
+  if (!engine) return;
+  try {
+    engine.osc.stop();
+    engine.osc.disconnect();
+    engine.filter.disconnect();
+    engine.gain.disconnect();
+  } catch {}
+  engine = null;
+}
+
+// WO-032: put the camera's FOV back to the value saved on drive entry, so Map and Fly never keep the pull.
+function restoreFov() {
+  const cam = ctx?.E?.camera;
+  if (cam && baseFov && Math.abs(cam.fov - baseFov) > 0.001) {
+    cam.fov = baseFov;
+    cam.updateProjectionMatrix();
+  }
+  baseFov = 0;
+}
+
+// ---- WO-032: the pooled rear-wheel dust puffs ----
+
+// 40 warm-ochre translucent sprites in one THREE.Points, emitted alternately behind the two rear wheels while
+// driving past 2.2 m/s, drifting gently upward, expanding and fading over ~0.9 s. One draw call, zero
+// THREE.Lights, zero textures: each sprite is a smoothstep disc in the fragment shader, so there is no
+// texture2D anywhere (the Windows shader gate). Built lazily on the first drive frame, hidden and emptied by
+// hideDust() whenever the drive ends. Not wrapped in moving(): that helper forces alpha .98, which would
+// override the fade.
+const DUST_N = 40,
+  DUST_LIFE = 0.9, // seconds a puff lives (jittered per puff)
+  DUST_RATE = 0.055; // seconds between puffs while the wheels spin
+
+function dustPuffs() {
+  if (dust) return dust;
+  const pos = new Float32Array(DUST_N * 3),
+    age = new Float32Array(DUST_N).fill(1), // 1 = dead: fully faded, zero size
+    size = new Float32Array(DUST_N),
+    geo = new THREE.BufferGeometry(),
+    VS = `
+attribute float aAge;
+attribute float aSize;
+uniform float uScale;
+varying float vFade;
+void main() {
+  vFade = 1.0 - aAge;
+  vec4 mv = modelViewMatrix * vec4(position, 1.);
+  gl_PointSize = min(aSize * uScale / max(-mv.z, 0.5) * (0.55 + 0.45 * aAge), 140.0);
+  gl_Position = projectionMatrix * mv;
+}
+`,
+    FS = `
+uniform vec3 uColor;
+varying float vFade;
+void main() {
+  float d = length(gl_PointCoord - vec2(0.5));
+  float a = smoothstep(0.5, 0.1, d) * vFade * 0.32;
+  if (a < 0.004) discard;
+  gl_FragColor = vec4(uColor, a);
+}
+`,
+    material = ctx.E.mat(
+      VS,
+      FS,
+      { uColor: { value: new THREE.Color(0xc29e74) }, uScale: { value: 800 } },
+      { transparent: true, depthWrite: false },
+    ),
+    points = new THREE.Points(geo, material);
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('aAge', new THREE.BufferAttribute(age, 1));
+  geo.setAttribute('aSize', new THREE.BufferAttribute(size, 1));
+  points.name = 'street rickshaw dust';
+  points.frustumCulled = false; // the pool's bounding sphere never reflects the live puffs
+  points.visible = false;
+  ctx.E.scene.add(points);
+  dust = {
+    points,
+    geo,
+    material,
+    pos,
+    age,
+    size,
+    parts: Array.from({ length: DUST_N }, () => ({ t: 0, life: 0, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, s0: 0, s1: 0 })),
+    cursor: 0,
+  };
+  return dust;
+}
+
+// One puff behind a rear wheel: the chassis-local offset ([±0.62, -0.58, 0.95], the rear wheels' ground
+// contact) turned into world space by the body's rotation, with a gentle upward-outward drift and a jittered
+// size and lifetime. The pool is round-robin, so a busy road just recycles the oldest puff.
+function emitDust(t, q, side) {
+  const d = dust,
+    p = d.parts[d.cursor],
+    w = rotateBy(q, side ? 0.62 : -0.62, -0.58, 0.95),
+    r = Math.random;
+  d.cursor = (d.cursor + 1) % DUST_N;
+  p.t = 0;
+  p.life = DUST_LIFE * (0.75 + r() * 0.5);
+  p.x = t.x + w.x + (r() - 0.5) * 0.12;
+  p.y = t.y + w.y + r() * 0.08;
+  p.z = t.z + w.z + (r() - 0.5) * 0.12;
+  p.vx = w.x * 0.4 + (r() - 0.5) * 0.5; // a little of the wheel's outward push
+  p.vy = 0.35 + r() * 0.45; // drifting gently upward
+  p.vz = w.z * 0.4 + (r() - 0.5) * 0.5;
+  p.s0 = 0.14 + r() * 0.08; // world diameter at birth
+  p.s1 = p.s0 + 0.3 + r() * 0.25; // ...and fully expanded
+}
+
+// Per drive frame: emit new puffs alternately behind the two rear wheels while the ground speed is past
+// 2.2 m/s, then age every live puff, integrate its drift and write the pool attributes. Existing puffs finish
+// their life even after the rickshaw slows below the emission threshold.
+function stepDust(dt, t, q) {
+  const d = dustPuffs();
+  d.points.visible = true;
+  if (state.speed > 2.2 && (dustAcc += dt) >= DUST_RATE) {
+    dustAcc = 0;
+    emitDust(t, q, dustSide);
+    dustSide = 1 - dustSide; // alternate wheels
+  }
+  const el = ctx.E.renderer?.domElement;
+  if (el) d.material.uniforms.uScale.value = el.height / (2 * Math.tan((ctx.E.camera.fov * Math.PI) / 360));
+  let live = false,
+    died = false;
+  for (let i = 0; i < DUST_N; i++) {
+    const p = d.parts[i];
+    if (p.life <= 0) continue; // a dead slot: its attributes already read faded and zero-sized
+    p.t += dt;
+    if (p.t >= p.life) {
+      p.life = 0;
+      d.age[i] = 1;
+      d.size[i] = 0;
+      died = true;
+      continue;
+    }
+    live = true;
+    const a = p.t / p.life, // 0..1 age fraction
+      drag = Math.exp(-dt * 1.6);
+    p.vy += 0.22 * dt; // buoyant dust keeps rising gently
+    p.vx *= drag;
+    p.vz *= drag;
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+    p.z += p.vz * dt;
+    d.pos[i * 3] = p.x;
+    d.pos[i * 3 + 1] = p.y;
+    d.pos[i * 3 + 2] = p.z;
+    d.age[i] = a;
+    d.size[i] = p.s0 + (p.s1 - p.s0) * a; // expanding as it fades
+  }
+  if (live || died) {
+    d.geo.attributes.position.needsUpdate = true;
+    d.geo.attributes.aAge.needsUpdate = true;
+    d.geo.attributes.aSize.needsUpdate = true;
+  }
+}
+
+// WO-032: leaving the drive hides the pool and kills every live puff, so no dust hangs in the air.
+function hideDust() {
+  if (!dust) return;
+  dust.points.visible = false;
+  for (let i = 0; i < DUST_N; i++) {
+    dust.parts[i].life = 0;
+    dust.age[i] = 1;
+    dust.size[i] = 0;
+  }
+  dust.geo.attributes.aAge.needsUpdate = true;
+  dust.geo.attributes.aSize.needsUpdate = true;
+  dustAcc = 0;
+}
+
 // ---- the auto-rickshaw visual ----
 
 // The procedural auto-rickshaw: a crisp recognizable Gaya/Bihar BR-02 auto — dark undercarriage pan and
@@ -669,18 +973,34 @@ void main() {
   gl_FragColor = vec4(max(o, vec3(0.0)), 1.0);
 }
 `;
-  const paint = (hex) => ctx.E.moving(ctx.E.mat(VS, COMMON + FS, { uPaint: { value: new THREE.Color(hex) } })),
+  // WO-032: the tail lights' own shader — the same lit() paint plus a uBrake glow term, so the two rear lights
+  // share one material whose uniform stepDrive() raises while the throttle is negative (braking or reversing)
+  const BRAKE_FS = `
+uniform vec3 uPaint;
+uniform float uBrake;
+varying vec3 vP, vN;
+void main() {
+  vec3 N = normalize(vN);
+  N *= dot(N, uCam - vP) < 0. ? -1. : 1.;
+  vec3 o = lit(uPaint, N, vP, 0.55, 0.0, 0.04, 0.9);
+  o += vec3(1.6, 0.08, 0.04) * uBrake;
+  gl_FragColor = vec4(max(o, vec3(0.0)), 1.0);
+}
+`;
+  const paint = (hex, fs = FS, extra = {}) =>
+      ctx.E.moving(ctx.E.mat(VS, COMMON + fs, { uPaint: { value: new THREE.Color(hex) }, ...extra })),
     DARK = paint(0x2a2d33),
     YELLOW = paint(0xd8b42a),
     GREEN = paint(0x7a9c2e),
     GLASS = paint(0x1a2228),
     STEEL = paint(0x9aa0a8), // the front fork and mudguard
     SILVER = paint(0xbfc4c9), // the pale hubcaps
-    RED = paint(0xc22e2e), // the tail lights
     AMBER = paint(0xd98a1f), // the side indicators
     HEAD = paint(0xfff2c2), // the warm round headlight
     CREAM = paint(0xf2ecd8), // the license plate
+    BRAKE = paint(0xc22e2e, BRAKE_FS, { uBrake: { value: 0.1 } }), // WO-032: the shared tail-light material
     g = new THREE.Group();
+  brakeMat = BRAKE; // the module-level ref whose uBrake uniform stepDrive() animates
   g.name = 'street auto-rickshaw';
   const add = (geo, mat, x, y, z) => {
     const m = new THREE.Mesh(geo, mat);
@@ -752,9 +1072,10 @@ void main() {
   arc(GREEN, 0.74, 0.15, 2.15, 0, 0.64, 0.12); // the curved canopy cap over cabin and driver
   arc(YELLOW, 0.75, 0.16, 0.18, 0, 0.64, -0.86); // the yellow front lip of the cap
   arc(YELLOW, 0.75, 0.16, 0.18, 0, 0.64, 1.1); // the yellow rear lip of the cap
-  // ---- rear (+Z): two red tail lights and the tiny white-cream license plate ----
-  box(RED, 0.045, 0.035, 0.02, -0.48, -0.08, 1.16); // left tail light
-  box(RED, 0.045, 0.035, 0.02, 0.48, -0.08, 1.16); // right tail light
+  // ---- rear (+Z): two red tail lights on the shared WO-032 brake material (uBrake glows while braking) and
+  // the tiny white-cream license plate ----
+  box(BRAKE, 0.045, 0.035, 0.02, -0.48, -0.08, 1.16); // left tail light
+  box(BRAKE, 0.045, 0.035, 0.02, 0.48, -0.08, 1.16); // right tail light
   box(CREAM, 0.1, 0.03, 0.01, 0, -0.2, 1.155); // the license plate
   // ---- three tires with pale-silver hubcaps, seated at y = -0.62 (touching ground at equilibrium) ----
   const wheel = (x, z) => {

@@ -3,7 +3,8 @@
 // stepChassis() settling at a stable equilibrium height against the @dimforge/rapier3d-compat WASM from
 // node_modules (the same build the browser loads vendored through the import map). WO-027 (playtest bug-fix
 // blitz) added the isStreetKey key test, the safeStreetSpawn hero-monument keep-out nudges and the
-// clampOutOfWater pond bank clamp. Run with:
+// clampOutOfWater pond bank clamp. WO-032 (Tier 3A wave 1) added the computeEnginePitch purr curve, the
+// headingDegreesFromYaw compass conversion and the getTelemetry/triggerHorn HUD snapshot tests. Run with:
 //   node --test js/extras/bodhgaya/street-mode.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -17,6 +18,10 @@ import {
   clampWalkSpawn,
   safeStreetSpawn,
   clampOutOfWater,
+  computeEnginePitch,
+  headingDegreesFromYaw,
+  getTelemetry,
+  triggerHorn,
   stepChassis,
   CHASSIS,
 } from './street-mode.js';
@@ -292,4 +297,62 @@ test('clampOutOfWater pushes a point inside the Muchalinda Lotus Pond out to the
   // dry land and an empty pond list are untouched
   assert.deepEqual(clampOutOfWater(700, 100, ponds), { x: 700, z: 100, wet: false, nx: 0, nz: 0 });
   assert.deepEqual(clampOutOfWater(790, 330, []), { x: 790, z: 330, wet: false, nx: 0, nz: 0 });
+});
+
+// ---- WO-032: computeEnginePitch — the 2-stroke purr curve ----
+
+test('computeEnginePitch idles at 52 Hz, rises monotonically with speed and caps at 155 Hz past 12 m/s', () => {
+  assert.equal(computeEnginePitch(0), 52); // the idle floor
+  assert.equal(computeEnginePitch(-3), 52); // a negative speed still floors at idle
+  assert.equal(computeEnginePitch(NaN), 52); // garbage in, idle out
+  let prev = computeEnginePitch(0);
+  for (let s = 0.25; s <= 12; s += 0.25) {
+    const f = computeEnginePitch(s);
+    assert.ok(f > prev, `monotonic at ${s} m/s: ${f} should exceed ${prev}`);
+    prev = f;
+  }
+  assert.equal(computeEnginePitch(12), 155); // the top of the curve, exactly
+  assert.equal(computeEnginePitch(30), 155); // capped cleanly past 12 m/s
+  assert.equal(computeEnginePitch(300), computeEnginePitch(12));
+  assert.ok(computeEnginePitch(6) > computeEnginePitch(2), 'midrange rises too');
+});
+
+// ---- WO-032: headingDegreesFromYaw — scene yaw -> compass degrees ----
+
+test('headingDegreesFromYaw maps the scene yaw onto compass degrees [0, 360)', () => {
+  // the scene forward at yaw is (-sin yaw, -cos yaw) in (x = east, z = -north)
+  assert.equal(headingDegreesFromYaw(0), 0); // forward (0, -1) faces north (-Z) -> 0
+  assert.equal(headingDegreesFromYaw(-Math.PI / 2), 90); // forward (+1, 0) faces east (+X) -> 90
+  assert.equal(headingDegreesFromYaw(Math.PI), 180); // forward (0, +1) faces south (+Z) -> 180
+  assert.equal(headingDegreesFromYaw(Math.PI / 2), 270); // forward (-1, 0) faces west (-X) -> 270
+  assert.equal(headingDegreesFromYaw(-Math.PI), 180); // -PI is the same south
+  for (const y of [-7.3, -2.1, 0.4, 3.7, 12.9, 2 * Math.PI, 1e6]) {
+    const d = headingDegreesFromYaw(y);
+    assert.ok(d >= 0 && d < 360, `yaw ${y} -> ${d} stays inside [0, 360)`);
+  }
+  assert.ok(Math.abs(headingDegreesFromYaw(2 * Math.PI)) < 1e-9, 'a full turn wraps back to north');
+  assert.ok(Math.abs(headingDegreesFromYaw(-7.3) - 58.25919044550096) < 1e-9, 'an arbitrary yaw converts exactly');
+});
+
+// ---- WO-032: getTelemetry / triggerHorn — the WO-033 HUD snapshot, safe when idle ----
+
+test('getTelemetry returns a zeroed off snapshot when no street mode is live', () => {
+  // node --test never enters a street mode, so the module state is idle: mode off, no body
+  assert.deepEqual(getTelemetry(), {
+    mode: 'off',
+    x: 0,
+    y: 0,
+    z: 0,
+    speedMs: 0,
+    speedKmh: 0,
+    headingDeg: 0,
+    braking: false,
+    horn: false,
+  });
+});
+
+test('triggerHorn is a safe no-op on the map and never leaks into the off snapshot', () => {
+  assert.doesNotThrow(() => triggerHorn()); // no window, no audio, no street mode: still safe
+  assert.equal(getTelemetry().horn, false);
+  assert.deepEqual(getTelemetry().mode, 'off');
 });
