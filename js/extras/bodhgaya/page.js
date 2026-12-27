@@ -3,11 +3,113 @@
 // colours first, detail later: each is well under 10k triangles.
 import { M, square, temple, thaiRoof } from '../../build.js';
 import { loadLitGlb } from './glb.js';
+import * as THREE from 'three';
+import { mat, scene } from '../../engine.js';
+import { COMMON } from '../../glsl.js';
 
 // WO-005: the sculpted Mahabodhi GLB stands in place of the procedural tower in f(b) below. main.js awaits initMods()
 // before the first picture and before ?still screenshots, so the GLB is in the scene whenever the city is seen; if the
 // load fails, glbReady stays false and f(b) builds the procedural tower as the fallback.
 let glbReady = false;
+
+// WO-017: the Dungeshwari (Pragbodhi) Hills, the gentle sandstone ridge northeast of Bodh Gaya across the Falgu
+// Sandbar (GLOSSARY.md). The scene holds no THREE.Light, so the hills are shaded with the engine's own light model: a
+// mat() material built on COMMON + lit(), the same pattern as the GLB hero in glb.js. Geometry is baked in world
+// space (east, y, -north) and each mesh stands at the origin; the hills join scene only, never shadowScene — 6 km
+// away they would only consume the shadow cascade budget.
+
+// Geometry is baked into world space and each mesh stands at the origin, so position is the world point and this one
+// vertex shader serves the main camera.
+const HILL_VS = `
+varying vec3 vP, vN;
+void main() {
+  vP = position;
+  vN = normal;
+  gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.);
+}
+`;
+
+// texture2D stays at the top level of main, outside every branch and loop (the Windows Direct3D compiler lays
+// branches out flat). Dry Bihar earth and scrub: warm dusty olive-ochre lower slopes rising into weathered
+// sandstone-grey ridges, varied subtly by the tiling noise; lit() then adds the golden-hour sun, the sky dome and
+// the atmospheric fade, so the ridge sits softly on the horizon instead of dominating the town landmarks.
+const HILL_FS = `
+varying vec3 vP, vN;
+void main() {
+  vec3 N = normalize(vN);
+  float fd = dot(N, uCam - vP) < 0. ? -1. : 1.; // double-sided: the normal turns to the viewer
+  N *= fd;
+  float n = ns(vP.xz * 0.004).g;
+  vec3 a = mix(vec3(0.24, 0.23, 0.17), vec3(0.32, 0.28, 0.22), smoothstep(6.0, 100.0, vP.y));
+  a *= 0.84 + 0.32 * n;
+  vec3 o = lit(a, N, vP, 0.94, 0.0, 0.02, 0.88);
+  gl_FragColor = vec4(max(o, vec3(0.0)), 1.0);
+}
+`;
+
+// One curved ridge as a heightfield grid (segU x segV segments, ~1k triangles) spanning east0..east1 and
+// north0..north1 in Map Points; z is minus north. The height is a deterministic multi-sine profile along the east
+// axis, carried on a crest line that meanders across the width so the ridgeline curves in plan, and tapered by sin()
+// envelopes to exactly 0 at all four edges — every border vertex sits on the base skirt at y = -4, so no bottom edge
+// ever floats. The tallest vertex is normalised to `peak` metres above the skirt. Faces wind counter-clockwise seen
+// from above, so the computed vertex normals look up; the material is double-sided regardless.
+const ridgeGeometry = ({ east0, east1, north0, north1, peak, phase = 0, segU = 48, segV = 12 }) => {
+  const z0 = -north1,
+    z1 = -north0,
+    pos = [],
+    idx = [],
+    H = [];
+  let maxH = 0;
+  // sin(PI) is a float epsilon rather than 0, so the envelope endpoints are snapped to 0 by hand: every border
+  // vertex then sits at exactly y = -4
+  const env = (t, p) => (t <= 0 || t >= 1 ? 0 : Math.pow(Math.sin(Math.PI * t), p));
+  for (let j = 0; j <= segV; j++) {
+    const v = j / segV;
+    for (let i = 0; i <= segU; i++) {
+      const u = i / segU;
+      // the crest line meanders across the ridge width (v), so the ridgeline curves in plan like the real hills
+      const crest = 0.5 + 0.16 * Math.sin(u * 5.3 + phase) + 0.08 * Math.sin(u * 11.9 + phase * 2.7);
+      // a deterministic multi-sine profile along the ridge: summits and saddles that never look periodic
+      const profile = Math.min(
+        1,
+        Math.max(
+          0.08,
+          0.58 +
+            0.26 * Math.sin(u * 9.7 + phase * 1.3) +
+            0.16 * Math.sin(u * 23.3 + phase * 2.1) +
+            0.1 * Math.sin(u * 47.9 + phase * 3.7),
+        ),
+      );
+      // highest along the crest, easing down the flanks
+      const d = (v - crest) / 0.42,
+        boost = 0.55 + 0.45 * Math.max(0, 1 - d * d);
+      // the sin() envelopes guarantee h = 0 at every edge vertex
+      const h = env(u, 0.65) * env(v, 0.9) * profile * boost;
+      H.push(h);
+      if (h > maxH) maxH = h;
+      pos.push(east0 + (east1 - east0) * u, -4, z0 + (z1 - z0) * v);
+    }
+  }
+  const s = maxH > 0 ? peak / maxH : 0;
+  for (let k = 0; k < H.length; k++) pos[k * 3 + 1] = -4 + H[k] * s;
+  for (let j = 0; j < segV; j++)
+    for (let i = 0; i < segU; i++) {
+      const a = j * (segU + 1) + i,
+        b = a + 1,
+        c = a + segU + 1,
+        d = c + 1;
+      idx.push(a, d, b, a, c, d);
+    }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+};
+
+let hillMat = null;
+// one material serves both ridges, as the engine's own landmark materials are shared
+const hillMaterial = () => (hillMat ??= mat(HILL_VS, COMMON + HILL_FS, {}, { side: 2 }));
 
 export const mods = {
   heroGlb: {
@@ -22,6 +124,23 @@ export const mods = {
         });
       } catch (e) {
         console.error('heroGlb: keeping the procedural Mahabodhi tower:', e.message || e);
+      }
+    },
+  },
+  // WO-017: the Dungeshwari horizon — a wide curved ridgeline northeast across the Falgu Sandbar (east 5200..7800,
+  // north 2200..6800, peak 140 m) with a softer low spur slightly north of it (east 3600..5200, north 5600..7400,
+  // peak 95 m) for natural layered depth. Added straight to the scene, no shadow casters.
+  dungeshwariHills: {
+    init() {
+      const material = hillMaterial();
+      for (const [name, spec] of [
+        ['dungeshwari hills', { east0: 5200, east1: 7800, north0: 2200, north1: 6800, peak: 140, phase: 0 }],
+        ['dungeshwari spur', { east0: 3600, east1: 5200, north0: 5600, north1: 7400, peak: 95, phase: 2.4 }],
+      ]) {
+        const mesh = new THREE.Mesh(ridgeGeometry(spec), material);
+        mesh.name = name;
+        mesh.matrixAutoUpdate = false;
+        scene.add(mesh);
       }
     },
   },
