@@ -324,6 +324,77 @@ export const landmarks = [
           RZ + dz,
         );
       }
+      // WO-006: four subtle lawn beds inset ~4 m from the outer wall in the corners, keeping wide margins round all
+      // four axial walkways, the temple footprint, the Bodhi Tree and the 27 votive stupas; low rounded trees tucked
+      // strictly inside the beds, and carved sandstone lamps flanking the walkways and the outer corners so dusk
+      // (19:12) reads warm and inviting. All of it stands on the plaza slab, clear of the GLB and the fallback tower.
+      b.ink(0x4d6b3c, M.plain);
+      for (const sx of [1, -1]) for (const sz of [1, -1]) b.box(sx * 40, 0.08, sz * 34, 32, 0.06, 16);
+      // a crisp low sandstone curb round all four sides of each lawn bed
+      b.ink(0xcfc1ab, M.stone);
+      for (const sx of [1, -1])
+        for (const sz of [1, -1])
+          for (const s of [1, -1]) {
+            b.box(sx * 40, 0.08, sz * 34 + s * 8, 32.45, 0.12, 0.45); // north/south
+            b.box(sx * 40 + s * 16, 0.08, sz * 34, 0.45, 0.12, 16.45); // east/west
+          }
+      const TGREENS = [0x2e5628, 0x3b6832, 0x274a22],
+        TREES = [
+          [30, -36, 6.4],
+          [40, -32, 5.6],
+          [50, -36, 7.2], // NE bed
+          [32, 36, 6.0],
+          [48, 32, 7.0], // SE bed
+          [-30, -36, 6.8],
+          [-40, -32, 5.8],
+          [-50, -36, 7.4], // NW bed
+          [-32, 36, 6.2],
+          [-48, 32, 5.6], // SW bed
+        ];
+      for (let i = 0; i < TREES.length; i++) {
+        const [tx, tz, th] = TREES[i],
+          tr = 2.0 + (i % 3) * 0.3,
+          cy = th - tr * 0.9;
+        b.ink(0x5a3d28, M.plain).rod([tx, 0.14, tz], [tx, th * 0.62, tz], 0.42, 0.26, 6);
+        for (let k = 0; k < 3; k++) {
+          const a = (k / 3) * Math.PI * 2 + i * 1.7,
+            lr = tr * (k ? 0.78 : 1);
+          b.ink(TGREENS[(i + k) % 3], M.leaf).loft(
+            [
+              [lr, cy - lr * 0.55],
+              [lr * 1.04, cy],
+              [lr * 0.72, cy + lr * 0.5],
+              [0, cy + lr * 0.85],
+            ],
+            8,
+            tx + Math.cos(a) * tr * 0.45,
+            0,
+            tz + Math.sin(a) * tr * 0.45,
+          );
+        }
+      }
+      const LAMPS = [
+        [30, -3.2],
+        [30, 3.2],
+        [50, -3.2],
+        [50, 3.2], // the east walkway
+        [-3.2, -30],
+        [3.2, -30], // the north walkway
+        [-3.2, 30],
+        [3.2, 30], // the south walkway
+        [-44, -3.2],
+        [-44, 3.2], // the west walkway
+        [58, -44],
+        [58, 44],
+        [-58, -44],
+        [-58, 44], // the four outer corners
+      ];
+      for (const [lx, lz] of LAMPS) {
+        b.ink(0xcfc1ab, M.stone).box(lx, 0.08, lz, 0.52, 0.16, 0.52);
+        b.box(lx, 0.24, lz, 0.26, 1.56, 0.26);
+        b.ink(0xffcf82, M.lamp).box(lx, 1.8, lz, 0.56, 0.42, 0.56);
+        b.ink(0xcfc1ab, M.stone).box(lx, 2.22, lz, 0.68, 0.12, 0.68);
+      }
     },
   },
   {
@@ -988,6 +1059,332 @@ export const landmarks = [
           );
           b.ink(GOLD, M.gold).rod([sx * 13.5, 2.35, sz * 9.5], [sx * 13.5, 2.75, sz * 9.5], 0.06, 0.02, 6);
         }
+    },
+  },
+  {
+    // WO-006: the five landmarks verified via pipeline/lookup.py on 2026-12-27, coords in docs/bodh-gaya/LANDMARKS.md
+    name: 'Archaeological Museum',
+    x: 389.3,
+    y: -348.2,
+    f(b) {
+      b.at(389.3, -348.2, 0);
+      // the paved plaza and the front walkway to the portico
+      b.ink(0xcfc4ae, M.stone).box(0, 0, 0, 44, 0.07, 42);
+      b.ink(0xdcd0bc, M.stone).box(20.25, 0.07, 0, 5.5, 0.03, 4.5);
+      // the cream colonial block on a pale plinth, under a low terracotta hipped roof
+      b.ink(0xcfc4ae, M.stone).box(-2.5, 0.07, 0, 31, 0.6, 23);
+      b.ink(0xdfd5c2, M.plain).box(-2.5, 0.67, 0, 30, 6.6, 22);
+      b.ink(0xdfd5c2, M.plain).box(-2.5, 7.27, 0, 31, 0.35, 23);
+      b.ink(0x9c563a, M.plain).loft(
+        [
+          [16.2, 7.62],
+          [16.2, 8.1],
+          [9.5, 9.6],
+          [3.0, 10.5],
+          [0, 10.8],
+        ],
+        rect(23 / 31),
+        -2.5,
+        0,
+        0,
+      );
+      // the pillared front portico on the east front, with its own low terracotta roof
+      b.ink(0xcfc4ae, M.stone).box(15, 0.07, 0, 5, 0.25, 18);
+      for (const lz of [-7.5, -4.5, -1.5, 1.5, 4.5, 7.5]) {
+        b.ink(0xe8e4da, M.white).box(16.6, 0.32, lz, 0.62, 0.18, 0.62);
+        b.rod([16.6, 0.5, lz], [16.6, 5.0, lz], 0.28, 0.24, 8);
+        b.box(16.6, 5.0, lz, 0.6, 0.22, 0.6);
+      }
+      b.ink(0xdfd5c2, M.plain).box(15, 5.22, 0, 5.4, 0.7, 18.6);
+      b.ink(0x9c563a, M.plain).loft([[3.0, 5.92], [3.0, 6.15], [0, 7.0]], rect(18.6 / 6.0), 15, 0, 0);
+      b.ink(0xcfc4ae, M.stone).box(18.3, 0.07, 0, 1.6, 0.15, 6.5);
+      // dark recessed arched windows on all four walls, and the arched east door under the portico
+      archWindow(b, 12.55, 0.32, 0, 2.3, 3.3, 'x');
+      for (const s of [1, -1]) archWindow(b, 12.55, 1.9, s * 10.2, 1.2, 2.5, 'x');
+      for (const lz of [-8, -4, 0, 4, 8]) archWindow(b, -17.55, 1.9, lz, 1.35, 2.5, 'x');
+      for (const lx of [-14, -9, -4, 1, 6, 11]) {
+        archWindow(b, lx, 1.9, -11.05, 1.35, 2.5, 'z');
+        archWindow(b, lx, 1.9, 11.05, 1.35, 2.5, 'z');
+      }
+    },
+  },
+  {
+    name: 'Shechen Tibetan Temple and Institute',
+    x: 379.8,
+    y: -76.6,
+    f(b) {
+      b.at(379.8, -76.6, 0);
+      // the courtyard slab covering both mapped buildings
+      b.ink(0xc4b8a5, M.stone).box(-6, 0, -16, 52, 0.07, 62);
+      // the main hall at the surveyed temple middle: white walls, crimson frieze, gilded roof
+      tibetan(b, 30, 22, 9, 2.2, 4);
+      // the lower white/crimson Institute wing at its exact offset: 16.1 m west, 36.2 m north (z is minus north)
+      b.ink(WHITE, M.white).box(-16.1, 0.07, -36.2, 24, 6, 14);
+      b.ink(CRIMSON, M.plain).box(-16.1, 6.07, -36.2, 24.6, 1.4, 14.6);
+      b.ink(PALE, M.stone).box(-16.1, 7.47, -36.2, 24.8, 0.3, 14.8);
+      // two rows of dark recessed windows with crimson/saffron lintel awnings across the hall walls
+      const WIN = 0x1a1210,
+        AWN1 = 0x8c1f2b,
+        AWN2 = 0xc8690f;
+      for (const row of [0, 1]) {
+        const wy = 3.0 + row * 3.2;
+        for (let i = -2; i <= 2; i++) {
+          for (const s of [1, -1]) {
+            if (!(s === 1 && i === 0 && row === 0)) {
+              b.ink(WIN, M.plain).box(s * 15.05, wy, i * 3.5, 0.15, 1.6, 1.1);
+              b.ink(i % 2 ? AWN1 : AWN2, M.plain).box(s * 15.1, wy + 1.7, i * 3.5, 0.3, 0.25, 1.5);
+            }
+            b.ink(WIN, M.plain).box(i * 5.0, wy, s * 11.05, 1.1, 1.6, 0.15);
+            b.ink(i % 2 ? AWN2 : AWN1, M.plain).box(i * 5.0, wy + 1.7, s * 11.1, 1.5, 0.25, 0.3);
+          }
+        }
+      }
+      // the institute windows: five on the courtyard face, three on the east face
+      for (let i = -2; i <= 2; i++) {
+        b.ink(WIN, M.plain).box(-16.1 + i * 4.5, 1.8, -29.15, 1.0, 1.5, 0.15);
+        b.ink(i % 2 ? AWN1 : AWN2, M.plain).box(-16.1 + i * 4.5, 3.4, -29.1, 1.4, 0.22, 0.3);
+      }
+      for (const lz of [-40.2, -36.2, -32.2]) {
+        b.ink(WIN, M.plain).box(-4.05, 1.8, lz, 0.15, 1.5, 1.0);
+        b.ink(AWN2, M.plain).box(-4.0, 3.4, lz, 0.3, 0.22, 1.4);
+      }
+      // the columned east porch: crimson pillars, gilded lintel, gold Dharma wheel above the door
+      b.ink(WIN, M.plain).box(15.05, 0.07, 0, 0.15, 3.4, 2.6);
+      b.ink(0x8c1f2b, M.plain);
+      for (const s of [1, -1]) b.rod([17.5, 0.07, s * 3.5], [17.5, 6.5, s * 3.5], 0.4, 0.35, 8);
+      b.ink(GOLD, M.gold).box(17.5, 6.5, 0, 1.2, 0.6, 8.5);
+      b.ink(GOLD, M.gold).loft(
+        [
+          [1.5, 7.1],
+          [1.5, 7.5],
+          [1.2, 7.8],
+          [1.2, 8.3],
+          [0, 8.3],
+        ],
+        16,
+        17.5,
+        0,
+        0,
+      );
+      // two prayer-flag poles flanking the east front, with a string of flags between them
+      const FLAGS = [0x2b3f8f, 0xe8e4da, 0xb03030, 0x2f7a3f, 0xd4a017];
+      b.ink(0x5a4a3a, M.plain);
+      b.rod([19.5, 0.07, -11], [19.5, 8.5, -11], 0.12, 0.08, 6);
+      b.rod([19.5, 0.07, 11], [19.5, 8.5, 11], 0.12, 0.08, 6);
+      for (let i = 0; i <= 12; i++) {
+        const t = i / 12,
+          fy = 8.5 - Math.sin(t * Math.PI) * 1.2;
+        b.ink(FLAGS[i % 5], M.plain).box(19.5, fy - 0.4, -11 + 22 * t, 0.06, 0.7, 0.5);
+      }
+    },
+  },
+  {
+    name: 'Mongolian Temple',
+    x: -131.6,
+    y: -642.0,
+    f(b) {
+      b.at(-131.6, -642.0, 0);
+      // the stone apron and the front walkway
+      b.ink(0xc9bfae, M.stone).box(0, 0, 0, 40, 0.07, 40);
+      b.ink(0xdcd0bc, M.stone).box(16.5, 0.07, 0, 7, 0.03, 5);
+      // white walls under a deep crimson band
+      b.ink(0xefe9dc, M.white).box(0, 0.07, 0, 24, 6.5, 20);
+      b.ink(CRIMSON, M.plain).box(0, 6.57, 0, 24.6, 1.8, 20.6);
+      // the deep green lower roof with a gilded eave edge and upturned gold-tipped corners
+      b.ink(0x205c38, M.plain).loft(
+        [
+          [13.6, 8.37],
+          [15.2, 8.8],
+          [14.4, 9.3],
+          [8.8, 10.8],
+          [8.8, 11.2],
+          [0, 11.2],
+        ],
+        rect(0.84),
+      );
+      b.ink(GOLD, M.gold).loft([[15.2, 8.8], [15.45, 8.95], [15.1, 9.05]], rect(0.84));
+      b.ink(GOLD, M.gold);
+      for (const sx of [1, -1])
+        for (const sz of [1, -1]) b.rod([sx * 14.9, 8.8, sz * 12.5], [sx * 16.0, 9.9, sz * 13.4], 0.16, 0.05, 6);
+      // the clerestory and the upper green roof with its gold edge
+      b.ink(0xefe9dc, M.white).box(0, 11.2, 0, 10, 2.0, 8);
+      b.ink(CRIMSON, M.plain).box(0, 13.2, 0, 10.5, 0.9, 8.5);
+      b.ink(0x205c38, M.plain).loft(
+        [
+          [6.8, 14.1],
+          [7.6, 14.5],
+          [6.9, 14.95],
+          [3.2, 16.3],
+          [3.2, 16.7],
+          [0, 17.3],
+        ],
+        rect(0.8),
+      );
+      b.ink(GOLD, M.gold).loft([[7.6, 14.5], [7.8, 14.62], [7.5, 14.72]], rect(0.8));
+      // the small gold Dharma wheel finial and spire
+      b.ink(GOLD, M.gold).loft(
+        [
+          [1.1, 17.3],
+          [1.1, 17.6],
+          [0.85, 17.85],
+          [0.85, 18.25],
+          [0, 18.25],
+        ],
+        16,
+      );
+      b.rod([0, 18.25, 0], [0, 19.3, 0], 0.12, 0.03, 6);
+      b.ink(GOLD, M.gold).loft([[0.18, 19.3], [0.22, 19.45], [0.12, 19.6], [0, 19.7]], 8);
+      // recessed dark windows with crimson lintels on all four walls, and the east door with its steps
+      const WIN = 0x1a1210;
+      b.ink(WIN, M.plain).box(12.05, 0.07, 0, 0.15, 2.8, 2.2);
+      for (const lz of [-7.2, -3.6, 3.6, 7.2]) {
+        b.ink(WIN, M.plain).box(12.05, 2.0, lz, 0.15, 1.7, 1.2);
+        b.ink(CRIMSON, M.plain).box(12.12, 3.85, lz, 0.3, 0.22, 1.6);
+      }
+      for (const lz of [-7.2, -3.6, 0, 3.6, 7.2]) {
+        b.ink(WIN, M.plain).box(-12.05, 2.0, lz, 0.15, 1.7, 1.2);
+        b.ink(CRIMSON, M.plain).box(-12.12, 3.85, lz, 0.3, 0.22, 1.6);
+      }
+      for (const s of [1, -1]) {
+        for (const lx of [-8, -4, 0, 4, 8]) {
+          b.ink(WIN, M.plain).box(lx, 2.0, s * 10.05, 1.2, 1.7, 0.15);
+          b.ink(CRIMSON, M.plain).box(lx, 3.85, s * 10.12, 1.6, 0.22, 0.3);
+        }
+      }
+      b.ink(0xcfc4ae, M.stone).box(13.3, 0.1, 0, 2.6, 0.17, 3.6);
+      b.box(14.9, 0.1, 0, 1.4, 0.07, 3.6);
+    },
+  },
+  {
+    name: 'Amitabha Foundation Rotunda',
+    x: 710.4,
+    y: 226.2,
+    f(b) {
+      b.at(710.4, 226.2, 0);
+      // the pale stone apron and the two circular steps
+      b.ink(0xcfc4ae, M.stone).loft([[16.5, 0], [16.5, 0.07], [0, 0.07]], 20);
+      b.ink(0xe8e4da, M.white).loft(
+        [
+          [14.2, 0.07],
+          [14.2, 0.42],
+          [13.4, 0.42],
+          [13.4, 0.77],
+          [0, 0.77],
+        ],
+        20,
+      );
+      // the white 20-sided drum and its cornice
+      b.ink(0xe8e4da, M.white).loft([[11.5, 0.77], [11.5, 5.9]], 20);
+      b.ink(0xcfc4ae, M.stone).loft(
+        [
+          [11.5, 5.9],
+          [11.9, 6.05],
+          [11.9, 6.35],
+          [11.5, 6.35],
+        ],
+        20,
+      );
+      // the band of dark arched meditation windows round the drum, and the arched east door; each opening sits on
+      // its polygon face, turned so the arch faces outward
+      const RP = 11.5 * Math.cos(Math.PI / 20);
+      for (let k = 0; k < 20; k++) {
+        const a = ((k + 0.5) * Math.PI) / 10;
+        b.push()
+          .move(RP * Math.cos(a), 0, -RP * Math.sin(a))
+          .turn(a);
+        if (k === 0) archWindow(b, 0, 0.77, 0, 1.9, 2.9, 'x');
+        else if (k % 2) archWindow(b, 0, 2.1, 0, 1.15, 2.1, 'x');
+        b.pop();
+      }
+      // the curved saffron-gold dome cap and the slender stupa spire with its rings
+      b.ink(0xd99a3a, M.gold).loft(
+        [
+          [11.9, 6.35],
+          [11.7, 7.1],
+          [10.9, 8.0],
+          [9.5, 8.9],
+          [7.6, 9.7],
+          [5.2, 10.4],
+          [2.8, 10.9],
+          [0, 11.15],
+        ],
+        20,
+      );
+      b.ink(GOLD, M.gold).box(0, 11.15, 0, 1.3, 0.7, 1.3);
+      b.ink(GOLD, M.gold).loft(
+        [
+          [0.6, 11.85],
+          [0.52, 12.5],
+          [0.4, 13.3],
+          [0.28, 14.1],
+          [0.16, 14.9],
+          [0.07, 15.5],
+          [0, 15.8],
+        ],
+        8,
+      );
+      for (const [r, y] of [
+        [0.56, 12.7],
+        [0.44, 13.5],
+        [0.32, 14.3],
+      ])
+        b.ink(GOLD, M.gold).loft(
+          [
+            [r, 0],
+            [r * 1.08, 0.06],
+            [r * 0.55, 0.13],
+          ],
+          10,
+          0,
+          y,
+          0,
+        );
+    },
+  },
+  {
+    name: 'Kalachakra Mandala Pavilion',
+    x: 898.6,
+    y: -214.3,
+    f(b) {
+      b.at(898.6, -214.3, 0);
+      // the pale stone plinth, two shallow steps
+      b.ink(0xcfc4ae, M.stone).box(0, 0, 0, 14, 0.05, 10);
+      b.box(0, 0.05, 0, 13, 0.05, 9);
+      // six red columns with gold bases and caps, carrying red architraves with gold trim
+      for (const sx of [1, -1])
+        for (const lz of [-3.2, 0, 3.2]) {
+          const lx = sx * 5;
+          b.ink(GOLD, M.gold).box(lx, 0.1, lz, 0.55, 0.16, 0.55);
+          b.ink(0x8a2f2a, M.plain).rod([lx, 0.26, lz], [lx, 3.5, lz], 0.2, 0.17, 8);
+          b.ink(GOLD, M.gold).box(lx, 3.5, lz, 0.5, 0.16, 0.5);
+        }
+      b.ink(0x8a2f2a, M.plain);
+      for (const s of [1, -1]) {
+        b.box(0, 3.66, s * 3.2, 10.4, 0.28, 0.36);
+        b.box(s * 5, 3.66, 0, 0.36, 0.28, 6.76);
+      }
+      b.ink(GOLD, M.gold);
+      for (const s of [1, -1]) {
+        b.box(0, 3.94, s * 3.2, 10.6, 0.1, 0.44);
+        b.box(s * 5, 3.94, 0, 0.44, 0.1, 6.9);
+      }
+      // the gentle gilded roof and its small kalasha finial; open on all sides, well below the Mahabodhi sightline
+      b.ink(GOLD, M.gold).loft(
+        [
+          [7.0, 4.04],
+          [7.0, 4.35],
+          [4.6, 5.15],
+          [1.6, 5.75],
+          [0, 5.95],
+        ],
+        rect(9.6 / 14),
+      );
+      b.ink(GOLD, M.gold).loft([[0.34, 5.95], [0.4, 6.15], [0.28, 6.4], [0.12, 6.55], [0, 6.7]], 8);
+      b.rod([0, 6.7, 0], [0, 7.05, 0], 0.05, 0.015, 6);
+      // the low central mandala altar
+      b.ink(0xcfc4ae, M.stone).box(0, 0.1, 0, 2.4, 0.75, 2.4);
+      b.ink(GOLD, M.gold).loft([[0.9, 0.85], [0.9, 0.95], [0, 0.95]], 16);
+      b.ink(GOLD, M.gold).loft([[0.22, 0.95], [0.26, 1.1], [0.16, 1.25], [0, 1.35]], 8);
     },
   },
 ];

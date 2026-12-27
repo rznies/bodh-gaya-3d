@@ -23,6 +23,17 @@ Spatial ground truth for `js/extras/bodhgaya/page.js` and `js/extras/bodhgaya/gr
 | Vien-Giak Vietnamese Temple | 2 (`js/build.js`) | `408.7, 49.5` | `38x32 m` (`[389.9..427.5, 33.6..65.5]`) | `[384, 28, 433, 71]` | Wikimedia Commons | `located` |
 | Burmese Temple (Myanmar Vihar) | 2 (`js/build.js`) | `1055.4, 363.9` | `25x16 m` (`[1043.1..1067.8, 355.9..371.9]`) | `[1038, 350, 1073, 378]` | Wikimedia Commons | `located` |
 | Sujata Stupa (Bakraur, east of Falgu) | 2 (`js/build.js`) | `2005.5, -29.2` | Circular mound `65x65 m` (`[1972.9..2038.0, -61.5..3.3]`) | `[1966, -68, 2045, 10]` | Wikimedia `Category:Sujata_Stupa_and_Temple` | `located` |
-| Kalachakra Mandala | Clear + prop | `898.6, -214.3` | `12x8 m` (`[892.6..904.7, -218.2..-210.3]`) | `TBD` *(verify full Kalachakra Ground polygon)* | OSM / `lookup.py` | `located` |
+| Kalachakra Mandala Pavilion | 2 (`js/build.js`) | `898.6, -214.3` | `12x8 m` (`[892.6..904.7, -218.2..-210.3]`) | `[888, -223, 910, -206]` | `lookup.py` (WO-006) | `built` |
+| Archaeological Museum | 2 (`js/build.js`) | `389.3, -348.2` | `[370.7..408.0, -366.6..-328.7]` | `[365, -372, 414, -323]` | `lookup.py` (WO-006) | `built` |
+| Shechen Tibetan Temple + Institute | 2 (`js/build.js`) | temple `379.8, -76.6`; institute `363.7, -40.4` | temple `[361.0..398.0, -89.8..-63.4]`; institute `[349.3..378.6, -49.1..-30.8]` | `[344, -95, 404, -26]` (combined) | `lookup.py` (WO-006) | `built` |
+| Mongolian Temple | 2 (`js/build.js`) | `-131.6, -642.0` | `[-148.1..-115.1, -659.0..-625.0]` | `[-154, -665, -109, -619]` | `lookup.py` (WO-006) | `built` |
+| Amitabha Foundation (circular meditation rotunda) | 2 (`js/build.js`) | `710.4, 226.2` | `[696.9..723.9, 212.7..239.6]` | `[691, 207, 730, 246]` | `lookup.py` (WO-006) | `built` |
 | Ananda Buddha Vihar | 2 (Context) | `268.1, 131.3` | `[245.3..291.3, 119.8..142.9]` | Optional | `lookup.py` | `located` |
 | Nagavanshi Buddha Statue | Prop | `492.2, -22.6` | `30x21 m` (`infrastructure, artwork`) | Optional | `lookup.py` | `located` |
+
+## Not yet mapped (WO-006 note)
+
+The **Sri Lankan, Bangladesh, Cambodian, and Metta Buddharam** monasteries are **not named in Overture's
+`building.parquet`** (their buildings carry no name tags there), so `pipeline/lookup.py` cannot verify their
+positions. They need **OSM tracing first**; do not guess coordinates or add `cleared()` plots for them until the
+traced outlines are recorded here.

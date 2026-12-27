@@ -8,10 +8,11 @@ An interactive, playable 3D browser model of **Bodh Gaya, Bihar, India** (`24.69
 
 - **Real-world city layout (10 × 10 km):** **31,677** building footprints (21,084 with satellite-derived heights from Google Open Buildings 2.5D), **498 km** of roads, **519,182** trees from Meta/WRI canopy data, and the Lilajan/Falgu River confluence — packed into just **~9.3 MB** of streamed data tiles + hero GLB.
 - **Hand-crafted & sculpted landmarks:**
-  - **Mahabodhi Temple Complex:** CC0 2048×2048 sculpted brick-and-stone GLB (18,932 tris, custom sun/haze/night-uplight shader & real shadow casting) set inside our sandstone courtyard, capped perimeter wall, four axial walkways, 27 votive stupas, Vajrasana throne, and organic multi-lobe Bodhi Tree.
+  - **Mahabodhi Temple Complex:** CC0 2048×2048 sculpted brick-and-stone GLB (18,932 tris, custom sun/haze/night-uplight shader & real shadow casting) set inside our sandstone courtyard, capped perimeter wall, four axial walkways, four sandstone-curbed corner lawn beds with rounded trees and 14 dusk lanterns, 27 votive stupas, Vajrasana throne, and organic multi-lobe Bodhi Tree.
   - **Great Buddha Statue (Daijokyo):** 25 m seated statue on a lotus pedestal inside a red-sandstone circular plaza with 10 flanking plinths.
   - **Sujata Stupa (Bakraur):** Weathered brick dome mound across the river on its circular earth apron.
-  - **International Monasteries:** Royal Thai Monastery (twin ponds + gilded stepped roofs), Tergar Monastery (Tibetan windows, crimson awnings, east porch, Dharma wheel, prayer flags), Karma Temple, Indosan Nipponji, Daijokyo, Bhutanese Temple, Chinese Temple, Vien-Giak Vietnamese Pagoda, and Burmese Monastery.
+  - **Civic & Sacred Precinct:** **Archaeological Museum** (cream colonial block with pillared portico), **Amitabha Foundation Rotunda** (20-sided meditation drum + saffron-gold dome), and **Kalachakra Mandala Pavilion** (open six-pillar gilded shelter).
+  - **International Monasteries:** Royal Thai Monastery (twin ponds + gilded stepped roofs), Tergar Monastery (Tibetan windows, crimson awnings, east porch, Dharma wheel, prayer flags), Shechen Tibetan Temple + Institute, Mongolian Temple (tiered green roof + upturned corners), Karma Temple, Indosan Nipponji, Daijokyo, Bhutanese Temple, Chinese Temple, Vien-Giak Vietnamese Pagoda, and Burmese Monastery.
 - **Local atmosphere:** Left-hand Indian traffic, Gaya `BR-02 BG` flying auto-rickshaw (`बोध गया · BODH GAYA`), boosted saffron and Tibetan-maroon monk crowds, muted pilgrim-town signage, winter sun angle (`Asia/Kolkata`), and river barges disabled for the dry-season riverbed.
 
 | Mahabodhi Temple at Dusk | Aerial Overview at Dawn |
@@ -33,6 +34,18 @@ An interactive, playable 3D browser model of **Bodh Gaya, Bihar, India** (`24.69
 | Indosan Nipponji Japanese Temple | Chinese Temple |
 | :---: | :---: |
 | ![Indosan Nipponji Japanese Temple](docs/screenshots/indosan-nipponji.png) | ![Chinese Temple](docs/screenshots/chinese.png) |
+
+| Archaeological Museum | Shechen Tibetan Temple & Institute |
+| :---: | :---: |
+| ![Archaeological Museum](docs/screenshots/archaeological-museum.png) | ![Shechen Tibetan Temple and Institute](docs/screenshots/shechen-temple.png) |
+
+| Mongolian Temple | Amitabha Foundation Rotunda |
+| :---: | :---: |
+| ![Mongolian Temple](docs/screenshots/mongolian-temple.png) | ![Amitabha Foundation Rotunda](docs/screenshots/amitabha-rotunda.png) |
+
+| Kalachakra Mandala Pavilion | Vien-Giak Vietnamese Pagoda |
+| :---: | :---: |
+| ![Kalachakra Mandala Pavilion](docs/screenshots/kalachakra-pavilion.png) | ![Vien-Giak Vietnamese Pagoda](docs/screenshots/vien-giak.png) |
 
 ## Run Locally
 
@@ -73,11 +86,10 @@ npm run check:windows    # Direct3D shader compile gate on Windows
 
 ## Roadmap
 
-- Soften Mahabodhi shikhara sandstone banding and cluster votive stupas tighter around the inner precinct.
-- Upgrade Great Buddha Statue and Mahabodhi reliefs with sculpted Blender `.glb` hero assets.
-- Add regional details for remaining monasteries (Sri Lankan, Bangladesh, Cambodian, Metta Buddharam) and local facade/ground micro-texture polish.
-- Swap the remaining middle Sentinel-2 strip to a matching winter-season Orbit B scene for uniform vegetation color.
-- Add optional CC0/CC BY ambient pilgrim soundscape.
+- Rebuild Sentinel-2 ground tile for the remaining middle swath to a matching winter-season Orbit B scene for uniform greenery.
+- Upgrade Great Buddha Statue with a sculpted Blender `.glb` hero asset via the existing GLB loader seam.
+- Trace and add Sri Lankan, Bangladesh, Cambodian, and Metta Buddharam monasteries from OSM (currently unnamed in Overture building tags).
+- Clean remaining metadata defaults in `index.html`, minor plot overhangs on Sujata/Tergar, and add optional CC0/CC BY ambient pilgrim soundscape.
 
 ## License & Data Credits
 
