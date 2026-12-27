@@ -379,7 +379,7 @@ export function thunder(dist = 1500, power = 0.6, wait = 0, at) {
 // monastery, stupa or buddha, held as scene points [x, z]: x is east, z is minus north. A city with no such
 // spots keeps its silence.
 let sacred = null;
-const SACRED = /mahabodhi|temple|monastery|stupa|buddha/i;
+const SACRED = /mahabodhi|temple|monastery|stupa|buddh/i;
 function sacredSpots() {
   if (!sacred) {
     sacred = [];

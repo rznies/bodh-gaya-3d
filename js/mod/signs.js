@@ -10,6 +10,7 @@ import { lay, unitKey, rnd, isShop, isFront, upperStyle, inTown, onYaowarat, YAO
 import { fonts, signJobs, roomJobs } from './shopart.js';
 import { pickFrontWall } from './shop-orient.js';
 import { buildSignSlots } from './shop-feed.js';
+import { CITY } from '../city.js';
 
 // ---- the two painted sheets every facade reads; they start as one plain pixel ----
 const sheet = (w, h) => {
@@ -805,21 +806,39 @@ const COLORS = {
   ],
 };
 const pick = (a, r) => a[Math.floor(r * a.length) % a.length];
-const PAINT = [
-  [0.78, 0.74, 0.64],
-  [0.78, 0.74, 0.64],
-  [0.7, 0.7, 0.67],
-  [0.8, 0.64, 0.36],
-  [0.5, 0.7, 0.55],
-  [0.78, 0.54, 0.47],
-  [0.44, 0.63, 0.74],
-  [0.84, 0.83, 0.8],
-  [0.74, 0.7, 0.46],
-  [0.48, 0.47, 0.45],
-  [0.68, 0.44, 0.28],
-  [0.8, 0.76, 0.72],
-  [0.33, 0.58, 0.55],
-]; // house_paint() in low.js
+// house_paint() in low.js: Bihar's sun-baked palette (WO-015) when in Bodh Gaya, the original elsewhere
+const PAINT =
+  CITY.id === 'bodh-gaya'
+    ? [
+        [0.8, 0.73, 0.58],
+        [0.8, 0.73, 0.58],
+        [0.72, 0.67, 0.56],
+        [0.83, 0.62, 0.32],
+        [0.55, 0.66, 0.48],
+        [0.76, 0.5, 0.38],
+        [0.45, 0.58, 0.68],
+        [0.85, 0.81, 0.71],
+        [0.77, 0.68, 0.45],
+        [0.53, 0.49, 0.43],
+        [0.71, 0.42, 0.25],
+        [0.82, 0.75, 0.64],
+        [0.36, 0.55, 0.54],
+      ]
+    : [
+        [0.78, 0.74, 0.64],
+        [0.78, 0.74, 0.64],
+        [0.7, 0.7, 0.67],
+        [0.8, 0.64, 0.36],
+        [0.5, 0.7, 0.55],
+        [0.78, 0.54, 0.47],
+        [0.44, 0.63, 0.74],
+        [0.84, 0.83, 0.8],
+        [0.74, 0.7, 0.46],
+        [0.48, 0.47, 0.45],
+        [0.68, 0.44, 0.28],
+        [0.8, 0.76, 0.72],
+        [0.33, 0.58, 0.55],
+      ];
 
 // range in metres, room for copies, whether it throws a shadow
 const SPEC = {

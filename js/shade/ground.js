@@ -63,7 +63,7 @@ void main() {
     // the photograph keeps the detail, the winter base albedo keeps the brightness: re-tint the blend
     // by lu against its own luminance and a warm earth colour, so it fades into the Sentinel-2 tone
     vec3 pbr = mix(dirtC, paverC, pvMix);
-    pbr *= clamp(lu / (dot(pbr, vec3(.3, .55, .15)) + .05), .35, 2.5) * vec3(1.18, 1.03, .80);
+    pbr *= clamp(lu / (dot(pbr, vec3(.3, .55, .15)) + .05), .35, 2.5) * vec3(1.06, 1.00, .88);
     a = mix(a, pbr, near * uPbrOn * (1. - gn));
     a *= mix(1., .80 + .40 * mix(q.a, .5, smoothstep(.01, .05, px)), near);  // grain
     a *= 1. - .30 * near * smoothstep(.45, .85, m.b * .6 + q.g * .4) * (1. - gn);
