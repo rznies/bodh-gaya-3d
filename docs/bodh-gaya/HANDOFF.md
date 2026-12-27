@@ -8,7 +8,7 @@ Rolling snapshot (overwrite after each completed Work Order; keep concise).
 - **Role split (HARD RULE — see [`WORKFLOW.md`](WORKFLOW.md#2-role-split-hard-rule)):**
   - **Architect (this assistant):** `grill-with-docs`, research, `to-spec`, `to-tickets`, Vibe prompts, heavy CLI runs (`fetch.py`/`build.py`/`npm run build`/`tools/check.mjs --window`), `code-review`, PNG inspection, `retro`, docs, `git commit`/`push`, and GitHub issue closeout. **Does NOT write production feature code.**
   - **Mistral 5 Flash `max` (`vibe.exe`):** Executes **one** scoped ticket per fresh run (`implement` + `tdd` + allowed files only) using `--model mistral-5-0-flash --thinking max --time-limit 1200 --max-turns 50 --auto-approve --trust`. Parallel sessions allowed ONLY on 100% disjoint files (max ~3 concurrent). Never commits, pushes, or picks scope.
-- **WO-001 through WO-021 (ALL OF TIER 1 + TIER 2A + TIER 2B) COMPLETE, built (`dist/`), & visually verified:**
+- **WO-001 through WO-029 (Tier 1 + 2A + 2B + 2C + Full Live Playtest Bug-Fix Blitz) COMPLETE, built (`dist/`), & playtest-verified:**
   - `data/`: 16 base files + `shops.json` (**`742` real Bodh Gaya Shops**, `74` Buddhist monasteries/temples, Overture `2026-12-16.0`) + winter `Feb 2023 + Mar 2024` Sentinel-2 `g0*/g1*` (`0.0%` cloud, `missing before fill: 0.00%`) + `mahabodhi-temple.glb` (`4.0 MB`, CC0 1.0) + **`pala-buddha.glb` (`1.05 MB`, CC0 1.0, CMA `1935.146`, baked matte Chunar sandstone PBR)** + `data/pbr/` (Poly Haven CC0 1K `sandy_gravel_02` + `concrete_pavers`, `2.4 MB`).
   - `lib/`: `three@0.170.0` + `lib/jsm/` `GLTFLoader` (`MIT`) + **`lib/rapier/rapier.mjs`** (`@dimforge/rapier3d-compat@0.21.0`, `Apache-2.0`, lazy-loaded external — **0 boot bytes for map/fly!**).
   - **21 built landmarks + 22 `CITY.spots` + 700+ searchable places** (`places.json` + `shops.json`).
@@ -21,17 +21,22 @@ Rolling snapshot (overwrite after each completed Work Order; keep concise).
     - `WO-022` (`b967e67`, `#20`): Unconditional `street?.leave?.()` on `Esc` and `Fly` (`js/ui.js`) cancels pending first-time Rapier WASM loads.
     - `WO-023` (`d4333a7`, `#21`): 4 verified national monasteries (Sri Lankan / Jaya Sri Maha Bodhi Viharaya, Bangladesh, Cambodian, Metta Buddharam) from OSM Overpass + Overture `building.parquet` + `shops.json`.
     - `WO-025` (`7cb9eab`, `#22`): Deduplicated `citystreets.js` Bangkok poles/cables against `poles.js` + Bihar dusty sandstone/ochre/terracotta kerb & pavement shading (`js/shade/road.js`).
-    - `WO-024` (`#23`): CC0 Cleveland Museum of Art `1935.146` Pala Buddha GLB (`1.05 MB`, 24.3k tris, Draco stripped, matte Chunar sandstone PBR baked) seated on capped lotus pedestal (`footY: 3.6`, `targetHeight: 21.4`) with optional `tint` support in `glb.js`.
-    - `WO-026` (`#24`): Mahabodhi stepped outer brick/sandstone embankment + split axial gate walls + 8-step East grand descending staircase & twin gate piers + `dryRiver` extended edge-to-edge (`[2300, 0, 1250, 5200]`).
-  - **Build & GPU verification:** `npm run build` clean (`dist/js/main.js` `1.28 MB` + `dist/lib/rapier/rapier.mjs` copied); close-up GPU `--window` shots verified Great Buddha, Mahabodhi East Gate, street `420, 30`, and all 4 monasteries **`good`** (`21 data files read`, 0 errors).
+    - `WO-024` (`d506c6b`, `#23`): CC0 Cleveland Museum of Art `1935.146` Pala Buddha GLB (`1.05 MB`, 24.3k tris, Draco stripped, matte Chunar sandstone PBR baked) seated on capped lotus pedestal (`footY: 3.6`, `targetHeight: 21.4`) with optional `tint` support in `glb.js`.
+    - `WO-026` (`d506c6b`, `#24`): Mahabodhi stepped outer brick/sandstone embankment + split axial gate walls + 8-step East grand descending staircase & twin gate piers + `dryRiver` extended edge-to-edge (`[2300, 0, 1250, 5200]`).
+  - **Live Playtest & Close-Up Bug-Fix Blitz (`WO-027`–`WO-029`):**
+    - `WO-027` (`e6f4075`): Fixed `^(wasd|...)$` → `^([wasd]|...)$` showstopper (`isStreetKey`), `safeStreetSpawn()` monument keep-outs, `clampOutOfWater()` Muchalinda pond barrier, chase camera `7.6 m / 3.2 m` + pointer orbit, upgraded BR-02 auto-rickshaw mesh, explicit Web Audio horn (**14/14 WASM tests green**).
+    - `WO-028` (`336d41c`, incl. `WO-028b/c`): Closed floating clerestory gaps on Cambodian & Metta Buddharam monasteries, aligned Cambodian spire, rhythmic arched Metta windows, cleared Bangladesh walkway + pitched west roof, terracotta Sri Lankan roof, flush weathered Chunar sandstone rear backing arch on Great Buddha, calmed Mahabodhi dusk terrace glow.
+    - `WO-029` (`671d1e7`): Fixed `#find`/header overlap, `#bar` wrap at `683×604`, scrollable `dialog#about`, search-box blur on `Walk`/`Drive`/`Fly`, key hints, Walk/Drive docs + `Rapier (Apache-2.0)` credit, carryover copy cleanup.
+  - **Build & verification:** `npm run build` clean (`dist/js/main.js` `1.29 MB`); `street-mode.test.mjs` **14/14 pass**; all 6 fixed tight GPU close-ups **`good`** (`21 data files read`); live browser re-playtest **PASS** (`0` console errors, `0` 404s across 50 requests, `WASD`, safe spawns, upgraded BR-02 rickshaw, horn, orbit, HUD, About).
 
 ## Minor Backlog
+- At narrow `683×604` pane height, the wrapped 4-row `#dock` can overlap the lower rear wheels of the auto-rickshaw in Drive mode (wide desktop clears cleanly).
 - Pre-existing 21×2 m `PLOTS` overlap between Great Buddha `[-225,-860,-155,-790]` and Daijokyo `[-176,-792,-116,-728]` (from `HEAD`).
 - Optional Tier 2C++: `polygon-clipping` raised sidewalks + unpaved Bihari shoulders (HeiGIT), chai stalls/parked bikes/barricades.
 - **Tier 3:** Hero 3DGS `.spz` precinct (`sparkjsdev/spark`) or opt-in WebGPU/TSL branch (`@takram/three-atmosphere` + `@takram/three-clouds`).
 
 ## Next Action (Start Here in a New Conversation)
-Live-playtest **`Walk` (`G`)**, **`Drive` (`V`)**, and **`Fly` (`F`)** at `http://127.0.0.1:8000/` (check the new Chunar sandstone **Great Buddha**, **Mahabodhi East Gate** sunken stairs, **4 new monasteries**, and single-pole Bihar streets!), then decide on optional sidewalk/chai-stall polish or **Tier 3** (3DGS hero / WebGPU branch).
+Explore at **`http://127.0.0.1:8000/`** (live & playtest-verified!) or choose **Tier 2C++** (sidewalks/chai stalls/narrow-pane auto-hide dock in Drive mode) vs **Tier 3** (3DGS hero precinct / WebGPU branch) via `grill-with-docs` + `to-spec` + `to-tickets`.
 
 ## Milestone log
 - `2026-12-26`: Research, live coverage audit, ADRs, `AGENTS.md` + `docs/bodh-gaya/` created.
@@ -40,4 +45,5 @@ Live-playtest **`Walk` (`G`)**, **`Drive` (`V`)**, and **`Fly` (`F`)** at `http:
 - `2026-12-27`: **Tier 1 (`Spec #2`):** `WO-008` `e3a9229`, `WO-012` `cc4b4e8`, `WO-010` `8074b06`, `WO-009` `14f11a2`, `WO-011` `920cf45`.
 - `2026-12-27`: **Tier 2A (`Spec #8`):** `WO-013` `a401322`, `WO-015` `bbec39e`, `WO-016` `d84e36d`, `WO-017` `b83dd50`, `WO-014` `5058091`.
 - `2026-12-27`: **Tier 2B (`Spec #14`):** `WO-021` `3da0909`, `WO-020` `a8c3e4f`, `WO-018` `e5078b6`, `WO-019` `2899857` (`Walk` + `Drive` Rapier modes).
-- `2026-12-27`: **Tier 2C (`Spec #19`):** `WO-022` `b967e67`, `WO-025` `7cb9eab`, `WO-023` `d4333a7`, `WO-024` + `WO-026` (CC0 Pala Buddha GLB, Mahabodhi sunken courtyard stairs, Falgu horizon fix + docs closeout).
+- `2026-12-27`: **Tier 2C (`Spec #19`):** `WO-022` `b967e67`, `WO-025` `7cb9eab`, `WO-023` `d4333a7`, `WO-024` + `WO-026` `d506c6b` (CC0 Pala Buddha GLB, Mahabodhi sunken courtyard stairs, Falgu horizon extend).
+- `2026-12-27`: **Playtest Bug-Fix Blitz:** `WO-027` `e6f4075`, `WO-029` `671d1e7`, `WO-028` `336d41c` (all verified via 14/14 tests, 6 close-up GPU shots, and live browser re-playtest).
