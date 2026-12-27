@@ -46,6 +46,8 @@ uniform float uHasNorm;
 uniform float uRoughVal;
 uniform float uMetalVal;
 uniform float uNormScale;
+uniform float uUplightH;  // WO-047: the warm dusk uplight fades out by this height in metres
+uniform float uUplightS;  // and this is its strength
 void main() {
   vec3 Ng = normalize(vN);
   float fd = dot(Ng, uCam - vP) < 0. ? -1. : 1.; // double-sided: the normal and its tangent frame turn to the viewer
@@ -77,7 +79,7 @@ void main() {
   a = mix(a, a * vec3(1.55, 1.25, 0.58) + vec3(0.18, 0.12, 0.02), smoothstep(0.35, 0.72, me));
   vec3 o = lit(a, N, vP, ro, me, 0.04, ao);
   // a subtle warm uplight after dark, strongest at the foot of the building
-  o += a * vec3(1.0, 0.70, 0.34) * uNight * 0.78 * smoothstep(46.0, 0.0, vP.y);
+  o += a * vec3(1.0, 0.70, 0.34) * uNight * uUplightS * smoothstep(uUplightH, 0.0, vP.y);
   gl_FragColor = vec4(max(o, vec3(0.0)), 1.0);
 }
 `;
@@ -119,10 +121,17 @@ const depthMat = () => (depthM ??= mat(GLB_VS, DEPTH_FS, {}, { side: 2 }));
 
 // the engine material for a glTF material, made once per source material and shared by every placement of the file.
 // A placement may pass a tint hex (WO-024): uColor is multiplied by it so a dark scan can be warmed toward the local
-// stone while every PBR map stays untouched. The tint joins the cache key, so a tinted placement never reuses (or
-// poisons) the untinted material cached for the same source — the Mahabodhi entries stay exactly as they were.
-const convert = (src, mats, tint = null) => {
-  const key = tint ? `${src.uuid}:${tint}` : src;
+// stone while every PBR map stays untouched. WO-047 adds uplightHeight/uplightStrength for the warm dusk uplight.
+// The tint and any non-default uplight join the cache key, so a tinted or re-lit placement never reuses (or
+// poisons) the default material cached for the same source — the Mahabodhi entries stay exactly as they were.
+const convert = (src, mats, opts = {}) => {
+  // backwards-compatible: a bare tint string/number still works as the third argument (WO-024)
+  const { tint = null, uplightHeight = 46.0, uplightStrength = 0.78 } =
+    opts !== null && typeof opts === 'object' ? opts : { tint: opts };
+  const key =
+    tint || uplightHeight !== 46.0 || uplightStrength !== 0.78
+      ? `${src.uuid}:${tint}:${uplightHeight}:${uplightStrength}`
+      : src;
   let m = mats.get(key);
   if (m) return m;
   const map = src.map || null,
@@ -148,6 +157,8 @@ const convert = (src, mats, tint = null) => {
       uRoughVal: { value: src.roughness ?? 1 },
       uMetalVal: { value: src.metalness ?? 0.0 },
       uNormScale: { value: src.normalScale ? src.normalScale.x : 1.0 },
+      uUplightH: { value: uplightHeight },
+      uUplightS: { value: uplightStrength },
     },
     { side: 2 }, // double-sided like the engine's landmarks; the shader turns the normal to the viewer
   );
@@ -158,9 +169,11 @@ const convert = (src, mats, tint = null) => {
 // Loads the .glb once, then stands one placement of it: scaled uniformly so it stands targetHeight metres tall, its
 // bottom flush at footY, centred on (east, north) — Three.js (east, footY, -north) — and turned by rotY about its
 // vertical axis. An optional tint hex multiplies the material colour, warming a dark scan toward the local stone
-// without touching its PBR maps. Resolves with the meshes once they are in the scene, so an awaited mods.*.init()
-// has them in place before ?still screenshots. Rejects on failure: the caller keeps its procedural fallback standing.
-export async function loadLitGlb(url, { east, north, footY = 0, targetHeight, rotY = 0, tint = null, onReady }) {
+// without touching its PBR maps. uplightHeight/uplightStrength (WO-047) retune the warm dusk uplight per placement;
+// the defaults 46.0 m / 0.78 keep the Mahabodhi Temple exactly as it was. Resolves with the meshes once they are in
+// the scene, so an awaited mods.*.init() has them in place before ?still screenshots. Rejects on failure: the caller
+// keeps its procedural fallback standing.
+export async function loadLitGlb(url, { east, north, footY = 0, targetHeight, rotY = 0, tint = null, uplightHeight = 46.0, uplightStrength = 0.78, onReady }) {
   const { p, mats } = loadGlb(url);
   const gltf = await p;
   gltf.scene.updateMatrixWorld(true);
@@ -182,7 +195,7 @@ export async function loadLitGlb(url, { east, north, footY = 0, targetHeight, ro
     if (!g.attributes.normal) g.computeVertexNormals();
     g.computeBoundingBox();
     g.computeBoundingSphere();
-    const mesh = new THREE.Mesh(g, convert(o.material, mats, tint));
+    const mesh = new THREE.Mesh(g, convert(o.material, mats, { tint, uplightHeight, uplightStrength }));
     mesh.name = 'glb';
     mesh.matrixAutoUpdate = false;
     scene.add(mesh);

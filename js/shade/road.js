@@ -49,7 +49,7 @@ void main() {
 const LAMP_GLINT = `
 vec3 lampGlint(vec3 p, float u, float s, float hw, float c) {
   vec3 V = uCam - p;
-  float d = length(V), k = smoothstep(260., 90., d) * uNight * (1. - uWet * .6);
+  float d = length(V), k = smoothstep(260., 90., d) * uNight * mix(0.65, 2.35, uWet);
   if (k < .01 || c > 5.5) return vec3(0.);
   // the street's own axes on the ground, from how its coordinates run across the screen
   vec2 X = dFdx(p.xz), Y = dFdy(p.xz), S = vec2(dFdx(s), dFdy(s)), U = vec2(dFdx(u), dFdy(u));
@@ -63,8 +63,9 @@ vec3 lampGlint(vec3 p, float u, float s, float hw, float c) {
     vec3 T = vec3((mod(n, 2.) * 2. - 1.) * hw * .7 - u, c < 3.5 ? 9. : 6.5, (n + .5) * sp - s);
     float r2 = dot(T, T);
     vec3 H = normalize(T / sqrt(r2) + W);
-    float q = H.y * H.y * -.93 + 1., f = 1. - max(dot(H, W), 0.);
-    sum += (.04 + .96 * f * f * f * f * f) * .07 / (3.14 * q * q) / r2;
+    float lob = mix(.07, .024, uWet);  // WO-047: rain tightens the lobe into long glossy streaks
+    float q = H.y * H.y * mix(-.93, -.975, uWet) + 1., f = 1. - max(dot(H, W), 0.);
+    sum += (.04 + .96 * f * f * f * f * f) * lob / (3.14 * q * q) / r2;
   }
   vec3 lc = mix(vec3(1., .56, .22), vec3(1., .80, .55), step(.5, h11(floor(p.x / 900.) + floor(p.z / 900.) * 7.) + (c < 3.5 ? .15 : -.1)));
   return lc * k * sum * (c < 3.5 ? 300. : 130.) / (4. * W.y + .25);
@@ -168,10 +169,14 @@ void main() {
     al *= 1. - smoothstep(130., 420., d);
   else
     al *= mix(.94, .55, smoothstep(1500., 6000., d));
+  // WO-047: rain darkens the asphalt and drops its roughness, so daylight and dusk rain read genuinely
+  // damp and reflective; the footpath branch keeps its own tone, only its roughness follows the wetness
+  vec3 aw = a * mix(1., .72, uWet);
+  float rro = mix(.82, .22, uWet);
   vec3 c = vK.x > 7.5 ? lit(vec3(.13, .115, .10) + .25 * pulse(vR.y / .7, 0., .35, fwidth(vR.y) / .7) *
                                                        step(abs(vR.x), 1.3) * (1. - smoothstep(60., 160., d)),
-                            vec3(0., 1., 0.), vP, .9, 0., .03, .9)
-                      : lit(a, vec3(0., 1., 0.), vP, .82, 0., .04, .9);
+                            vec3(0., 1., 0.), vP, mix(.9, .45, uWet), 0., .03, .9)
+                      : lit(aw, vec3(0., 1., 0.), vP, rro, 0., mix(.04, .09, uWet), .9);
   gl_FragColor = vec4(c * al + (vK.x > 7.5 ? vec3(0.) : em), al);
 }
 `;

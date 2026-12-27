@@ -384,6 +384,11 @@ let ctx = null,
   stepPhase = 0, // WO-038: the previous frame's sin(state.bob * 2), for stride zero-crossing footsteps
   shakeT = 0, // WO-038: seconds of micro camera shake left after a traffic bump
   shakeAmp = 0, // WO-038: the shake's metre amplitude
+  wheelAngle = 0, // WO-045: the shared wheel-spin angle (rad), advanced by the signed speed in stepDrive
+  steerVis = 0, // WO-045: the smoothed visual steering angle of the front fork pivot
+  wheels = [], // WO-045: the three wheel groups (tire + hubcap + lug bars) rickshaw() built
+  frontPivot = null, // WO-045: the steering pivot group carrying the front fork, mudguard and front wheel
+  contactBlob = null, // WO-045: the soft ground contact-shadow mesh on scene (never shadowScene)
   keys = new Set(), // movement keys held right now
   drag = null, // the pointer drag that turns the walk view or orbits the drive chase camera
   gen = 0, // enter/leave generation: an enter*() still awaiting its WASM load aborts when this moves
@@ -417,9 +422,10 @@ export function getTelemetry() {
 }
 
 // WO-032: the HUD pill's clickable Horn button calls this instead of reaching into the key handling — the same
-// horn() as the h / b / space keys. Ignored on the map, where there is no rickshaw to honk.
+// horn() as the h / b / space keys. Drive only (WO-045: matches the WO-043 keydown guard), never an invisible
+// honk on foot or on the map, where there is no rickshaw to honk.
 export function triggerHorn() {
-  if (state.mode === 'off') return;
+  if (state.mode !== 'drive') return;
   horn();
 }
 
@@ -481,7 +487,9 @@ export async function initStreetMode(c) {
   if (FARES?.createFareShift) fares = FARES.createFareShift();
   if (STEPS?.createFootsteps) {
     footstepsMod = STEPS;
-    footsteps = STEPS.createFootsteps();
+    // WO-045: wire the #snd Sound toggle into the footsteps (the isMuted option WO-043 added), so a muted
+    // walk stays silently silent exactly like the muted engine purr
+    footsteps = STEPS.createFootsteps({ isMuted: () => (modsRef?.sound ? !modsRef.sound.playing : false) });
   }
   const E = ctx.E;
   phys = createLazyPhysics({ cellHooks: H.hooks, grid: { GX: E.GX, GY: E.GY, S: E.S }, radius: 140 });
@@ -611,6 +619,8 @@ function dropBody() {
   body = null;
   rig = null;
   if (mesh) mesh.visible = false;
+  if (contactBlob) contactBlob.visible = false;
+  steerVis = 0;
   stopEngine();
   restoreFov();
   hideDust();
@@ -627,6 +637,7 @@ export function leave() {
   gen++; // cancel any enter*() still awaiting the WASM load: it aborts at its generation check, even while the mode still reads 'off'
   stopEngine(); // WO-032: even a half-entered drive never leaks its hum or FOV pull into map/fly
   restoreFov();
+  if (contactBlob) contactBlob.visible = false; // WO-045: leaving Walk/Drive never leaves a stray shadow blob on the road
   simRef?.setPlayerObstacle?.(null); // WO-038: back on the map or flying, the AI traffic resumes normally
   if (state.mode === 'off' || !ctx) return getMode();
   if (state.mode === 'drive') fares?.stop?.(); // WO-038c: leaving Drive (Esc, V or Fly) ends the active Pilgrim Fare shift instead of leaving it running on the map
@@ -723,6 +734,12 @@ function stepDrive(dt) {
     res = stepChassis(phys, body, rig, { throttle, steer }, dt);
   state.speed = Math.abs(res.speed);
   state.braking = throttle < 0; // WO-032: braking or reversing — the tail lights and the HUD read this
+  // WO-045: spin all three wheels by the signed speed (tire radius 0.26 m; local -Z is forward, so positive
+  // speed rolls forward through a negative X rotation) and steer the front fork pivot smoothly
+  wheelAngle -= (res.speed * dt) / 0.26;
+  for (const w of wheels) w.rotation.x = wheelAngle;
+  steerVis += (steer * 0.42 - steerVis) * Math.min(1, dt * 10);
+  if (frontPivot) frontPivot.rotation.y = steerVis;
   const f = rotateBy(q, 0, 0, -1);
   state.yaw = Math.atan2(-f.x, -f.z); // the chassis heading, for the map view leave() returns to
   // ---- WO-038: anti-ghost traffic yield + bump recoil + the pilgrim fare shift ----
@@ -810,6 +827,14 @@ function stepDrive(dt) {
   const m = rickshaw();
   m.position.set(t.x, t.y, t.z);
   m.quaternion.set(q.x, q.y, q.z, q.w);
+  // WO-045: the contact shadow hugs the ground directly beneath the chassis (a fresh down-ray every frame,
+  // so it follows roads, courtyards and ramps) and yaws with the body — zero shadow-map rebuild cost
+  if (contactBlob) {
+    const groundY = phys.raycastDown(t.x, t.y, t.z, 3)?.y ?? 0;
+    contactBlob.position.set(t.x, groundY + 0.03, t.z);
+    contactBlob.rotation.y = state.yaw;
+    contactBlob.visible = true;
+  }
 }
 
 // ---- input (active only while a street mode is on; the map's own listeners stand aside via C.pilot) ----
@@ -1175,6 +1200,110 @@ void main() {
   gl_FragColor = vec4(max(o, vec3(0.0)), 1.0);
 }
 `;
+  // WO-045: the textured-part vertex shader — the same world-space varyings plus vUv for the CanvasTexture
+  // parts (the BR-02 BG license plate)
+  const UV_VS = `
+varying vec2 vUv;
+varying vec3 vP, vN;
+void main() {
+  vUv = uv;
+  vec4 w = modelMatrix * vec4(position, 1.);
+  vP = w.xyz;
+  vN = normalize(mat3(modelMatrix) * normal);
+  gl_Position = projectionMatrix * viewMatrix * w;
+}
+`;
+  // WO-045: the license plate — the texture sampled at TOP LEVEL (the Windows ANGLE rule: no texture2D in
+  // any branch or loop), lit by the engine's own light model with a small uNight lift so the plate stays
+  // readable after dark. Three.js r170 decodes SRGBColorSpace on the GPU, so no manual pow() here.
+  const PLATE_FS = `
+uniform sampler2D uPlate;
+varying vec2 vUv;
+varying vec3 vP, vN;
+void main() {
+  vec3 col = texture2D(uPlate, vUv).rgb;
+  vec3 N = normalize(vN);
+  N *= dot(N, uCam - vP) < 0. ? -1. : 1.;
+  vec3 o = lit(col, N, vP, 0.5, 0.0, 0.04, 0.9);
+  o += col * uNight * 0.35;
+  gl_FragColor = vec4(max(o, vec3(0.0)), 1.0);
+}
+`;
+  // WO-045: the headlight's own shader — the same lit() paint plus a warm glow that rises after dark
+  const HEAD_FS = `
+uniform vec3 uPaint;
+varying vec3 vP, vN;
+void main() {
+  vec3 N = normalize(vN);
+  N *= dot(N, uCam - vP) < 0. ? -1. : 1.;
+  vec3 o = lit(uPaint, N, vP, 0.55, 0.0, 0.04, 0.9);
+  o += vec3(1.5, 1.32, 0.9) * (0.25 + 1.45 * uNight);
+  gl_FragColor = vec4(max(o, vec3(0.0)), 1.0);
+}
+`;
+  // WO-045: the soft ground-hugging headlight beam fan. Additive and invisible by day (uNight === 0); the
+  // aBeam attribute carries (lateral -1..1, axial 0..1) so the fragment shader needs zero texture2D and
+  // zero dFdx/dFdy (the Windows ANGLE rule). Deliberately NOT wrapped in moving(): moving() forces alpha
+  // .98, which would break the translucent additive fade.
+  const BEAM_VS = `
+attribute vec2 aBeam;
+varying vec2 vBeam;
+void main() {
+  vBeam = aBeam;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
+}
+`;
+  const BEAM_FS = `
+varying vec2 vBeam;
+void main() {
+  float lat = 1.0 - abs(vBeam.x); // 1 on the centre line -> 0 at the fan edges
+  float axial = vBeam.y; // 0 at the nose -> 1 at the far end
+  float fade = smoothstep(0.0, 0.1, axial) * (1.0 - smoothstep(0.35, 1.0, axial));
+  float a = lat * lat * fade * uNight * 0.28;
+  gl_FragColor = vec4(vec3(1.0, 0.86, 0.6), a);
+}
+`;
+  // WO-045: the soft elliptical ground contact shadow under the chassis — a plain uv radial smoothstep,
+  // zero texture2D, zero derivatives
+  const BLOB_VS = `
+varying vec2 vUv;
+void main() {
+  vUv = uv;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
+}
+`;
+  const BLOB_FS = `
+varying vec2 vUv;
+void main() {
+  vec2 d = (vUv - 0.5) * 2.0;
+  float a = (1.0 - smoothstep(0.25, 1.0, dot(d, d))) * 0.42;
+  gl_FragColor = vec4(0.0, 0.0, 0.0, a);
+}
+`;
+  // WO-045: the real BR-02 BG Bihar commercial plate, painted once on a 256 x 96 canvas — warm yellow with
+  // a black border and bold black text (browser-only, like the rest of the rickshaw build)
+  const plateTexture = () => {
+    const cv = document.createElement('canvas');
+    cv.width = 256;
+    cv.height = 96;
+    const c = cv.getContext('2d');
+    c.fillStyle = '#e8b824';
+    c.fillRect(0, 0, 256, 96);
+    c.strokeStyle = '#141414';
+    c.lineWidth = 8;
+    c.strokeRect(4, 4, 256 - 8, 96 - 8);
+    c.fillStyle = '#141414';
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.font = 'bold 38px Arial, sans-serif';
+    c.fillText('BR-02 BG', 128, 30);
+    c.font = 'bold 34px Arial, sans-serif';
+    c.fillText('1056', 128, 68);
+    const tex = new THREE.CanvasTexture(cv);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 4;
+    return tex;
+  };
   const paint = (hex, fs = FS, extra = {}) =>
       ctx.E.moving(ctx.E.mat(VS, COMMON + fs, { uPaint: { value: new THREE.Color(hex) }, ...extra })),
     DARK = paint(0x2a2d33),
@@ -1184,19 +1313,19 @@ void main() {
     STEEL = paint(0x9aa0a8), // the front fork and mudguard
     SILVER = paint(0xbfc4c9), // the pale hubcaps
     AMBER = paint(0xd98a1f), // the side indicators
-    HEAD = paint(0xfff2c2), // the warm round headlight
-    CREAM = paint(0xf2ecd8), // the license plate
+    HEAD = paint(0xfff2c2, HEAD_FS), // WO-045: the warm round headlight with its own dusk glow shader
     BRAKE = paint(0xc22e2e, BRAKE_FS, { uBrake: { value: 0.1 } }), // WO-032: the shared tail-light material
     g = new THREE.Group();
   brakeMat = BRAKE; // the module-level ref whose uBrake uniform stepDrive() animates
   g.name = 'street auto-rickshaw';
-  const add = (geo, mat, x, y, z) => {
+  const add = (geo, mat, x, y, z, parent = g) => {
     const m = new THREE.Mesh(geo, mat);
     m.position.set(x, y, z);
-    g.add(m);
+    parent.add(m);
     return m;
   };
-  const box = (mat, hx, hy, hz, x, y, z) => add(new THREE.BoxGeometry(hx * 2, hy * 2, hz * 2), mat, x, y, z);
+  const box = (mat, hx, hy, hz, x, y, z, parent = g) =>
+    add(new THREE.BoxGeometry(hx * 2, hy * 2, hz * 2), mat, x, y, z, parent);
   // a full elliptical tube along Z: the rounded lower body shell and its waist stripe
   const tube = (mat, rx, ry, len, x, y, z) => {
     const geo = new THREE.CylinderGeometry(1, 1, 1, 20);
@@ -1206,11 +1335,11 @@ void main() {
   };
   // a top-arc half tube: chord half-width rx along X, rise ry, length len along Z (roof cap, mudguard);
   // rotY = PI/2 lays the length along X instead (the mudguard over the front wheel)
-  const arc = (mat, rx, ry, len, x, y, z, rotY = 0) => {
+  const arc = (mat, rx, ry, len, x, y, z, rotY = 0, parent = g) => {
     const geo = new THREE.CylinderGeometry(1, 1, 1, 16, 1, true, -Math.PI / 2, Math.PI);
     geo.rotateX(-Math.PI / 2);
     geo.scale(rx, ry, len);
-    const m = add(geo, mat, x, y, z);
+    const m = add(geo, mat, x, y, z, parent);
     m.rotation.y = rotY;
     return m;
   };
@@ -1229,10 +1358,16 @@ void main() {
   tube(GREEN, 0.62, 0.2, 2.1, 0, -0.14, 0.1); // the rounded lower body shell (z -0.95..1.15)
   tube(YELLOW, 0.63, 0.21, 0.16, 0, -0.14, 0.3); // the yellow waist stripe wrapped round the shell
   ball(YELLOW, 0.58, 0.24, 0.38, 0, -0.1, -0.98); // the curved driver nose fairing over the front wheel
-  // ---- front steel fork, mudguard, round warm headlight, amber side indicators ----
-  box(STEEL, 0.022, 0.15, 0.022, -0.08, -0.47, -1.0); // left fork leg down to the hub
-  box(STEEL, 0.022, 0.15, 0.022, 0.08, -0.47, -1.0); // right fork leg
-  arc(STEEL, 0.32, 0.34, 0.2, 0, -0.62, -1.0, Math.PI / 2); // the mudguard arcing over the front wheel
+  // ---- WO-045: the steering front end — the fork legs, mudguard and front wheel ride inside frontPivot at
+  // (0, 0, -1.0); every child's local z is shifted +1.0 so each part keeps its exact world position, and
+  // stepDrive() turns the pivot by the smoothed steerVis angle ----
+  frontPivot = new THREE.Group();
+  frontPivot.position.set(0, 0, -1.0);
+  g.add(frontPivot);
+  box(STEEL, 0.022, 0.15, 0.022, -0.08, -0.47, 0, frontPivot); // left fork leg down to the hub
+  box(STEEL, 0.022, 0.15, 0.022, 0.08, -0.47, 0, frontPivot); // right fork leg
+  arc(STEEL, 0.32, 0.34, 0.2, 0, -0.62, 0, Math.PI / 2, frontPivot); // the mudguard arcing over the front wheel
+  // ---- round warm headlight, amber side indicators ----
   const hl = new THREE.CylinderGeometry(0.075, 0.075, 0.05, 12);
   hl.rotateX(Math.PI / 2);
   add(hl, HEAD, 0, -0.06, -1.34); // the round warm headlight, facing forward (-Z)
@@ -1261,22 +1396,75 @@ void main() {
   arc(YELLOW, 0.75, 0.16, 0.18, 0, 0.64, -0.86); // the yellow front lip of the cap
   arc(YELLOW, 0.75, 0.16, 0.18, 0, 0.64, 1.1); // the yellow rear lip of the cap
   // ---- rear (+Z): two red tail lights on the shared WO-032 brake material (uBrake glows while braking) and
-  // the tiny white-cream license plate ----
+  // the WO-045 real BR-02 BG license plate — a crisp yellow CanvasTexture plane on a thin dark bezel ----
   box(BRAKE, 0.045, 0.035, 0.02, -0.48, -0.08, 1.16); // left tail light
   box(BRAKE, 0.045, 0.035, 0.02, 0.48, -0.08, 1.16); // right tail light
-  box(CREAM, 0.1, 0.03, 0.01, 0, -0.2, 1.155); // the license plate
-  // ---- three tires with pale-silver hubcaps, seated at y = -0.62 (touching ground at equilibrium) ----
-  const wheel = (x, z) => {
-    const tire = new THREE.CylinderGeometry(0.26, 0.26, 0.14, 14);
-    tire.rotateZ(Math.PI / 2);
-    add(tire, DARK, x, -0.62, z); // at the equilibrium ride height these touch the ground
-    const hub = new THREE.CylinderGeometry(0.1, 0.1, 0.15, 10);
-    hub.rotateZ(Math.PI / 2);
-    add(hub, SILVER, x, -0.62, z); // slightly wider than the tire, so the hubcap shows on both sides
+  box(DARK, 0.18, 0.07, 0.007, 0, -0.2, 1.157); // the thin dark bezel behind the plate
+  const plate = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.34, 0.12),
+    ctx.E.moving(ctx.E.mat(UV_VS, COMMON + PLATE_FS, { uPlate: { value: plateTexture() } })),
+  );
+  plate.name = 'street rickshaw plate';
+  plate.position.set(0, -0.2, 1.168); // faces +Z (the rear): PlaneGeometry already looks down +Z
+  g.add(plate);
+  // ---- WO-045: three spinning wheels — each a GROUP (tire + hubcap + two crossed dark lug bars across the
+  // hub face, so the rotation is unmistakable) seated at y = -0.62 (touching ground at equilibrium).
+  // stepDrive() spins every group about its local X axle by the shared wheelAngle. The front wheel lives
+  // inside frontPivot so it steers; the rear pair stays on the chassis at (±0.62, -0.62, 0.85) ----
+  const tireGeo = new THREE.CylinderGeometry(0.26, 0.26, 0.14, 14);
+  tireGeo.rotateZ(Math.PI / 2); // the axle along local X
+  const hubGeo = new THREE.CylinderGeometry(0.1, 0.1, 0.15, 10);
+  hubGeo.rotateZ(Math.PI / 2); // slightly wider than the tire, so the hubcap shows on both sides
+  const lugGeoA = new THREE.BoxGeometry(0.16, 0.19, 0.04), // a vertical bar across the hub face
+    lugGeoB = new THREE.BoxGeometry(0.16, 0.04, 0.19); // ...and the horizontal one, crossed
+  const wheel = (x, z, parent = g) => {
+    const w = new THREE.Group();
+    w.position.set(x, -0.62, z);
+    w.add(
+      new THREE.Mesh(tireGeo, DARK),
+      new THREE.Mesh(hubGeo, SILVER),
+      new THREE.Mesh(lugGeoA, DARK),
+      new THREE.Mesh(lugGeoB, DARK),
+    );
+    parent.add(w);
+    wheels.push(w);
+    return w;
   };
-  wheel(0, -1.0);
+  wheel(0, 0, frontPivot); // the front wheel, steering inside the pivot (world z = -1.0)
   wheel(-0.62, 0.85);
   wheel(0.62, 0.85); // one front, two rear
+  // ---- WO-045: the soft ground-hugging headlight beam fan, attached to the chassis right in front of the
+  // nose (z = -1.35 out to -10.5, y = -0.82 just above the ground, width fanning 0.5 m -> 4.2 m). Additive
+  // and driven purely by uNight: invisible by day, a crisp warm golden cone at dusk and night ----
+  const beamGeo = new THREE.BufferGeometry();
+  beamGeo.setAttribute(
+    'position',
+    new THREE.Float32BufferAttribute(
+      [-0.25, -0.82, -1.35, 0.25, -0.82, -1.35, 2.1, -0.82, -10.5, -0.25, -0.82, -1.35, 2.1, -0.82, -10.5, -2.1, -0.82, -10.5],
+      3,
+    ),
+  );
+  beamGeo.setAttribute('aBeam', new THREE.Float32BufferAttribute([-1, 0, 1, 0, 1, 1, -1, 0, 1, 1, -1, 1], 2));
+  const beam = new THREE.Mesh(
+    beamGeo,
+    ctx.E.mat(BEAM_VS, COMMON + BEAM_FS, {}, {
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+    }),
+  );
+  beam.name = 'street headlight beam';
+  g.add(beam);
+  // ---- WO-045: the soft ground contact-shadow blob — a SEPARATE flat mesh on scene (never shadowScene,
+  // never a child of g), so it hugs the ground under the chassis while the body pitches on its springs.
+  // stepDrive() positions it every frame; dropBody()/leave() hide it ----
+  const blobGeo = new THREE.PlaneGeometry(1.9, 3.0);
+  blobGeo.rotateX(-Math.PI / 2); // lay it flat facing up; the 3.0 m side runs along the chassis z axis
+  contactBlob = new THREE.Mesh(blobGeo, ctx.E.mat(BLOB_VS, BLOB_FS, {}, { transparent: true, depthWrite: false }));
+  contactBlob.name = 'street rickshaw contact shadow';
+  contactBlob.visible = false;
+  ctx.E.scene.add(contactBlob);
   g.visible = false;
   ctx.E.scene.add(g);
   mesh = g;

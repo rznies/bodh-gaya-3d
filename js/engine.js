@@ -22,9 +22,16 @@ export const S = 1250,
   GY = CITY.grid.y; // cell size and grid origin (metres east/north of the local origin)
 const v = (x) => ({ value: x });
 // 1x1 stand-ins for the CC0 PBR ground textures (WO-014): white albedo, 0.85 roughness. They carry
-// frame 1 while data/pbr/*.jpg loads; uPbrOn stays 0 until all four arrive, so they never show.
+// frame 1 while data/pbr/*.jpg loads; uPbrOn stays 0 until all six arrive, so they never show.
 const pbrStand = (g) => {
   const t = new THREE.DataTexture(new Uint8Array([g, g, g, 255]), 1, 1);
+  t.needsUpdate = true;
+  return t;
+};
+// 1x1 stand-in for the CC0 normal maps (WO-047): the neutral tangent-space normal (128, 128, 255),
+// linear data like every non-colour map. Decodes to ~(0, 0, 1), and uPbrOn = 0 hides it anyway.
+const normStand = () => {
+  const t = new THREE.DataTexture(new Uint8Array([128, 128, 255, 255]), 1, 1);
   t.needsUpdate = true;
   return t;
 };
@@ -68,6 +75,8 @@ export const G = {
   tDirtRgh: v(pbrStand(217)), // 0.85
   tPaverCol: v(pbrStand(255)),
   tPaverRgh: v(pbrStand(217)),
+  tDirtNor: v(normStand()), // WO-047: neutral (128, 128, 255) until the OpenGL normal maps load
+  tPaverNor: v(normStand()),
   uPbrOn: v(0),
 };
 const ZERO = v(new V3());
@@ -2091,9 +2100,9 @@ const earth = () => {
   t.needsUpdate = true;
   return t;
 };
-// CC0 1K PBR ground textures (Poly Haven, data/pbr/, WO-014). Lazy: the 1x1 stand-ins in G render
-// from frame 1 and the JPGs swap in only when all four load cleanly; a city without data/pbr/
-// keeps uPbrOn at 0 and its ground exactly as it was.
+// CC0 1K PBR ground textures (Poly Haven, data/pbr/, WO-014 + WO-047 normal maps). Lazy: the 1x1
+// stand-ins in G render from frame 1 and the JPGs swap in only when all six load cleanly; a city
+// without data/pbr/ keeps uPbrOn at 0 and its ground exactly as it was.
 function loadPbrGround() {
   const an = Math.min(4, renderer.capabilities.getMaxAnisotropy()),
     loader = new THREE.TextureLoader(),
@@ -2116,12 +2125,16 @@ function loadPbrGround() {
     load('data/pbr/dirt_rgh.jpg', false),
     load('data/pbr/paver_col.jpg', true),
     load('data/pbr/paver_rgh.jpg', false),
+    load('data/pbr/dirt_nor.jpg', false), // WO-047: normal maps are linear data, never SRGBColorSpace
+    load('data/pbr/paver_nor.jpg', false),
   ])
-    .then(([dc, dr, pc, pr]) => {
+    .then(([dc, dr, pc, pr, dn, pn]) => {
       G.tDirtCol.value = dc;
       G.tDirtRgh.value = dr;
       G.tPaverCol.value = pc;
       G.tPaverRgh.value = pr;
+      G.tDirtNor.value = dn;
+      G.tPaverNor.value = pn;
       G.uPbrOn.value = 1;
     })
     .catch((e) => console.warn('PBR ground stays off:', e.message));

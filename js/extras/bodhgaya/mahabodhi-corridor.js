@@ -6,11 +6,12 @@
 // is kept completely open, so players can walk OR drive the BR-02 auto-rickshaw straight down the middle of the
 // corridor to the East Gate.
 //
-// Architecture (matches poles.js / prayer-flags.js): the scene holds NO THREE.Light, so all three materials are
+// Architecture (matches poles.js / prayer-flags.js): the scene holds NO THREE.Light, so every material is
 // mat(VS, COMMON + FS, uniforms, opts) built on COMMON + lit() from ../../glsl.js & ../../engine.js. Zero
 // texture2D/dFdx/dFdy in any branch or loop (the Windows ANGLE rule). All geometry is baked in scene world space
-// (x = east, y = up, z = -north), merged into THREE low-draw-call meshes standing at the origin, added to scene
-// only (never shadowScene):
+// (x = east, y = up, z = -north), merged into THREE low-draw-call meshes standing at the origin, added to scene;
+// WO-045 added one static shadow caster sharing the corridor geometry in shadowScene (dirtied once) plus the
+// bilingual CanvasTexture archway sign planes:
 //   1. 'mahabodhi corridor' — opaque vertex-coloured (aCol) geometry carrying a per-vertex aSpec (roughness,
 //      metal) pair: walkway pavers with darker geometric border tiles, flush curbs, barricades, 14 pilgrim
 //      stalls (marigold/incense, chai/momo, beads/books/thangka), the archway, e-rickshaws, bikes, bollards,
@@ -32,7 +33,7 @@
 //   updateMahabodhiCorridor(dt, eye) — advances the shared uTime clock softly and hides all three meshes once
 //                                      the eye is beyond 1400 m from [898, 233].
 import * as THREE from 'three';
-import { mat, moving, scene } from '../../engine.js';
+import { mat, moving, scene, shadowScene, shadowsDirty } from '../../engine.js';
 import { COMMON } from '../../glsl.js';
 
 // ---- the corridor plan (scene metres: x = east, y = up, z = -north) ----
@@ -74,7 +75,9 @@ const WALK = { x0: 863, x1: 936, z0: 225.2, z1: 240.0, y: 0.05, curb: 0.09 }, //
     [930.5, 227.1, 0.35, 0xc0392b],
     [932, 238.4, -0.35, 0x2e5fa3],
   ],
-  ARCH_X = 930; // the painted archway
+  ARCH_X = 930, // the painted archway
+ARCH_ZN = 225.9,
+ARCH_ZS = 239.3; // the archway post lines; the WO-045 sign planes span between them
 
 // hex -> linear rgb, the same convention as the prayer-flags and street-mode paint colours (new THREE.Color(hex))
 const hexCol = (hex) => {
@@ -148,7 +151,6 @@ const PAVE_A = hexCol(0xc9a876),
   EMBER = hexCol(0xff6a2a),
   CREAM_PAINT = hexCol(0xd8c9a8),
   BOARD = hexCol(0x5e1f24),
-  GLYPH = hexCol(0xf0e6c8),
   CHAI_COLS = [OCHRE, TEAL, TERRA];
 
 // per-vertex surface spec [roughness, metal] for the opaque material
@@ -870,11 +872,12 @@ const stallBeads = (S, G, f, seed) => {
 // ---- part 4: the painted overhead archway sign near x = 930 ----
 
 // two cream posts with maroon bands carry a maroon beam (bottom y = 5.6, well over the auto-rickshaw); both
-// faces carry a deep-maroon board with gold trim and cream glyph blocks suggesting the "MAHABODHI TEMPLE"
-// lettering, readable by pilgrims walking west toward the glowing spire
+// faces carry a deep-maroon board with gold trim, and the WO-045 bilingual CanvasTexture sign planes
+// (buildArchwaySigns below) carry the crisp "महाबोधि मंदिर / MAHABODHI TEMPLE · UNESCO" lettering, readable
+// by pilgrims walking west toward the glowing spire
 const archway = (b, x, y0) => {
-  const zN = 225.9,
-    zS = 239.3,
+  const zN = ARCH_ZN,
+    zS = ARCH_ZS,
     topY = y0 + 5.55;
   for (const zc of [zN, zS]) {
     box(b, x, y0 + 0.14, zc, 0.3, 0.14, 0.3, 0, SLAB_SIDE); // plinth
@@ -890,15 +893,111 @@ const archway = (b, x, y0) => {
   box(b, x, topY + 0.92, zc, 0.17, 0.05, half, 0, CREAM_PAINT, SP_PAINT); // upper trim
   for (const s of [-1, 1]) {
     const xf = x + s * 0.17;
-    box(b, xf, topY + 0.45, zc, 0.025, 0.34, half - 0.35, 0, BOARD, SP_PAINT); // sign board
+    box(b, xf, topY + 0.45, zc, 0.025, 0.34, half - 0.35, 0, BOARD, SP_PAINT); // sign board backing
     box(b, xf + s * 0.01, topY + 0.75, zc, 0.02, 0.03, half - 0.35, 0, GOLD, SP_BRASS);
     box(b, xf + s * 0.01, topY + 0.15, zc, 0.02, 0.03, half - 0.35, 0, GOLD, SP_BRASS);
-    for (let k = 0; k < 16; k++) {
-      if (k === 9) continue; // the space between the two words
-      box(b, xf + s * 0.035, topY + 0.45, zc - 5.6 + k * 0.8, 0.012, 0.15, 0.16, 0, GLYPH, SP_PAINT);
-    }
   }
 };
+
+// ---- WO-045 (Tier 4C): the crisp bilingual archway signage ----
+
+// One shared 1024 x 128 CanvasTexture painted once at init: a deep maroon field with a subtle aged border
+// mottle, a crisp double gold frame inset, the Devanagari "महाबोधि मंदिर" in warm gold-cream over the Latin
+// "MAHABODHI TEMPLE · UNESCO" in crisp cream. Three.js r170 decodes SRGBColorSpace on the GPU, so the shader
+// receives linear colour with no manual pow(). Browser-only (document.createElement), like the rest of page.js.
+const archwaySignTexture = () => {
+  const cv = document.createElement('canvas');
+  cv.width = 1024;
+  cv.height = 128;
+  const c = cv.getContext('2d');
+  c.fillStyle = '#4a1418'; // the deep maroon field
+  c.fillRect(0, 0, 1024, 128);
+  // the subtle aged border: a soft dark vignette top and bottom plus deterministic faint age spots
+  const vig = c.createLinearGradient(0, 0, 0, 128);
+  vig.addColorStop(0, 'rgba(0,0,0,0.30)');
+  vig.addColorStop(0.2, 'rgba(0,0,0,0)');
+  vig.addColorStop(0.8, 'rgba(0,0,0,0)');
+  vig.addColorStop(1, 'rgba(0,0,0,0.30)');
+  c.fillStyle = vig;
+  c.fillRect(0, 0, 1024, 128);
+  for (let i = 0; i < 90; i++) {
+    c.fillStyle = `rgba(22,7,9,${(0.05 + hash(i * 7.7) * 0.08).toFixed(3)})`;
+    c.beginPath();
+    c.arc(hash(i * 3.7) * 1024, hash(i * 9.1 + 4) * 128, 2 + hash(i * 5.3) * 9, 0, Math.PI * 2);
+    c.fill();
+  }
+  // the crisp double gold frame inset
+  c.strokeStyle = '#d4a93c';
+  c.lineWidth = 5;
+  c.strokeRect(8, 8, 1024 - 16, 128 - 16);
+  c.lineWidth = 2;
+  c.strokeRect(17, 17, 1024 - 34, 128 - 34);
+  // the top line: Devanagari in warm gold-cream (the WO-044 boot font stack)
+  c.fillStyle = '#f0dfb0';
+  c.font = 'bold 44px "Noto Sans Devanagari", "Nirmala UI", sans-serif';
+  c.textAlign = 'center';
+  c.textBaseline = 'middle';
+  c.fillText('महाबोधि मंदिर', 512, 45);
+  // the bottom line: crisp cream Latin with clean letter spacing
+  c.fillStyle = '#f5eeda';
+  c.font = '600 32px Georgia, serif';
+  c.letterSpacing = '4px'; // harmless no-op on canvas implementations without the property
+  c.fillText('MAHABODHI TEMPLE  ·  UNESCO', 512, 93);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+};
+
+// the sign planes are ordinary transformed meshes (unlike the baked world-space corridor geometry), so the
+// vertex shader works through modelMatrix; the fragment shader samples the shared texture at TOP LEVEL (the
+// Windows ANGLE rule: no texture2D inside any branch or loop), lights it with the engine's own lit() model and
+// adds a gentle warm dusk backlit wash so the lettering stays readable at midday 16.5 and dusk 19.3 alike
+const SIGN_VS = `
+varying vec2 vUv;
+varying vec3 vP, vN;
+void main() {
+  vUv = uv;
+  vec4 w = modelMatrix * vec4(position, 1.);
+  vP = w.xyz;
+  vN = normalize(mat3(modelMatrix) * normal);
+  gl_Position = projectionMatrix * viewMatrix * w;
+}
+`;
+
+const SIGN_FS = `
+uniform sampler2D uSign;
+varying vec2 vUv;
+varying vec3 vP, vN;
+void main() {
+  vec3 col = texture2D(uSign, vUv).rgb;
+  vec3 N = normalize(vN);
+  N *= dot(N, uCam - vP) < 0. ? -1. : 1.;
+  vec3 o = lit(col, N, vP, 0.52, 0.05, 0.04, 0.92);
+  o += col * uNight * 0.65; // the warm dusk backlit wash: the sign stays legible after dark
+  gl_FragColor = vec4(max(o, vec3(0.0)), 1.0);
+}
+`;
+
+// Two planes on the archway beam faces, sharing one geometry, one material and the one shared CanvasTexture.
+// East face (x + 0.21) turns +PI/2 to face +X and reads left-to-right for pilgrims walking west toward the
+// temple; west face (x - 0.21) turns -PI/2 to face -X and reads left-to-right for pilgrims exiting east. Both
+// join meshes[] so updateMahabodhiCorridor culls them together with the rest of the corridor.
+function buildArchwaySigns() {
+  const half = (ARCH_ZS - ARCH_ZN) / 2 + 0.25, // the same half-span the archway beam uses
+    geo = new THREE.PlaneGeometry(half * 2 - 0.7, 0.68),
+    material = mat(SIGN_VS, COMMON + SIGN_FS, { uSign: { value: archwaySignTexture() } }),
+    y = WALK.y + 5.55 + 0.45,
+    z = (ARCH_ZN + ARCH_ZS) / 2;
+  for (const s of [1, -1]) {
+    const m = new THREE.Mesh(geo, material);
+    m.name = s > 0 ? 'archway sign east' : 'archway sign west';
+    m.position.set(ARCH_X + s * 0.21, y, z);
+    m.rotation.y = (s * Math.PI) / 2;
+    scene.add(m);
+    meshes.push(m);
+  }
+}
 
 // ---- part 5: parked electric rickshaws & motorbikes on the outer apron ----
 
@@ -1063,6 +1162,13 @@ function buildGeometry() {
 
 // ---- init & update (the mods.* pattern: wired in page.js as mahabodhiCorridor { init, update }) ----
 
+// WO-045: the static sun-shadow caster shaders. The corridor geometry is baked in world space and its meshes
+// stand at the origin (identity model matrix), so the shadow map's own viewProjection transforms the raw
+// position directly; the depth fragment shader just fills colour (the depth buffer does the work) — the same
+// pattern as the engine's own DEPTH material. No texture2D, no derivatives, no branches.
+const SHADOW_VS = 'void main(){gl_Position=projectionMatrix*viewMatrix*vec4(position,1.);}',
+  DEPTH_FS = 'void main(){gl_FragColor=vec4(1.);}';
+
 const meshes = [];
 let built = false;
 
@@ -1081,8 +1187,9 @@ export function initMahabodhiCorridor() {
     m.matrixAutoUpdate = false;
     scene.add(m);
     meshes.push(m);
+    return m;
   };
-  mk(S, staticMaterial(), 'mahabodhi corridor', [
+  const corridor = mk(S, staticMaterial(), 'mahabodhi corridor', [
     ['aCol', S.c, 3],
     ['aSpec', S.s, 2],
   ]);
@@ -1096,6 +1203,15 @@ export function initMahabodhiCorridor() {
     ['aPhase', F.ph, 1],
     ['aDir', F.dr, 3],
   ]);
+  // WO-045: one static shadow caster sharing the corridor geometry, so the stalls, archway and street
+  // furniture drop real sun shadows onto the walkway. Added once and the static map dirtied once; the
+  // lanterns and festoons deliberately stay out of shadowScene (glowing bulbs cast no sun shadow).
+  const caster = new THREE.Mesh(corridor.geometry, mat(SHADOW_VS, DEPTH_FS, {}, { side: 2 }));
+  caster.name = 'mahabodhi corridor shadow';
+  caster.matrixAutoUpdate = false;
+  shadowScene.add(caster);
+  shadowsDirty();
+  buildArchwaySigns(); // WO-045: the bilingual CanvasTexture sign planes on both archway faces
 }
 
 // Advances the one shared clock softly (the lantern warmth and the garland flutter) and hides all three meshes

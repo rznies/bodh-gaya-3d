@@ -4,7 +4,7 @@
 //   node --test js/extras/bodhgaya/physics.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ensureRapier, extractCellBoxes, createPhysicsWorld, createLazyPhysics } from './physics.js';
+import { ensureRapier, extractCellBoxes, createPhysicsWorld, createLazyPhysics, makeRampBox, STATIC_COLLIDERS } from './physics.js';
 
 const R = await ensureRapier('@dimforge/rapier3d-compat');
 
@@ -279,4 +279,158 @@ test('the vendored lib/rapier/rapier.mjs (what the browser loads) works through 
   run(pw, 3);
   assert.ok(Math.abs(body.translation().y - 0.5) < 0.02, `vendored sphere rests at y=${body.translation().y}`);
   pw.dispose();
+});
+
+// ---- WO-046 (Tier 4C): sloped ramp colliders, baseY/pitch box schema, and the hand-built STATIC_COLLIDERS ----
+
+test('WO-046: makeRampBox puts its top face exactly through both endpoints and normalises their order', () => {
+  const r = makeRampBox({ key: 'r', x0: 0, y0: 0, x1: 7, y1: 1.47, z: 5, halfW: 2, thickness: 0.25 });
+  assert.equal(r.pitch, Math.atan2(1.47, 7));
+  assert.equal(r.halfL, Math.hypot(7, 1.47) / 2);
+  assert.equal(r.halfH, 0.125);
+  // top-face centre = centre + normal * halfH must be the endpoint midpoint (3.5, 0.735)
+  const nx = -Math.sin(r.pitch),
+    ny = Math.cos(r.pitch),
+    tcx = r.x + nx * r.halfH,
+    tcy = r.centerY + ny * r.halfH;
+  assert.ok(Math.abs(tcx - 3.5) < 1e-12 && Math.abs(tcy - 0.735) < 1e-12, `top centre=(${tcx}, ${tcy})`);
+  // and the top face reaches exactly (0, 0) and (7, 1.47) along the tilted local +X
+  const ux = Math.cos(r.pitch),
+    uy = Math.sin(r.pitch);
+  assert.ok(Math.abs(tcx - ux * r.halfL) < 1e-9 && Math.abs(tcy - uy * r.halfL) < 1e-9, 'top face starts at (0, 0)');
+  assert.ok(Math.abs(tcx + ux * r.halfL - 7) < 1e-9 && Math.abs(tcy + uy * r.halfL - 1.47) < 1e-9, 'top face ends at (7, 1.47)');
+  // reversed endpoints normalise to the identical box
+  const rev = makeRampBox({ key: 'r', x0: 7, y0: 1.47, x1: 0, y1: 0, z: 5, halfW: 2, thickness: 0.25 });
+  assert.deepEqual(rev, r);
+  // a flat ramp is a plain slab: pitch 0, centreY = midY - halfH
+  const flat = makeRampBox({ key: 'f', x0: 0, y0: 2, x1: 4, y1: 2, z: 0, halfW: 1 });
+  assert.equal(flat.pitch, 0);
+  assert.equal(flat.centerY, 2 - 0.125);
+});
+
+test('WO-046: the Mahabodhi East Gate ramp raycasts cleanly from the courtyard up to the landing', () => {
+  const pw = createPhysicsWorld(R, { radius: 100 });
+  tick(pw);
+  pw.addStaticBox(makeRampBox({ key: 'ramp', x0: 848.8, y0: 0.08, x1: 855.8, y1: 1.55, z: 232.6, halfW: 3.6, thickness: 0.35 }));
+  pw.addStaticBox({ key: 'landing', x: 857.55, z: 232.6, halfL: 1.75, halfW: 5.6, halfH: 0.775, baseY: 0 });
+  pw.syncCarpet(852.3, 232.6);
+  tick(pw);
+  const slope = (1.55 - 0.08) / (855.8 - 848.8), // 0.21 — the page.js flight rise/run
+    at = (x) => pw.raycastDown(x, 10, 232.6, 20);
+  const bottom = at(848.9);
+  assert.ok(bottom && Math.abs(bottom.y - (0.08 + 0.1 * slope)) < 0.02, `ramp bottom y=${bottom && bottom.y}`);
+  const mid = at(852.3);
+  assert.ok(mid && Math.abs(mid.y - 0.815) < 0.02, `ramp midpoint y=${mid && mid.y}`);
+  const top = at(855.7);
+  assert.ok(top && Math.abs(top.y - (0.08 + 6.9 * slope)) < 0.02, `ramp top y=${top && top.y}`);
+  // the landing continues flat at y = 1.55 past the ramp head
+  const landing = at(857.5);
+  assert.ok(landing && Math.abs(landing.y - 1.55) < 1e-3, `landing top y=${landing && landing.y}`);
+  // the ramp rises toward +X, so its top normal tilts back toward -X
+  assert.ok(mid.normal.y > 0.9 && mid.normal.x < -0.1, `ramp normal=${JSON.stringify(mid.normal)}`);
+  // off the side of the 7.2 m lane the ray reaches the open ground
+  const off = pw.raycastDown(852.3, 10, 232.6 + 4.5, 20);
+  assert.ok(off && Math.abs(off.y) < 1e-3, `off-lane ground y=${off && off.y}`);
+  pw.dispose();
+});
+
+test('WO-046: the East Corridor approach ramp descends cleanly from the landing to the corridor walk', () => {
+  const pw = createPhysicsWorld(R, { radius: 100 });
+  tick(pw);
+  // endpoints passed in descending order (x0 > x1) — addStaticRamp / makeRampBox normalise them
+  pw.addStaticRamp({ key: 'corr', x0: 862.8, y0: 0.05, x1: 859.3, y1: 1.55, z: 232.6, halfW: 3.6, thickness: 0.35 });
+  pw.syncCarpet(861, 232.6);
+  tick(pw);
+  const slope = (1.55 - 0.05) / (862.8 - 859.3); // ≈ 0.4286
+  const hi = pw.raycastDown(859.4, 10, 232.6, 20);
+  assert.ok(hi && Math.abs(hi.y - (1.55 - 0.1 * slope)) < 0.02, `ramp head y=${hi && hi.y}`);
+  const lo = pw.raycastDown(862.7, 10, 232.6, 20);
+  assert.ok(lo && Math.abs(lo.y - (0.05 + 0.1 * slope)) < 0.02, `ramp foot y=${lo && lo.y}`);
+  // descending toward +X, so the top normal tilts toward +X
+  assert.ok(hi.normal.y > 0.9 && hi.normal.x > 0.1, `ramp normal=${JSON.stringify(hi.normal)}`);
+  pw.dispose();
+});
+
+test('WO-046: STATIC_COLLIDERS keep the East Gate lane open while the adjacent wall is solid', () => {
+  const pw = createPhysicsWorld(R, { radius: 200 });
+  tick(pw);
+  pw.registerBoxes('landmarks', STATIC_COLLIDERS);
+  pw.syncCarpet(848.8, 232.6);
+  tick(pw);
+  // the gate lane on the wall centreline: no wall collider blocks it (a blocker would read y = 2.04)
+  const lane = pw.raycastDown(848.8, 10, 232.6, 20);
+  assert.ok(lane && lane.y < 0.5, `gate lane open, hit y=${lane && lane.y}`);
+  // the adjacent east wall segment IS solid, top at y = 2.04
+  const wall = pw.raycastDown(848.8, 10, 250.0, 20);
+  assert.ok(wall && Math.abs(wall.y - 2.04) < 1e-3, `east wall top y=${wall && wall.y}`);
+  pw.dispose();
+});
+
+test('WO-046: STATIC_COLLIDERS keep the corridor central lane open while the stall strips are solid', () => {
+  const pw = createPhysicsWorld(R, { radius: 200 });
+  tick(pw);
+  pw.registerBoxes('landmarks', STATIC_COLLIDERS);
+  pw.syncCarpet(898, 232.6);
+  tick(pw);
+  const lane = pw.raycastDown(898, 10, 232.6, 20);
+  assert.ok(lane && lane.y < 0.5, `central lane open, hit y=${lane && lane.y}`);
+  const north = pw.raycastDown(898, 10, 224.3, 20);
+  assert.ok(north && Math.abs(north.y - 2.8) < 1e-3, `north stalls top y=${north && north.y}`);
+  const south = pw.raycastDown(898, 10, 240.9, 20);
+  assert.ok(south && Math.abs(south.y - 2.8) < 1e-3, `south stalls top y=${south && south.y}`);
+  pw.dispose();
+});
+
+test('WO-046: baseY lifts a static box; omitting it keeps the WO-018 ground-based behaviour', () => {
+  const pw = createPhysicsWorld(R, { radius: 100 });
+  tick(pw);
+  pw.addStaticBox({ key: 'lifted', x: 0, z: 0, halfL: 2, halfW: 2, halfH: 1, baseY: 3 });
+  pw.addStaticBox({ key: 'plain', x: 10, z: 0, halfL: 2, halfW: 2, halfH: 1 });
+  pw.syncCarpet(5, 0);
+  tick(pw);
+  const lifted = pw.raycastDown(0, 10, 0, 20);
+  assert.ok(lifted && Math.abs(lifted.y - 5) < 1e-3, `baseY=3 box top y=${lifted && lifted.y} (base 3 + 2*halfH)`);
+  const plain = pw.raycastDown(10, 10, 0, 20);
+  assert.ok(plain && Math.abs(plain.y - 2) < 1e-3, `plain box top y=${plain && plain.y}`);
+  pw.dispose();
+});
+
+test('WO-046: addStaticRamp works before and after ready()', async () => {
+  const lazy = createLazyPhysics({ radius: 100, specifier: '@dimforge/rapier3d-compat', landmarks: [] });
+  // before ready(): metadata only — the raycast is a safe no-op
+  lazy.addStaticRamp({ key: 'pre', x0: 0, y0: 0, x1: 7, y1: 1.47, z: 0, halfW: 2, thickness: 0.35 });
+  assert.equal(lazy.raycastDown(3.5, 10, 0, 20), null);
+  await lazy.ready();
+  lazy.syncCarpet(3.5, 0);
+  lazy.step(1 / 60);
+  const pre = lazy.raycastDown(3.5, 10, 0, 20);
+  assert.ok(pre && Math.abs(pre.y - 0.735) < 0.02, `pre-ready ramp top y=${pre && pre.y}`);
+  // after ready(): the ramp joins the carpet on the next sync
+  lazy.addStaticRamp({ key: 'post', x0: 20, y0: 0, x1: 27, y1: 1.47, z: 0, halfW: 2, thickness: 0.35 });
+  lazy.syncCarpet(23.5, 0);
+  lazy.step(1 / 60);
+  const post = lazy.raycastDown(23.5, 10, 0, 20);
+  assert.ok(post && Math.abs(post.y - 0.735) < 0.02, `post-ready ramp top y=${post && post.y}`);
+  lazy.dispose();
+});
+
+test('WO-046: createLazyPhysics auto-registers STATIC_COLLIDERS on ready() unless landmarks: []', async () => {
+  const spec = { radius: 200, specifier: '@dimforge/rapier3d-compat' };
+  const withLandmarks = createLazyPhysics(spec);
+  await withLandmarks.ready();
+  withLandmarks.syncCarpet(848.8, 232.6);
+  withLandmarks.step(1 / 60);
+  const wall = withLandmarks.raycastDown(848.8, 10, 250.0, 20);
+  assert.ok(wall && Math.abs(wall.y - 2.04) < 1e-3, `auto-registered east wall top y=${wall && wall.y}`);
+  const lane = withLandmarks.raycastDown(848.8, 10, 232.6, 20);
+  assert.ok(lane && lane.y < 0.5, `gate lane stays open, hit y=${lane && lane.y}`);
+  withLandmarks.dispose();
+  // opting out leaves the wall line equally bare (open ground only)
+  const bare = createLazyPhysics({ ...spec, landmarks: [] });
+  await bare.ready();
+  bare.syncCarpet(848.8, 232.6);
+  bare.step(1 / 60);
+  const bareWall = bare.raycastDown(848.8, 10, 250.0, 20);
+  assert.ok(bareWall && Math.abs(bareWall.y) < 1e-3, `opted-out wall line is open ground, y=${bareWall && bareWall.y}`);
+  bare.dispose();
 });

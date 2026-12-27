@@ -22,7 +22,8 @@ export const GROUND_FS =
   `
 uniform sampler2D tGround, tPhoto;
 uniform sampler2D tDirtCol, tDirtRgh, tPaverCol, tPaverRgh;  // CC0 1K PBR ground (Poly Haven, data/pbr/)
-uniform float uPbrOn;  // 1 once all four JPGs have loaded; 0 renders the plain photograph
+uniform sampler2D tDirtNor, tPaverNor;  // their OpenGL normal maps (WO-047): linear data, never sRGB
+uniform float uPbrOn;  // 1 once all six JPGs have loaded; 0 renders the plain photograph
 uniform vec4 uGr, uPh;
 varying vec3 vP;
 void main() {
@@ -55,10 +56,22 @@ void main() {
     uvP = mat2(.966, -.259, .259, .966) * vP.xz * .22;
   vec3 dirtC = mix(texture2D(tDirtCol, uvD1).rgb, texture2D(tDirtCol, uvD2).rgb, .5),
     paverC = texture2D(tPaverCol, uvP).rgb;
+  vec3 dirtN1 = texture2D(tDirtNor, uvD1).xyz * 2. - 1.,
+    dirtN2 = texture2D(tDirtNor, uvD2).xyz * 2. - 1.,
+    paverN = texture2D(tPaverNor, uvP).xyz * 2. - 1.;
   float dirtR = mix(texture2D(tDirtRgh, uvD1).r, texture2D(tDirtRgh, uvD2).r, .5),
     paverR = texture2D(tPaverRgh, uvP).r,
     pvMix = smoothstep(.3, .7, n.r * .6 + m.g * .4),  // macro noise: dusty earth vs weathered pavers
     ro = mix(.92, clamp(mix(dirtR, paverR, pvMix), .55, .96), near * uPbrOn * (1. - gn));
+  // WO-047: crisp normal-map relief under the raking sun, sampled at top level with the colour/roughness
+  // maps above (Windows/Direct3D lays branches out flat). OpenGL +Y runs against world +Z here, so green
+  // flips sign; each rotated UV space is then turned back by its transpose (R^T) into a world XZ slope.
+  // near, uPbrOn and the grass gate all multiply the strength, so N is exactly (0, 1, 0) whenever the
+  // maps are off, the point is far away, or grass covers it — zero aliasing, zero harsh relief there.
+  vec2 nXZ = mix(mix(vec2(dirtN1.x, -dirtN1.y), mat2(.8, .6, -.6, .8) * vec2(dirtN2.x, -dirtN2.y), .5),
+                 mat2(.966, .259, -.259, .966) * vec2(paverN.x, -paverN.y), pvMix) *
+             (near * uPbrOn * (1. - gn) * .55);
+  vec3 N = normalize(vec3(nXZ.x, 1., nXZ.y));
   if (d < 320.) {
     // the photograph keeps the detail, the winter base albedo keeps the brightness: re-tint the blend
     // by lu against its own luminance and a warm earth colour, so it fades into the Sentinel-2 tone
@@ -71,7 +84,7 @@ void main() {
   }
   a *= mix(1., .80 + .40 * q.g, (1. - smoothstep(60., 260., d)) * .5);
   if (max(abs(vP.x - 10000.), abs(vP.z - 3000.)) > 36000.) { a = vec3(.10, .115, .06); }
-  vec3 c = lit(a, vec3(0., 1., 0.), vP, ro, 0., .02, .92);
+  vec3 c = lit(a, N, vP, ro, 0., .02, .92);
   c += a * uNight * vec3(1., .62, .32) * .10 * smoothstep(.45, .75, n.g);
   gl_FragColor = vec4(c, 1.);
 }

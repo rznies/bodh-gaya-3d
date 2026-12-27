@@ -149,6 +149,8 @@ export const mods = {
           footY: 3.6, // WO-026: sunk 0.9 m into the pedestal top (4.5 m) so the rounded stone base never hovers on the rim
           targetHeight: 21.4, // total monument height = 3.6 + 21.4 = 25.0 m, unchanged
           rotY: Math.PI / 2, // glTF +Z faces east (+X) toward the approach plaza
+          uplightHeight: 26.0, // WO-047: dusk uplight scaled to the 25 m statue, so the head never blows out
+          uplightStrength: 0.42,
           onReady: () => (buddhaGlbReady = true),
         });
       } catch (e) {

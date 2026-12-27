@@ -72,6 +72,14 @@ See [`RESEARCH_FINDINGS.md`](RESEARCH_FINDINGS.md) for verified builder patterns
 - [x] **Wired + `U` Activities + `CITY.bare` corridor clearing** (`WO-041`, `#39`): added **Walk the Seven Weeks**, **Mahabodhi Corridor (Dusk)**, and **Muchalinda Naga Buddha** in `activities.js`; raw courtyard spawn in `street-mode.js`; `CITY.bare` clears trees over the East Corridor.
 - [x] **Clear the 2 tiny Overture auto-houses inside East Corridor + sync all 5 stale `[790, 330]` pond refs** (`WO-042`, `#41`; `WO-043`, `#42`) — East Corridor lane now 100% open and verified at dusk (`19:18`)!
 
+#### Tier 4B: Audit Quick-Wins Blitz — **DONE (`WO-042`–`WO-044`, Spec `#40`)**
+- [x] Sync stale Muchalinda refs, clear East Corridor auto-houses & Great Buddha × Daijokyo overlap (`0` overlaps across 23 `PLOTS`), guard `sim.js` 22 s override, Bihar `TUK` palette, `lotuses.js` `moving()`, bump thud, mute, `lang="hi"`, Devanagari boot font, `dialog#about`, Driver Stats UI.
+
+#### Tier 4C: Ground-Level Realism & Feel — **DONE (`WO-045`–`WO-047`, Spec `#44`)**
+- [x] **Bilingual archway sign, corridor shadows & BR-02 BG rickshaw polish** (`WO-045`, `#45`): Devanagari + English `CanvasTexture` (`महाबोधि मंदिर · MAHABODHI TEMPLE · UNESCO`) on both archway faces, corridor static sun shadows, `BR-02 BG 1056` yellow commercial plate, spinning wheels w/ crossed lug bars, steering front fork/wheel, dusk headlight cone beam, soft ground contact-shadow AO blob, `isMuted` footsteps wiring & Drive-only `triggerHorn()`.
+- [x] **Muchalinda depth (`WL = -1.6`), shrine shadows & Rapier landmark/ramp colliders** (`WO-046`, `#46`): island plinth base `-2.0`, 8 ghat steps descending into `-1.65`, 18 floating lotuses flush at `-1.59..-1.44`, static sun shadows for stone + gilt shrines, `makeRampBox()` + `addStaticRamp()` + 15 `STATIC_COLLIDERS` (`physics.test.mjs` **18/18 pass**).
+- [x] **CC0 PBR ground normal maps, wet-asphalt rain sheen & Great Buddha uplight** (`WO-047`, `#47`): Poly Haven 1K `dirt_nor.jpg` + `paver_nor.jpg` (branchless top-level `texture2D`, inverse-rotated tangent normals), inverted `uWet` rain sheen fixed (`LAMP_GLINT` + `ROAD_FS` verified live in Rain at dusk!), parameterized `uplightHeight`/`uplightStrength` in `glb.js` (`greatBuddhaGlb` tuned to `26.0 / 0.42`).
+
 #### Tier 3C: Pinnacle Showcase *(optional, ~2–4 weeks)*
 - [ ] **Hero 3DGS `.spz` precinct** via `sparkjsdev/spark` (WebGL2, inside existing Three.js scene) paired with invisible Rapier collision mesh — only for Mahabodhi inner courtyard / Great Buddha plaza from legally captured multi-angle video or open scans.
 - [ ] **Opt-in WebGPU/TSL branch** (`@takram/three-atmosphere` + `@takram/three-clouds`, wet-road puddle SSR, parallax interior windows) only after Tier 2 ships.

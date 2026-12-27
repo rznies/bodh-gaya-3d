@@ -8,9 +8,10 @@
 // these shaders (the Windows ANGLE rule); the only branch is the viewer-facing normal ternary both files use.
 // Geometry is baked directly in scene world space (x = east, y = up, z = -north) and merged into THREE meshes —
 // opaque stone/brick/foliage and gilt bronze via the aCol vertex colour, plus one warm emissive mesh for every
-// butter-lamp flame and lantern — added to scene only, never shadowScene. updateMahabodhiComplex(dt, eye) advances
-// one shared uTime clock for the subtle butter-lamp flicker and hides the whole complex past 1400 m from the
-// Mahabodhi Temple.
+// butter-lamp flame and lantern. WO-046 (Tier 4C): the stone and gilt meshes also stand in shadowScene as
+// depth-only sun-shadow casters sharing their geometry (the lamp flames stay out). updateMahabodhiComplex(dt, eye)
+// advances one shared uTime clock for the subtle butter-lamp flicker and hides the whole complex past 1400 m
+// from the Mahabodhi Temple.
 //
 // Coordinates: the Mahabodhi Temple centre is map (787.8, -232.6) -> scene (787.8, 0, 232.6); "local" below is the
 // page.js landmark frame (metres from that centre, z = -north), so world = (787.8 + lx, 232.6 + lz). The central
@@ -23,7 +24,7 @@
 // Exports (wired into mods.* in page.js by the architect): initMahabodhiComplex(), updateMahabodhiComplex(dt, eye).
 
 import * as THREE from 'three';
-import { mat, scene } from '../../engine.js';
+import { mat, scene, shadowScene, shadowsDirty } from '../../engine.js';
 import { COMMON } from '../../glsl.js';
 
 const TX = 787.8, // Mahabodhi Temple centre, scene x (east)
@@ -662,11 +663,13 @@ const week6 = (B) => {
   const px = POND[0],
     pz = POND[1],
     F = frame(px, pz, Math.PI); // the Buddha faces north (-z), back toward the Mahabodhi Temple
-  // the carved circular grey-sandstone stepped water plinth, r = 4.6 m, y = -0.5..1.8
+  // the carved circular grey-sandstone stepped water plinth, r = 4.6 m, y = -2.0..1.8: the base course reaches
+  // below the real stenciled water plane (engine.js WL = -1.6), so the island rises solidly out of the water
+  // with no air gap from low angles; the upper steps and the Buddha height are unchanged
   B.stone.ink(GREY);
   B.stone.loft(
     [
-      [4.6, -0.5],
+      [4.6, -2.0],
       [4.6, 0.3],
     ],
     16,
@@ -831,35 +834,39 @@ const week6 = (B) => {
     }
     tube(B.gold, rings, 6);
   }
-  // the north-bank ghat: a landing and five sandstone treads descending across scene z ~324..330 into the
-  // water at the pond's real north bank edge (the surveyed waterline lies at z ~325.8), with the low twin lantern piers
+  // the north-bank ghat (WO-046): a landing whose foundation reaches below the real water plane (WL = -1.6) and
+  // eight sandstone treads descending from y = +0.55 right into the water at y = -1.65 across scene
+  // z = 327.0..331.4, at the pond's real north bank edge (the surveyed waterline lies at z ~325.8), with the low
+  // twin lantern piers
   B.stone.ink(STONE);
-  B.stone.box(px, 0.175, 325.7, 2.2, 0.375, 1.3);
-  for (let k = 0; k < 5; k++) {
-    const top = 0.55 - (k + 1) * 0.16;
+  B.stone.box(px, -0.675, 325.7, 2.2, 1.225, 1.3); // landing foundation y = -1.9..+0.55
+  for (let k = 0; k < 8; k++) {
+    const top = 0.55 - (k + 1) * 0.275;
     B.stone.ink(k % 2 ? STONE : STONE_D);
-    B.stone.box(px, (top - 0.6) / 2, 327.0 + (k + 0.5) * 0.6, 1.8, (top + 0.6) / 2, 0.32);
+    B.stone.box(px, (top - 2.0) / 2, 327.0 + (k + 0.5) * 0.55, 1.8, (top + 2.0) / 2, 0.295); // foundation bottom -2.0
   }
   for (const s of [-1, 1]) {
     const lx = px + s * 2.6;
     B.stone.ink(STONE);
-    B.stone.box(lx, 0.35, 326.5, 0.28, 0.65, 0.28);
+    B.stone.box(lx, -0.45, 326.5, 0.28, 1.45, 0.28); // pier base y = -1.9..1.0
     B.stone.box(lx, 1.07, 326.5, 0.36, 0.07, 0.36);
     B.lamp.ink(LANTERN);
     B.lamp.box(lx, 1.36, 326.5, 0.2, 0.22, 0.2);
     B.stone.ink(STONE);
     B.stone.box(lx, 1.63, 326.5, 0.26, 0.05, 0.26);
   }
-  // the festive single ring of floating pink/white lotus blossoms around the plinth, on the water at y = 0.04
+  // the festive single ring of floating pink/white lotus blossoms around the plinth (WO-046), sitting flush on
+  // the real stenciled water plane WL = -1.6: a slightly wider leaf-pad base at -1.59 with the blossom bud
+  // resting right on the water, tips at -1.44
   for (let i = 0; i < 18; i++) {
     const a = (i / 18) * Math.PI * 2;
     B.stone.ink(i % 2 ? PINK : BLOSSOM);
     B.stone.loft(
       [
-        [0.14, 0.04],
-        [0.2, 0.1],
-        [0.11, 0.15],
-        [0, 0.17],
+        [0.18, -1.59],
+        [0.24, -1.53],
+        [0.13, -1.46],
+        [0, -1.44],
       ],
       6,
       px + Math.cos(a) * 6.2,
@@ -1064,11 +1071,20 @@ const stoneMaterial = () => (stoneMat ??= mat(VS, COMMON + STONE_FS, {}, { side:
 const goldMaterial = () => (goldMat ??= mat(VS, COMMON + GOLD_FS, {}, { side: 2 }));
 const lampMaterial = () => (lampMat ??= mat(VS, COMMON + LAMP_FS, { uTime: clock.uTime }, { side: 2 }));
 
+// WO-046 (Tier 4C): sun shadows. js/engine.js keeps its DEPTH fragment shader private; a shadow map never looks
+// at colour, so the same one line serves (the glb.js pattern). Geometry is baked in world space and every mesh
+// stands at the origin, so this vertex shader serves the shadow cameras as-is.
+const DEPTH_FS = 'void main(){gl_FragColor=vec4(1.);}';
+const SHADOW_VS = 'void main(){gl_Position=projectionMatrix*viewMatrix*vec4(position,1.);}';
+let depthMat = null;
+const depthMaterial = () => (depthMat ??= mat(SHADOW_VS, DEPTH_FS, {}, { side: 2 }));
+
 // ---- the three merged meshes, baked in world space and standing at the origin ----
 
-const meshes = [];
+const meshes = [],
+  casters = [];
 const addMesh = (b, material, name) => {
-  if (!b.p.length) return;
+  if (!b.p.length) return null;
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(b.p, 3));
   g.setAttribute('normal', new THREE.Float32BufferAttribute(b.n, 3));
@@ -1077,8 +1093,18 @@ const addMesh = (b, material, name) => {
   const m = new THREE.Mesh(g, material);
   m.name = name;
   m.matrixAutoUpdate = false;
-  scene.add(m); // scene only, never shadowScene
+  scene.add(m);
   meshes.push(m);
+  return m;
+};
+
+// a depth-only sun-shadow caster sharing the visible mesh's geometry (WO-046); hidden with the complex
+const addCaster = (mesh, name) => {
+  const m = new THREE.Mesh(mesh.geometry, depthMaterial());
+  m.name = name;
+  m.matrixAutoUpdate = false;
+  shadowScene.add(m);
+  casters.push(m);
 };
 
 let built = false;
@@ -1094,16 +1120,25 @@ export function initMahabodhiComplex() {
   week6(B);
   week7(B);
   eastGate(B);
-  addMesh(B.stone, stoneMaterial(), 'mahabodhi complex: stone & brick');
-  addMesh(B.gold, goldMaterial(), 'mahabodhi complex: gilt bronze');
-  addMesh(B.lamp, lampMaterial(), 'mahabodhi complex: butter lamps');
+  const stone = addMesh(B.stone, stoneMaterial(), 'mahabodhi complex: stone & brick');
+  const gold = addMesh(B.gold, goldMaterial(), 'mahabodhi complex: gilt bronze');
+  addMesh(B.lamp, lampMaterial(), 'mahabodhi complex: butter lamps'); // the flames stay out of shadowScene
+  if (stone) addCaster(stone, 'mahabodhi complex: stone shadow');
+  if (gold) addCaster(gold, 'mahabodhi complex: gold shadow');
+  if (casters.length) shadowsDirty();
 }
 
 // Advances the shared flicker clock softly and hides the whole complex once the eye is past CULL metres from
 // the Mahabodhi Temple, so distant horizon shots stay clean and fast.
+let lastVis = null;
 export function updateMahabodhiComplex(dt, eye) {
   clock.uTime.value += dt || 0;
   if (!eye || !meshes.length) return;
   const vis = Math.hypot(eye.x - TX, eye.y - 8, eye.z - TZ) < CULL;
+  if (vis !== lastVis) {
+    lastVis = vis;
+    if (casters.length) shadowsDirty(); // a stale shadow map must not keep the hidden complex's shadow
+  }
   for (const m of meshes) m.visible = vis;
+  for (const m of casters) m.visible = vis;
 }
