@@ -21,6 +21,13 @@ export const S = 1250,
   GX = CITY.grid.x,
   GY = CITY.grid.y; // cell size and grid origin (metres east/north of the local origin)
 const v = (x) => ({ value: x });
+// 1x1 stand-ins for the CC0 PBR ground textures (WO-014): white albedo, 0.85 roughness. They carry
+// frame 1 while data/pbr/*.jpg loads; uPbrOn stays 0 until all four arrive, so they never show.
+const pbrStand = (g) => {
+  const t = new THREE.DataTexture(new Uint8Array([g, g, g, 255]), 1, 1);
+  t.needsUpdate = true;
+  return t;
+};
 export const G = {
   uCam: v(new V3()),
   uSun: v(new V3(0.4, 0.7, 0.3).normalize()),
@@ -56,6 +63,12 @@ export const G = {
   uEye: v(new V3()),
   uFace: v(new V3()),
   uWake: v(Array.from({ length: 8 }, () => new V4())),
+  // CC0 1K PBR ground detail (Poly Haven, data/pbr/): shared with every material through mat()
+  tDirtCol: v(pbrStand(255)),
+  tDirtRgh: v(pbrStand(217)), // 0.85
+  tPaverCol: v(pbrStand(255)),
+  tPaverRgh: v(pbrStand(217)),
+  uPbrOn: v(0),
 };
 const ZERO = v(new V3());
 export let renderer, scene, shadowScene, camera;
@@ -1908,6 +1921,7 @@ export async function init(canvas, small) {
   for (const k of index.quad || []) quad.add(k);
   for (const k of index.wet || []) wet.add(k);
   most = small || !Q.mirror ? 2 : Math.max(2, Math.min(4, (navigator.hardwareConcurrency || 4) - 1));
+  loadPbrGround(); // lazy: the stand-ins render frame 1, the JPGs swap in when all four are ready
 }
 // ---- landmarks and the ordinary temples ----
 const LMF = COMMON + LM_FS,
@@ -2077,6 +2091,41 @@ const earth = () => {
   t.needsUpdate = true;
   return t;
 };
+// CC0 1K PBR ground textures (Poly Haven, data/pbr/, WO-014). Lazy: the 1x1 stand-ins in G render
+// from frame 1 and the JPGs swap in only when all four load cleanly; a city without data/pbr/
+// keeps uPbrOn at 0 and its ground exactly as it was.
+function loadPbrGround() {
+  const an = Math.min(4, renderer.capabilities.getMaxAnisotropy()),
+    loader = new THREE.TextureLoader(),
+    load = (url, srgb) =>
+      new Promise((ok, no) =>
+        loader.load(
+          url,
+          (t) => {
+            t.wrapS = t.wrapT = THREE.RepeatWrapping;
+            t.anisotropy = an;
+            if (srgb) t.colorSpace = THREE.SRGBColorSpace; // decoded on the card (SRGB8_ALPHA8), no pow(2.2) in the shader
+            ok(t);
+          },
+          undefined,
+          () => no(new Error(url)),
+        ),
+      );
+  Promise.all([
+    load('data/pbr/dirt_col.jpg', true),
+    load('data/pbr/dirt_rgh.jpg', false),
+    load('data/pbr/paver_col.jpg', true),
+    load('data/pbr/paver_rgh.jpg', false),
+  ])
+    .then(([dc, dr, pc, pr]) => {
+      G.tDirtCol.value = dc;
+      G.tDirtRgh.value = dr;
+      G.tPaverCol.value = pc;
+      G.tPaverRgh.value = pr;
+      G.uPbrOn.value = 1;
+    })
+    .catch((e) => console.warn('PBR ground stays off:', e.message));
+}
 export function ground(list) {
   for (const [picture, x, z, w, h, ro] of list) {
     if (!picture && ro) continue;

@@ -21,6 +21,8 @@ export const GROUND_FS =
   HERO_CUT +
   `
 uniform sampler2D tGround, tPhoto;
+uniform sampler2D tDirtCol, tDirtRgh, tPaverCol, tPaverRgh;  // CC0 1K PBR ground (Poly Haven, data/pbr/)
+uniform float uPbrOn;  // 1 once all four JPGs have loaded; 0 renders the plain photograph
 uniform vec4 uGr, uPh;
 varying vec3 vP;
 void main() {
@@ -44,24 +46,32 @@ void main() {
   a = mix(a, lu * vec3(1.06, 1., .90), smoothstep(-.05, .30, (a.b - a.r) / (lu + .01)) * .85);
   a = mix(a, vec3(.17, .162, .148) * (.72 + .5 * m.g),
           smoothstep(.115, .035, lu) * (1. - gn) * (uPh.w > .5 ? .62 : .85));
+  // CC0 PBR ground near the eye (WO-014): packed dusty earth at two rotated scales against rotated
+  // pavers. Every sample and derivative stays at top level, outside all branches (Windows/Direct3D
+  // lays out a branch that holds them all at once); uPbrOn = 0 until the JPGs load, so the 1x1
+  // stand-ins never show and cities without data/pbr/ render exactly as before.
+  float px = max(length(dFdx(vP.xz)), length(dFdy(vP.xz))) * .8 + 1e-3, near = 1. - smoothstep(90., 300., d);
+  vec2 uvD1 = vP.xz * .14, uvD2 = mat2(.8, -.6, .6, .8) * vP.xz * .047,
+    uvP = mat2(.966, -.259, .259, .966) * vP.xz * .22;
+  vec3 dirtC = mix(texture2D(tDirtCol, uvD1).rgb, texture2D(tDirtCol, uvD2).rgb, .5),
+    paverC = texture2D(tPaverCol, uvP).rgb;
+  float dirtR = mix(texture2D(tDirtRgh, uvD1).r, texture2D(tDirtRgh, uvD2).r, .5),
+    paverR = texture2D(tPaverRgh, uvP).r,
+    pvMix = smoothstep(.3, .7, n.r * .6 + m.g * .4),  // macro noise: dusty earth vs weathered pavers
+    ro = mix(.92, clamp(mix(dirtR, paverR, pvMix), .55, .96), near * uPbrOn * (1. - gn));
   if (d < 320.) {
-    // near the eye the photograph is only a stain on real paving: each patch of town has its own
-    float px = max(length(dFdx(vP.xz)), length(dFdy(vP.xz))) * .8 + 1e-3, near = 1. - smoothstep(90., 300., d);
-    vec2 r = mat2(.966, -.259, .259, .966) * vP.xz, plot = floor((r + (m.rg - .5) * 5.) / 21.);
-    float h = h21(plot), sz = h < .35 ? .4 : h < .6 ? .6 : h < .8 ? 3. : 1.2;
-    vec2 t = r / sz;
-    t.x += .5 * mod(floor(t.y), 2.) * step(.35, h) * step(h, .6);
-    float ln = max(pulse(t.x, 0., .022 / sz, px / sz), pulse(t.y, 0., .022 / sz, px / sz));
-    float id = mix(h21(floor(t)), .5, smoothstep(.25, .7, px / sz));
-    vec3 pave = vec3(dot(a, vec3(.3, .55, .15))) * mix(vec3(1.05, 1., .92), vec3(1.16, .96, .84), step(.85, h));
-    a = mix(a, mix(a, pave, .6) * (.74 + .42 * id) * (1. - .45 * ln), (1. - gn) * near);
+    // the photograph keeps the detail, the winter base albedo keeps the brightness: re-tint the blend
+    // by lu against its own luminance and a warm earth colour, so it fades into the Sentinel-2 tone
+    vec3 pbr = mix(dirtC, paverC, pvMix);
+    pbr *= clamp(lu / (dot(pbr, vec3(.3, .55, .15)) + .05), .35, 2.5) * vec3(1.18, 1.03, .80);
+    a = mix(a, pbr, near * uPbrOn * (1. - gn));
     a *= mix(1., .80 + .40 * mix(q.a, .5, smoothstep(.01, .05, px)), near);  // grain
     a *= 1. - .30 * near * smoothstep(.45, .85, m.b * .6 + q.g * .4) * (1. - gn);
     a = mix(a, a * (.45 + 1.1 * q.a * (.6 + .8 * q.g)), gn * near);  // grass
   }
   a *= mix(1., .80 + .40 * q.g, (1. - smoothstep(60., 260., d)) * .5);
   if (max(abs(vP.x - 10000.), abs(vP.z - 3000.)) > 36000.) { a = vec3(.10, .115, .06); }
-  vec3 c = lit(a, vec3(0., 1., 0.), vP, .95, 0., .02, .92);
+  vec3 c = lit(a, vec3(0., 1., 0.), vP, ro, 0., .02, .92);
   c += a * uNight * vec3(1., .62, .32) * .10 * smoothstep(.45, .75, n.g);
   gl_FragColor = vec4(c, 1.);
 }

@@ -32,13 +32,19 @@ See [`RESEARCH_FINDINGS.md`](RESEARCH_FINDINGS.md) for verified builder patterns
 - [x] **`glb.js` full PBR upgrade** (`WO-010`, `8074b06`, `#5`) — screen-space `dFdx`/`dFdy` TBN normal mapping + ORM metallic/roughness decoding verified on Mahabodhi day/dusk GPU checks.
 - [x] **Winter `Nov–Mar` Sentinel-2 ground rebuild** (`WO-012`, `cc4b4e8`, `#7`).
 
-#### Tier 2: Street-Level Photorealism & Physics *(~1–2 weeks)*
-- [ ] **CC0 PBR ground blend** (`ambientcg-com` / `polyhaven-com` 2K packed dust, worn asphalt, cracked sandstone pavers, brick rubble, grass tufts replacing the 21 m synthetic grid in `js/shade/ground.js`; Sentinel-2 used only as low-frequency tint).
-- [ ] **South Asian building shader & rooftops** (painted street-facing fronts, bare brick + grey RCC slab bands + rain streaks on side/rear walls, ribbed rolling shutters, tin/cloth awnings, instanced black water tanks, rebar stubs, dish antennas, wind-animated Tibetan prayer flags).
+#### Tier 2: Street-Level Photorealism & Physics
+##### Tier 2A: Visual Realism & Atmosphere — **DONE (`WO-013`–`WO-017`, Spec `#8`)**
+- [x] **Tier 1 QA polish + non-Latin monasteries** (`WO-013`, `a401322`, `#9`): Falgu hyacinth/pier removed, gold Mahabodhi finial tint verified, `data/shops.json` now `742` real Shops (`74` monasteries!), 35/35 Python tests green.
+- [x] **CC0 PBR ground blend** (`WO-014`, `#10`): Poly Haven 1K `sandy_gravel_02` + `concrete_pavers` replacing the 21 m synthetic grid in `js/shade/ground.js` (top-level `texture2D`, verified visually).
+- [x] **Weathered Bihar walls & Indian street props** (`WO-015`, `bbec39e`, `#11`): zero Bangkok `'fridge'` coolers in `OUTSIDE`, Bihar-gated warm ochre/terracotta plaster + `sunbake()` wall-foot dust & slab bands.
+- [x] **Live Open-Meteo weather + procedural temple bells** (`WO-016`, `d84e36d`, `#12`): key-free weather sync (9/9 unit tests green, skipped on `?still`/`?w=`) + 3-partial bronze bell chimes within 550 m of sacred spots.
+- [x] **Dungeshwari (Pragbodhi) NE horizon hills** (`WO-017`, `b83dd50`, `#13`): 140 m main ridge + 95 m northern spur verified NE across the Falgu Sandbar.
+
+##### Tier 2B: Physics, Roads & Ground Modes *(next wave)*
 - [ ] **Clipped road junctions & Indian street furniture** (`polygon-clipping` raised sidewalks & curb returns, dusty unpaved Bihari shoulders via HeiGIT/OSM surface tags, zebra crossings, concrete electric poles + sagging black catenary wires, chai stalls, barricades, solar lamps, parked bikes/e-rickshaws).
 - [ ] **Rapier WASM physics + 3 playable modes** (streaming static colliders near player: **Walk** at 1.65 m eye height, **Drive** auto-rickshaw/bike with suspension & horn, **Fly** existing `BR-02 BG` hovering auto-rickshaw).
-- [ ] **Living atmosphere & spatial audio** (live `open-meteo-com` weather toggle, shared wind vector for flags/leaves/incense/dust, CC0 spatial Web Audio from `bigsoundbank-com` + procedural temple bells/chanting/traffic/footsteps).
-- [ ] **Dungeshwari (Pragbodhi) horizon hills** + carved 2–3 m river bed depression + deeper ~5 m Mahabodhi sunken courtyard stairs.
+- [ ] **4 unmapped OSM monasteries + CC0 Pala Buddha test** for Great Buddha Statue.
+- [ ] **Deeper ~5 m Mahabodhi sunken courtyard stairs & carved 2–3 m river bank drop**.
 
 #### Tier 3: Pinnacle Showcase *(optional, ~2–4 weeks)*
 - [ ] **Hero 3DGS `.spz` precinct** via `sparkjsdev/spark` (WebGL2, inside existing Three.js scene) paired with invisible Rapier collision mesh — only for Mahabodhi inner courtyard / Great Buddha plaza from legally captured multi-angle video or open scans.
