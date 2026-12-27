@@ -112,11 +112,13 @@ vec3 street(float c, float fl, out vec3 em) {
     float rd = length(c0), px = max(fu, fs);
     a = mix(a, vec3(.055, .053, .05) * (.8 + .5 * pulse(rd / .1, 0., .4, px / .1)), near * step(h, .55) * smoothstep(.38 + px, .38, rd));
     worn = mix(1., smoothstep(.80, .55, m.g * .5 + q.g * .5), near * .8);
-    // dust along the kerb, and the kerb stones themselves, painted on main roads
-    a *= 1. - .35 * near * smoothstep(hw - 1.1, hw - .2, abs(u)) * m.r;
+    // dust along the kerb, and the kerb stones themselves: weathered Bihar sandstone, ochre and dusty lime-white, not bright Bangkok paint
+    float dust = near * smoothstep(hw - 1.3, hw - .15, abs(u));
+    a *= 1. - .32 * dust * m.r;
+    a = mix(a, vec3(.36, .29, .19) * (.75 + .45 * q.r), dust * .28 * (.35 + .65 * m.g));
     float k = smoothstep(hw - .20 - fu, hw - .20, abs(u));
-    vec3 kc = vec3(.40, .39, .36);
-    if (c < 3.5 && c > 1.5) kc = mix(h11(floor(s / 130.) + w) < .55 ? vec3(.46, .03, .025) : vec3(.60, .38, .02), vec3(.60, .59, .56), pulse(s / 2., 0., .5, fs / 2.));
+    vec3 kc = vec3(.41, .37, .32);
+    if (c < 3.5 && c > 1.5) kc = mix(h11(floor(s / 130.) + w) < .55 ? vec3(.40, .18, .10) : vec3(.48, .36, .18), vec3(.50, .47, .41), pulse(s / 2., 0., .5, fs / 2.));
     a = mix(a, kc * (.7 + .5 * q.r), k * near * step(1.5, c) * step(c, 5.5));
   }
   float edge = smoothstep(.10 + fu, .06, abs(abs(u) - (hw - .35))) * min(1., .16 / fu);
@@ -222,10 +224,12 @@ void main() {
   t.y += .5 * mod(floor(t.x), 2.) * step(.4, h);
   float ln = max(pulse(t.x, 0., .035, fu / sz), pulse(t.y, 0., .035, fs / sz)), id = mix(h21(floor(t)), .5, smoothstep(.25, .7, max(fu, fs) / sz));
   float bar = pulse(t.y / 14., 0., h < .3 ? .14 : .25, fs / sz / 14.);
-  vec3 a = h < .3 ? mix(vec3(.235, .125, .095), vec3(.32, .295, .25), bar) : h < .75 ? vec3(.30, .29, .268) : mix(vec3(.36, .345, .315), vec3(.22, .215, .205), bar);
+  // WO-025: warmer dusty Bihar sandstone / aged brick-red / sandy concrete tones instead of cool Bangkok grey-pink tiles
+  vec3 a = h < .3 ? mix(vec3(.26, .13, .09), vec3(.37, .30, .21), bar) : h < .75 ? vec3(.34, .30, .235) : mix(vec3(.43, .37, .28), vec3(.27, .23, .185), bar);
   a *= (.68 + .42 * id) * (1. - .45 * ln) * (.75 + .5 * n.r) * (1. - .42 * smoothstep(.42, .86, m.g * .6 + q.g * .4));
   a *= .84 + .32 * mix(q.a, .5, smoothstep(.01, .05, fu));
-  a = mix(a, vec3(.40, .39, .36), smoothstep(.12 + fu, .12, hw - abs(u)));  // edging
+  a = mix(a, vec3(.43, .38, .30), smoothstep(.12 + fu, .12, hw - abs(u)));  // edging
+  a = mix(a, vec3(.47, .40, .29), smoothstep(.30 + fu, .02, hw - abs(u)) * .5);  // dusty outer edge, blending into the sandy gravel ground
   vec3 c = lit(a, vec3(0., 1., 0.), vP, .85, 0., .04, .9);
   c += a * lampPool(vP, u, s, hw - 1.6, vK.x, fs) * .7;
   gl_FragColor = vec4(c * al, al);

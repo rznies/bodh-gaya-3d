@@ -1,6 +1,7 @@
 // Streets outside the hero district: pavements beside the asphalt, street lamps, power poles with their cables, and a sprinkling of
 // stalls, scooters and pots, all worked out from the road ribbons of each cell as the eye comes near.
 import * as THREE from 'three';
+import { CITY } from '../city.js';
 import { cells, mat, scene, S, GX, GY } from '../engine.js';
 import { hooks, later } from '../hooks.js';
 import { boxes } from '../props.js';
@@ -12,6 +13,10 @@ import { cleared, paved } from '../extras/ground.js';
 import * as cables from './cables.js';
 
 const PAVE = [0, 3.4, 3.2, 2.8, 1.9, 1.1]; // pavement width by class of road
+// WO-025: Bodh Gaya already grows its own concrete electric poles, crossarms and sagging catenary wires along the
+// same town roads (js/extras/bodhgaya/poles.js, WO-020), so the Bangkok pole/tubeLight/trafo/cable chains must not
+// double up there; big roads keep their highway lamps and all other street life stays.
+const DESI = CITY.extras === 'bodhgaya';
 // centre lines of the flat roads of a cell, back out of its ribbons: { w, c, f, pts (plan metres), s0 (where its running length starts) }
 function lines(cell, D) {
   const { p, a } = D.g,
@@ -162,6 +167,7 @@ function furnish(cell, D, L) {
           if (clear(x, y)) put('lamp', x, y, lit > 0 ? t : t + Math.PI);
           continue;
         }
+        if (DESI) continue; // WO-020's Indian concrete poles + wires already line these roads; no Bangkok pole, tubeLight, trafo or cable chain here
         const [x, y, t] = along(l.pts, s, side * (l.w / 2 + 0.55));
         if (!clear(x, y) || !alone(x, y, 9)) {
           close();
