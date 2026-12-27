@@ -135,6 +135,12 @@ export const CITY = {
     ['chinese', 'Chinese Temple', 'चीनी मंदिर', 368.1, -176.0, 9, 290, 25, 12, 16.9, 'A Chinese temple with upturned eaves, red pillars and lanterns.', 22],
     ['vietnamese', 'Vien-Giak Vietnamese Temple', 'वियन गिआक वियतनामी मंदिर', 408.7, 49.5, 10, 310, -115, 12, 8.1, 'The Vien-Giak temple, with a multi-storey tower and tiled roofs, built by Vietnamese Buddhists.', 24],
     ['sujata', 'Sujata Stupa', 'सुजाता स्तूप', 2005.5, -29.2, 7, 270, -65, 15, 16.7, 'A circular brick stupa at Bakraur, where the village girl Sujata offered the Buddha rice pudding before his enlightenment.', 18],
+    ['burmese', 'Burmese Temple', 'बर्मी मठ', 1055.4, 363.9, 10, 260, -145, 14, 16.5, 'Myanmar Vihar: a stepped Burmese monastery with tiered gilded spire overlooking the eastern lanes toward the Mahabodhi Temple.', 22],
+    ['museum', 'Archaeological Museum', 'पुरातत्व संग्रहालय', 389.3, -348.2, 6, 220, 145, 18, 16.5, 'A colonial-era museum housing Pala-period sculptures, carved railings, and stone reliefs recovered from the Mahabodhi precinct.', 16],
+    ['shechen', 'Shechen Tibetan Temple', 'शेचेन तिब्बती मठ', 379.8, -76.6, 8, 250, 145, 17, 16.5, 'A Nyingma Tibetan monastery founded by Dilgo Khyentse Rinpoche, with a crimson-friezed prayer hall and Institute wing.', 20],
+    ['mongolian', 'Mongolian Temple', 'मंगोलियाई मठ', -131.6, -642.0, 9, 240, 145, 16, 16.5, 'A Mongolian Buddhist temple with tiered green roofs, upturned gold corners, and a crimson frieze.', 22],
+    ['amitabha', 'Amitabha Foundation Rotunda', 'अमिताभ ध्यान मंडप', 710.4, 226.2, 8, 230, 145, 18, 16.5, 'A 20-sided circular meditation hall topped by a saffron-gold dome and slender stupa spire.', 19],
+    ['kalachakra', 'Kalachakra Mandala Pavilion', 'कालचक्र मंडप', 898.6, -214.3, 4, 150, 145, 16, 16.5, 'An open six-pillar gilded pavilion sheltering a central mandala altar beside the Mahabodhi precinct.', 12],
   ],
   tour: ['mahabodhi', 'lotus-pond', 'chinese', 'royal-thai', 'bhutanese', 'indosan', 'great-buddha', 'tegar'],
 };

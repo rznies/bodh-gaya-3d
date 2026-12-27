@@ -5,7 +5,7 @@ const PLOTS = [
   [-225, -860, -155, -790], // Great Buddha Statue
   [112, -458, 161, -406], // Royal Thai Monastery
   [286, -548, 331, -513], // Kvula Boonchum Thai Temple
-  [-106, 518, -28, 592], // Tergar Monastery
+  [-109, 510, -28, 592], // Tergar Monastery, widened west and south to clear the courtyard slab (WO-007)
   [-108, -730, -67, -692], // Karma Temple
   [28, -772, 72, -728], // Indosan Nippon Japanese Temple
   [-176, -792, -116, -728], // Daijokyo Buddhist House and school
@@ -13,7 +13,7 @@ const PLOTS = [
   [347, -198, 389, -154], // Chinese Temple
   [380, 12, 444, 71], // Vien-Giak Vietnamese Temple, widened west, south and east (WO-005b)
   [1038, 350, 1073, 378], // Burmese Temple
-  [1966, -68, 2045, 10], // Sujata Stupa, Bakraur
+  [1964, -71, 2047, 12], // Sujata Stupa, Bakraur, widened on all four sides to clear the 40 m apron (WO-007)
   [365, -372, 414, -323], // Archaeological Museum (WO-006)
   [344, -95, 404, -26], // Shechen Tibetan Temple and Institute (WO-006)
   [-154, -665, -109, -619], // Mongolian Temple (WO-006)
