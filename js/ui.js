@@ -358,6 +358,7 @@ export function ui(C) {
       return bird.state.auto ? bird.steer() : bird.leave();
     }
     street?.leave?.(); // cancel any active or pending street mode so the bird takes the camera cleanly
+    hud?.closePassport?.(); // WO-044: the Passport drawer never floats over the flight
     endTour();
     C.stop();
     $('q')?.blur();
@@ -527,7 +528,7 @@ export function ui(C) {
     sel = 0,
     res = [];
   places.then((a) => (list = a));
-  const KIND = { b: 'Building', t: 'Temple', s: 'Station or pier', p: 'Park or grounds', d: 'District', l: 'Landmark' };
+  const KIND = { b: 'Building', t: 'Temple', s: 'Temple, monastery or stop', p: 'Park or grounds', d: 'District', l: 'Landmark' };
   const search = () => {
     const q = $('q').value.trim().toLowerCase();
     res = [];

@@ -6,7 +6,7 @@
 <title>Bodh Gaya in 3D</title>
 <meta name="description" content="An interactive 3D model of Bodh Gaya, Bihar, India in the browser. Over 31,000 real building footprints with satellite-derived heights, real roads, trees, and the Lilajan/Falgu River, plus hand-crafted landmarks including the Mahabodhi Temple complex, Great Buddha Statue, Sujata Stupa, and international monasteries.">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Kanit:wght@300;400;500;600&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Kanit:wght@300;400;500;600&family=Noto+Sans+Devanagari:wght@400;500&display=swap">
 <link rel="stylesheet" href="style.css">
 <link rel="preload" as="image" href="load.jpg" fetchpriority="high">
 <script type="importmap">{"imports":{"three":"./lib/three.module.min.js","rapier":"./lib/rapier/rapier.mjs"}}</script>
@@ -19,7 +19,7 @@
 
 <header>
   <h1 data-city="name">Bodh Gaya</h1>
-  <p id="where"><span id="whereName"></span> <span id="whereTh" lang="th"></span></p>
+  <p id="where"><span id="whereName"></span> <span id="whereTh" lang="hi"></span></p>
   <p id="fact"></p>
 </header>
 
@@ -41,8 +41,8 @@
     </div>
     <div id="sky" role="radiogroup" aria-label="Weather">
       <button type="button" role="radio" data-k="clear" aria-checked="false" tabindex="-1">Clear</button>
-      <button type="button" role="radio" data-k="haze" aria-checked="false" tabindex="-1">Haze</button>
-      <button type="button" role="radio" data-k="rain" aria-checked="true" tabindex="0">Rain</button>
+      <button type="button" role="radio" data-k="haze" aria-checked="true" tabindex="0">Haze</button>
+      <button type="button" role="radio" data-k="rain" aria-checked="false" tabindex="-1">Rain</button>
       <button type="button" role="radio" data-k="storm" aria-checked="false" tabindex="-1">Storm</button>
     </div>
     <div id="look" role="group" aria-label="Picture and sound">
@@ -65,12 +65,13 @@
 <dialog id="about">
   <h2 tabindex="-1" autofocus>What you are looking at</h2>
   <p>Every building is a real footprint standing at its real position. Heights come from surveys, listed heights and floor counts. Roads, temples, monasteries, shops and the Falgu River are mapped too.</p>
+  <p data-extras="bodhgaya">The Mahabodhi Temple Complex (UNESCO 1056 Seven Sacred Weeks), East Approach Corridor, Great Buddha Statue (CC0 Pala Buddha), and 16 national monasteries are hand-built at surveyed positions. Real shop names come from open Overture Places data, and streets use Rapier physics for walking and driving the BR-02 auto-rickshaw.</p>
   <p data-extras="bangkok">From Siam to Ploenchit every building was modelled on its own after two slanted satellite photos: its outline, height, roof and crown follow the photos. Fronts at street level could not be seen from above, so those are designed, and the shop names and adverts are invented.</p>
   <p data-extras="bangkok">Every stop of the tour was modelled one by one as well: temples, palace, bridges, famous towers, Chinatown, Lumphini Park, the weekend market, the stadium and the central station. Their plans and heights follow the satellite photos, maps and published figures. Their carving, tiles, colours and interiors are a careful guess, not a survey, and the signs in Chinatown carry invented names.</p>
   <p data-extras="bangkok">Elsewhere, facades and rooftop plant are generated, and so are the traffic, trains, boats, people, signs and weather everywhere. Across the old town, Siam, Dusit, Chatuchak and Ratchada the ground and roofs are a satellite photo. Around them, roof and ground texture is borrowed from that photo to match the real colours, and the far outskirts use a coarser satellite image. Where the photo was black and white, its colour was reconstructed.</p>
   <p data-extras="none" hidden>Facades and rooftop plant are generated, and so are the traffic, trains, boats, people, signs and weather. The ground is a satellite picture, sharper in the middle of the city than around it, and it is flat: hills are missing.</p>
   <h3>Keys</h3>
-  <p>F flies the auto-rickshaw: wheels folded flat, jets under the tail. The mouse steers, Space or W fires the jets, S dives, E lands on a roof, the right button looks around, Esc comes back to the map. On the map, W A S D move, Q and E turn, + and − zoom. H hides everything on the picture and M turns the sound on or off. A gamepad works too. G walks on foot (WASD move, Shift sprint, drag to look, Esc exits) and V drives a suspended auto-rickshaw (WASD drive, Space horn, drag to orbit, Esc exits).</p>
+  <p>F flies the auto-rickshaw: wheels folded flat, jets under the tail. The mouse steers, Space or W fires the jets, S dives, E lands on a roof, the right button looks around, Esc comes back to the map. On the map, W A S D move, Q and E turn, + and − zoom. H hides everything on the picture and M turns the sound on or off. A gamepad works too. G walks on foot (WASD move, Shift sprint, drag to look, Esc exits) and V drives a suspended auto-rickshaw (WASD drive, Space, B or H horn, drag to orbit, Esc exits). U opens the Activities menu, and the Pilgrim Passport pill at the bottom left tracks your stamped sacred sites, Golden Lotuses and auto-rickshaw fare records.</p>
   <h3>Sources</h3>
   <ul id="sources">
     <li>Renderer: three.js (MIT), earcut (ISC), Rapier (Apache-2.0)</li>

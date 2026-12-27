@@ -2,7 +2,7 @@
 
 Rolling snapshot (overwrite after each completed Work Order; keep concise).
 
-## Current state (2026-12-27 — Tier 1–3B + Tier 4A Mahabodhi Complex & Corridor COMPLETE!)
+## Current state (2026-12-28 — Tier 1–4A + Tier 4B Audit Quick-Wins COMPLETE!)
 - **Public repo:** `https://github.com/rznies/bodh-gaya-3d` (`origin`, branch `main-bodh-gaya` tracking `origin/main`).
 - **Skills & workflow LIVE:** 17 `mattpocock/skills` (MIT) installed in `.agents/skills/`, **GitHub Issues (`--repo rznies/bodh-gaya-3d` — ALWAYS pass `--repo` because bare `gh` resolves to `upstream`!)** via `docs/agents/issue-tracker.md`, single-context `GLOSSARY.md` + `docs/bodh-gaya/DECISIONS.md` (`ADR-001`–`ADR-009`) via `docs/agents/domain.md`, and full operating manual in [`docs/bodh-gaya/WORKFLOW.md`](WORKFLOW.md).
 - **Role split (HARD RULE — see [`WORKFLOW.md`](WORKFLOW.md#2-role-split-hard-rule)):**
@@ -42,17 +42,20 @@ Rolling snapshot (overwrite after each completed Work Order; keep concise).
     - `WO-039` (`5e50583`, `#37`): All 7 Sacred Weeks shrines (Vajrasana gilded rail & butter-lamps, Animeshlochana Chaitya, exact `16.2×1.15×0.9 m` Jewel Walk w/ 18 lotuses, Ratnaghar Chaitya, Ajapala pillar, Muchalinda 7-hooded Naga Buddha + ghat + 18 floating lotuses, Rajayatana tree shrine, 2 East pavilions; `8,217` tris, `3` draw calls).
     - `WO-040` (`ab44db8`, `#38`): Pedestrian East Approach Corridor (`east 864..936`: 14 pilgrim stalls, 4 barricades, `"MAHABODHI TEMPLE"` archway, 2 e-rickshaws + 2 bikes, 5 glowing lantern/marigold festoons, 24 bollards + 6 planters; `23,244` tris, `3` draw calls).
     - `WO-041` + `WO-041b` (`#39`): Wired both into `page.js`, added `Walk the Seven Weeks` / `Mahabodhi Corridor (Dusk)` / `Muchalinda Naga Buddha` in `activities.js`, raw courtyard spawn in `street-mode.js`, exact `water.parquet` `Muchalinda Sarovar` centroid **`(786.5, -370.9)`** + taller curved 7-hooded cobra arch, `CITY.bare` tree clearing over East Corridor.
-  - **Build & verification:** `npm run build` clean (`dist/js/main.js` `1.37 MB`); **`77/77` unit + WASM tests pass**; tight GPU close-ups **`good`** (`21 data files read`, 0 errors) — East Corridor day & dusk (`19:18`), Muchalinda 7-hooded Naga Buddha centered in open water, aerial dusk complex.
+  - **Tier 4B (`Spec #40` — Audit Quick-Wins Blitz from impartial `blendi/manhattan` comparison):**
+    - `WO-042` (`#41`): Synced stale `[790, 330]` Muchalinda refs (`passport.js`, `fares.js`, `fares.test.mjs`, `city.js`, `LANDMARKS.md`), shrank `ponds` north edge to `hh: 41` (ghat walkable!), cleared East Corridor auto-houses & Great Buddha × Daijokyo overlap (`ZERO OVERLAP` across 23 `PLOTS`), guarded `sim.js` 22 s override against `playerObs`, added Bihar `TUK` palette + Open-Meteo & Poly Haven credits.
+    - `WO-043` (`#42`): Wrapped `lotuses.js` in `moving()` (zero TAA trails), stopped active fare on Drive→Walk (`G`), guarded `H` horn to Drive only, added Web Audio traffic bump thud, respected `#snd` mute for engine/footsteps (`isMuted` option added), synced `STREET_KEEPOUT[2]` + tests.
+    - `WO-044` (`#43`): `lang="hi"` + `Noto Sans Devanagari` boot font, `Haze` default boot radio, Bodh Gaya `dialog#about` + Keys, `'Temple, monastery or stop'`, mutually exclusive Passport/Activities drawers, forwarded `raw`, and surfaced live **Driver Stats (`fares.getRecords()`)** inside Passport drawer.
+  - **Build & verification:** `npm run build` clean (`dist/js/main.js` `1.37 MB`); **`77/77` unit + WASM tests pass** (`1.12 s`); **East Corridor dusk (`19:18`) GPU check `good`** (`21 data files read`, 100% unobstructed glowing sandstone lane!).
 
-## Minor Backlog
-- Two small Overture auto-houses (`Handicraft Shop Bodhgaya` + blue-roof house behind it) stand inside the East Corridor paving — add a tight `PLOTS` rect in `ground.js` if desired to open the central lane completely.
-- Sync 3 legacy `[790, 330]` pond refs to `[786.5, 370.9]` (`street-mode.js:209`, `passport.js:30`, `street-mode.test.mjs:282`).
-- Minor polish: pressing `G` while driving switches directly to Walk without calling `leave()`; on narrow `683×604` width `#fareStrip` slightly kisses the final `"a"` in `"Bodh Gaya"`.
-- Pre-existing 21×2 m `PLOTS` overlap between Great Buddha `[-225,-860,-155,-790]` and Daijokyo `[-176,-792,-116,-728]` (from `HEAD`).
-- **Tier 3C:** Hero 3DGS `.spz` precinct (`sparkjsdev/spark`) or opt-in WebGPU/TSL branch (`@takram/three-atmosphere` + `@takram/three-clouds`).
+## Next High-ROI Backlog (from Auditor Report)
+- Real `CanvasTexture` lettering on `"MAHABODHI TEMPLE"` archway & `BR-02 BG` rickshaw plate + spinning wheels/steering fork/headlight beam + shadow casters for player rickshaw/key shrines.
+- Rapier landmark/stair colliders (East Gate ramp, perimeter walls, stalls) + align Muchalinda depth to `WL = -1.6`.
+- Road/river-drawing minimap + mobile touch controls for Walk/Drive; Poly Haven PBR normal maps on `ground.js` + fix inverted `uWet` rain glint in `road.js:48`.
+- Wire `isMuted` into `initStreetMode`'s `createFootsteps()` call; `to-pickup` boarding passenger NPC + Bodh Gaya birds/chanting soundscape; Settings/Quality drawer + adaptive DPR.
 
 ## Next Action (Start Here in a New Conversation)
-Explore at **`http://127.0.0.1:8000/`**: press **`U`** → **`Walk the Seven Weeks`**, **`Mahabodhi Corridor (Dusk)`**, and **`Muchalinda Naga Buddha`** — then choose whether to clear the 2 corridor auto-houses + sync the 3 pond refs, or explore **Tier 3C** (3DGS hero / WebGPU branch).
+Explore the wide-open glowing **East Approach Corridor** and **Muchalinda Naga Buddha** at **`http://127.0.0.1:8000/`**, then tackle the next Sprint (#5–#8 from the auditor report: real archway/plate text + shadows, Rapier stairs/wall colliders, road minimap + touch controls, PBR ground normals & wet rain reflections)!
 
 ## Milestone log
 - `2026-12-26`: Research, live coverage audit, ADRs, `AGENTS.md` + `docs/bodh-gaya/` created.
@@ -65,4 +68,5 @@ Explore at **`http://127.0.0.1:8000/`**: press **`U`** → **`Walk the Seven Wee
 - `2026-12-27`: **Playtest Bug-Fix Blitz:** `WO-027` `e6f4075`, `WO-029` `671d1e7`, `WO-028` `336d41c` (all verified via 14/14 tests, 6 close-up GPU shots, and live browser re-playtest).
 - `2026-12-27`: **Tier 3A (`Spec #25`):** `WO-030` `4f2e7b6`, `WO-031` `2a4a368`, `WO-032` `377a5d8`, `WO-033` + `WO-034` `667f6d1` (Pilgrim Passport, 12 Golden Lotuses, Prayer Flags, Sintex tanks, Drive juice, auto-collapse `#streetHud` + radar, Share/Photo).
 - `2026-12-27`: **Tier 3B (`Spec #31`):** `WO-035` `d46fc56`, `WO-036` `9babb26`, `WO-037` `5b6e397`, `WO-038` + `b/c/d` `ee1ffa3` (`U` Activities menu, Pilgrim Fare Shift, `#fareStrip` + `#farePin`, anti-ghost traffic, material footsteps).
-- `2026-12-27`: **Tier 4A (`Spec #36`):** `WO-039` `5e50583`, `WO-040` `ab44db8`, `WO-041` + `WO-041b` (UNESCO 1056 7 Sacred Weeks, Muchalinda 7-hooded Naga Buddha at exact `water.parquet` centroid, East Approach Corridor, pilgrim stalls, lantern festoons).
+- `2026-12-27`: **Tier 4A (`Spec #36`):** `WO-039` `5e50583`, `WO-040` `ab44db8`, `WO-041` + `WO-041b` `22293fb` (UNESCO 1056 7 Sacred Weeks, Muchalinda 7-hooded Naga Buddha at exact `water.parquet` centroid, East Approach Corridor, pilgrim stalls, lantern festoons).
+- `2026-12-28`: **Tier 4B (`Spec #40`):** `WO-042`–`WO-044` (Audit quick-wins: pond coords synced, East Corridor auto-houses cleared, 0 `PLOTS` overlaps, `sim.js` 22 s guard, Bihar `TUK`, `lotuses` `moving()`, bump thud, mute, `lang="hi"`, Devanagari font, Driver Stats UI).

@@ -46,7 +46,13 @@ export function initGameHud({
   const passport = mods.lotuses?.getPassport?.() ?? null;
   if (!passport) {
     console.warn('game-hud: mods.lotuses.getPassport() returned null — the HUD stays off');
-    return { update: () => {}, passport: null, toggleActivities: () => {}, activitiesOpen: () => false };
+    return {
+      update: () => {},
+      passport: null,
+      toggleActivities: () => {},
+      activitiesOpen: () => false,
+      closePassport: () => {}, // WO-044: ui.js's fly() calls this defensively
+    };
   }
 
   // ---- the street API: prefer what the mods registry exposes, fall back to the module directly ----
@@ -135,15 +141,19 @@ export function initGameHud({
   const pgWrap = el('div', null, 'pgWrap'),
     pgBar = el('i', 'pgBar'),
     pgText = el('p', 'pgText'),
+    driverStats = el('p', 'driverStats'), // WO-044: persistent Fare Records line under the progress bar
     spotList = el('ul', 'spotList'),
     lotusList = el('ul', 'lotusList'),
     resetBtn = el('button', 'passportReset', null, 'Reset progress');
   pgWrap.append(pgBar);
   resetBtn.type = 'button';
+  // inline styling: style.css is outside this ticket's allowed files
+  driverStats.style.cssText = 'margin:2px 0 10px;font-size:12px;letter-spacing:.02em;color:#ffd766;opacity:.9';
   drawer.append(
     dHead,
     pgWrap,
     pgText,
+    driverStats,
     el('h3', null, null, 'Sacred Sites'),
     spotList,
     el('h3', null, null, 'Golden Lotuses'),
@@ -153,12 +163,22 @@ export function initGameHud({
   body.append(drawer);
 
   let drawerOpen = false;
+  let menu = null; // WO-044: assigned in the WO-038 section below; drawer and menu are mutually exclusive
   const renderDrawer = () => {
     const st = passport.getState(),
       total = st.totalSpots + st.totalLotuses,
       done = st.visitedCount + st.lotusCount;
     pgBar.style.transform = `scaleX(${total ? done / total : 0})`;
     pgText.textContent = `${st.visitedCount} / ${st.totalSpots} sites stamped · ${st.lotusCount} / ${st.totalLotuses} lotuses found`;
+    // WO-044: the persistent Driver Stats line — saved fare records from the shift engine (fares.getRecords())
+    const rec = getFares?.()?.getRecords?.() ?? null;
+    if (!rec) driverStats.hidden = true;
+    else {
+      driverStats.hidden = false;
+      driverStats.textContent = rec.totalFares
+        ? `Auto-rickshaw: ₹${rec.totalRupees} earned · ${rec.totalFares} fare${rec.totalFares === 1 ? '' : 's'} · ${rec.cleanRides} clean · Best ${rec.bestComfort}%`
+        : 'Auto-rickshaw: ₹0 earned · no fares yet';
+    }
     spotList.replaceChildren(
       ...spotPts.map((s) => {
         const got = passport.hasSpot(s.id),
@@ -194,6 +214,7 @@ export function initGameHud({
     );
   };
   const openDrawer = () => {
+    menu?.close?.(); // WO-044: opening the Passport closes the Activities menu — mutually exclusive overlays
     drawerOpen = true;
     renderDrawer();
     drawer.hidden = false;
@@ -283,7 +304,7 @@ export function initGameHud({
         startDriveAt?.({ x: a.x, z: a.z, yaw: a.yaw });
         break;
       case 'walk-at':
-        startWalkAt?.({ x: a.x, z: a.z, yaw: a.yaw });
+        startWalkAt?.({ x: a.x, z: a.z, yaw: a.yaw, raw: !!a.raw }); // WO-044: forward the descriptor's raw flag
         break;
       case 'passport':
         openDrawer();
@@ -301,13 +322,18 @@ export function initGameHud({
     }
   };
 
-  const menu = createActivitiesMenu({
+  menu = createActivitiesMenu({
     onRun: runActivity,
     onClose: () => activitiesBtn.setAttribute('aria-expanded', 'false'),
   });
-  activitiesBtn.onclick = () => {
+  // WO-044: mutually exclusive overlays — opening the Activities menu closes the Passport drawer
+  const toggleActivities = () => {
+    if (!menu.isOpen()) closeDrawer();
     menu.toggle();
     activitiesBtn.setAttribute('aria-expanded', String(menu.isOpen()));
+  };
+  activitiesBtn.onclick = () => {
+    toggleActivities();
     activitiesBtn.blur();
   };
 
@@ -525,6 +551,7 @@ export function initGameHud({
       });
     } else if (e.type === 'bump') showToast(`Oof! Comfort -${e.penalty}%`, { gold: false, ms: 2200 });
     else if (e.type === 'timeout') showToast('Fare expired', { gold: false, ms: 2600 });
+    if (e.type === 'complete' && drawerOpen) renderDrawer(); // WO-044: keep the Driver Stats line live
   };
   const syncFares = () => {
     const f = getFares?.() ?? null;
@@ -606,7 +633,8 @@ export function initGameHud({
   return {
     update,
     passport,
-    toggleActivities: () => menu.toggle(), // WO-038: the U key in ui.js toggles through here
+    toggleActivities, // WO-038: the U key in ui.js toggles through here (WO-044: opening closes the drawer)
     activitiesOpen: () => menu.isOpen(),
+    closePassport: closeDrawer, // WO-044: ui.js's fly() closes the Passport drawer cleanly
   };
 }
