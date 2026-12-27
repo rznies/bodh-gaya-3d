@@ -299,7 +299,7 @@ export function ui(C) {
       stick.wake();
       return bird.state.auto ? bird.steer() : bird.leave();
     }
-    if (streetOn()) street.leave(); // the street yields the camera to the bird
+    street?.leave?.(); // cancel any active or pending street mode so the bird takes the camera cleanly
     endTour();
     C.stop();
     hint('');
@@ -435,8 +435,11 @@ export function ui(C) {
     else if (k === 'escape') {
       if (bare) strip(false);
       else if (streetOn()) street.leave();
-      else if (bird.flying?.()) bird.leave();
-      else if (touring) $('tour').click();
+      else {
+        street?.leave?.(); // also cancel any first-time WASM load still in flight
+        if (bird.flying?.()) bird.leave();
+        else if (touring) $('tour').click();
+      }
       wake();
     } else if (!steering()) wake();
   });
