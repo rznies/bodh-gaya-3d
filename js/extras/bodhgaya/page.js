@@ -9,6 +9,7 @@ import { initPrayerFlags, updatePrayerFlags } from './prayer-flags.js';
 import { initLotuses, updateLotuses, getPassport } from './lotuses.js';
 import { initMahabodhiComplex, updateMahabodhiComplex } from './mahabodhi-complex.js';
 import { initMahabodhiCorridor, updateMahabodhiCorridor } from './mahabodhi-corridor.js';
+import { initFareWorld, updateFareWorld } from './fare-world.js';
 import * as THREE from 'three';
 import { mat, scene } from '../../engine.js';
 import { COMMON } from '../../glsl.js';
@@ -220,6 +221,12 @@ export const mods = {
   mahabodhiCorridor: {
     init: initMahabodhiCorridor,
     update: updateMahabodhiCorridor,
+  },
+  // WO-053 (Tier 5A): the waiting & waving pilgrim NPCs at the eight fare pickup stands and the active
+  // drop-off golden beacon (fare-world.js) — driven by getFares() from street-mode.js.
+  fareWorld: {
+    init: initFareWorld,
+    update: updateFareWorld,
   },
 };
 

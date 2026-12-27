@@ -12,9 +12,11 @@ const { sin, cos, exp, max, min, hypot, random, PI, sqrt, pow } = Math,
   cl = (x, a = 0, b = 1) => max(a, min(b, x)),
   ss = (a, b, x) => ((x = cl((x - a) / (b - a))), x * x * (3 - 2 * x)),
   rnd = (a, b) => a + random() * (b - a);
+// WO-052: every voice added below is Bodh Gaya's own; this one gate keeps all other cities untouched.
+const DESI = CITY.extras === 'bodhgaya';
 export let playing = false,
   failed = false;
-export const probe = { an: null, level: {}, claps: 0, trains: 0, bells: 0 };
+export const probe = { an: null, level: {}, claps: 0, trains: 0, bells: 0, birds: 0 };
 let ctx, master, wet, bed, noise;
 let mods = null,
   vol = 0.8;
@@ -284,6 +286,36 @@ async function build() {
   await pause();
   v.frog = gain(0, bed);
   loop(buffer(9, frogs), filt('lowpass', 1100, 0.5, v.frog));
+  if (DESI) {
+    // WO-052: a warm chanting drone around the sacred places. Three detuned voices - root 108 Hz, its
+    // fifth, and a twin 0.4 Hz off for slow natural beating - softened at 680 Hz and fed through a
+    // resonant formant that a 0.11 Hz breath moves +/-110 Hz, so it swells like distant voices.
+    v.chant = gain(0, bed);
+    v.chantF = filt('bandpass', 420, 1.4, v.chant);
+    const soft = filt('lowpass', 680, 0.6, v.chantF);
+    for (const [type, f, a] of [
+      ['sawtooth', 108, 0.5],
+      ['triangle', 162, 0.32],
+      ['sawtooth', 108.4, 0.42],
+    ]) {
+      const o = ctx.createOscillator();
+      o.type = type;
+      o.frequency.value = f;
+      o.connect(gain(a, soft));
+      o.start();
+    }
+    const lfo = ctx.createOscillator();
+    lfo.type = 'sine';
+    lfo.frequency.value = 0.11;
+    lfo.connect(gain(110, v.chantF.frequency));
+    lfo.start();
+    v.chant.connect(gain(0.35, wet));
+    // WO-052: the pilgrim market murmur of the East Approach Corridor: looped pink noise through the
+    // voice band, panned slightly toward the corridor midpoint (898, 232.6) as the ear moves.
+    v.market = gain(0, bed);
+    v.marketP = pan(0, v.market);
+    loop(noise.pink, filt('bandpass', 520, 1.1, filt('highpass', 220, 0.5, v.marketP)));
+  }
 }
 let want = false,
   making = null; // it takes a second or two to build: a hasty second click waits for the same building, and its wish counts
@@ -420,6 +452,54 @@ export function bell(gain = 0.08) {
     g.gain.exponentialRampToValueAtTime(0.0001, t + dec);
     o.start(t);
     o.stop(t + dec + 0.05);
+  }
+}
+// WO-052: daylight birds, Bodh Gaya only. Mostly a small flock: two or three quick upward sine
+// whistles, gently panned, sent softly to the street and the reverb. Now and then a distant Indian
+// koel, "ku-oo": one warm sine rising ~950 -> ~1320 Hz over 0.42 s, mostly into the reverb so it
+// stays far away. No recording, like every sound here.
+function birdChirp() {
+  if (!DESI || !playing || !ctx) return;
+  probe.birds++;
+  const t = ctx.currentTime + 0.02;
+  if (random() < 0.7) {
+    const out = pan(rnd(-0.5, 0.5), master),
+      send = gain(0.3, wet),
+      n = 2 + ((random() * 2) | 0);
+    for (let i = 0; i < n; i++) {
+      const at = t + i * rnd(0.09, 0.17),
+        len = rnd(0.06, 0.11),
+        f = rnd(2200, 3800),
+        o = ctx.createOscillator(),
+        g = ctx.createGain();
+      o.type = 'sine';
+      o.frequency.setValueAtTime(f * rnd(0.9, 1), at);
+      o.frequency.exponentialRampToValueAtTime(f * rnd(1.15, 1.4), at + len);
+      o.connect(g);
+      g.connect(out);
+      g.connect(send);
+      g.gain.setValueAtTime(0, at);
+      g.gain.linearRampToValueAtTime(rnd(0.012, 0.028), at + len * 0.35);
+      g.gain.exponentialRampToValueAtTime(0.0001, at + len);
+      o.start(at);
+      o.stop(at + len + 0.02);
+    }
+  } else {
+    const o = ctx.createOscillator(),
+      g = ctx.createGain(),
+      len = 0.42;
+    o.type = 'sine';
+    o.frequency.setValueAtTime(rnd(930, 970), t);
+    o.frequency.exponentialRampToValueAtTime(rnd(1280, 1360), t + len);
+    o.connect(g);
+    g.connect(pan(rnd(-0.6, 0.6), master));
+    g.connect(gain(0.55, wet));
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(0.028, t + 0.08);
+    g.gain.setValueAtTime(0.028, t + len * 0.75);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + len + 0.14);
+    o.start(t);
+    o.stop(t + len + 0.16);
   }
 }
 // the tuk-tuk: a two-stroke that putters, and under it the breath of the jets
@@ -570,6 +650,7 @@ let sense = 0,
   nextCar = 2,
   nextTrain = 6,
   nextBell = 12,
+  nextBird = 5,
   R = { sum: 0, d: 1e9 },
   T = { sum: 0, d: 1e9 },
   W = 0,
@@ -584,6 +665,7 @@ export function update(dt, eye) {
   nextCar -= dt;
   nextTrain -= dt;
   nextBell -= dt;
+  if (DESI) nextBird -= dt;
   swell += dt;
   if ((sense -= dt) > 0) return;
   sense = 0.15;
@@ -643,6 +725,36 @@ export function update(dt, eye) {
         bell();
         break;
       }
+  }
+  // WO-052: birds in the daylight hours, faster among the trees; silent in heavy rain and high up
+  if (DESI && nextBird < 0) {
+    const rainHeavy = n.rain > 0.45;
+    if (E.hour >= 5.2 && E.hour <= 18.2 && !rainHeavy && y <= 220) {
+      nextBird = W > 6 ? rnd(3.5, 9.0) : rnd(10, 18);
+      birdChirp();
+    } else nextBird = 3;
+  }
+  // WO-052: the chanting drone near the sacred places and the corridor market murmur (Bodh Gaya only)
+  L.chant = 0;
+  L.market = 0;
+  if (DESI) {
+    let ds = 1e9;
+    for (const [x, z] of sacredSpots()) ds = min(ds, hypot(eye.x - x, eye.z - z));
+    const h = E.hour,
+      dawn = ss(4.4, 5.2, h) * (1 - ss(9.0, 10.4, h)),
+      dusk = ss(16.2, 17.2, h) * (1 - ss(21.5, 22.6, h)),
+      midday = ss(9.8, 11.2, h) * (1 - ss(15.8, 17.0, h)),
+      // tod peaks at dawn (05:00..09:00) and dusk (17:00..21:30), 0.35 at midday, 0.08 deep night
+      tod = max(0.08, max(dawn, dusk, 0.35 * midday));
+    L.chant = 0.022 * exp(-ds / 180) * exp(-y / 90) * (0.35 + 0.65 * tod);
+    if (v.chant) to(v.chant.gain, L.chant, 0.6);
+    const dm = hypot(eye.x - 898, eye.z - 232.6),
+      mTod = h >= 6 && h <= 22 ? 1 : 0;
+    L.market = 0.055 * exp(-dm / 110) * exp(-y / 55) * mTod * (1 - 0.7 * ss(0.2, 0.7, n.rain));
+    if (v.market) {
+      to(v.market.gain, L.market, 0.5);
+      if (v.marketP.pan) to(v.marketP.pan, side(898, 232.6) * 0.5, 0.5);
+    }
   }
   if (mods?.rail?.trains) follow(eye);
   else if (nextTrain < 0) {
