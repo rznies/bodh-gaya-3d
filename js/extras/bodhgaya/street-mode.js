@@ -34,6 +34,15 @@
 //   getMode() / onModeChange   the mode and its listeners, like bird.onChange
 //   getTelemetry()             the WO-033 HUD snapshot: mode, position, speed, heading, braking, horn
 //   triggerHorn()              the HUD pill's clickable horn button, same horn() as the h / b / space keys
+//   getFares()                 WO-038: the pilgrim fare shift instance (null until the dynamic import lands)
+//   startWalkAt(pt) / startDriveAt(pt)   WO-038: Activities-menu teleports — enter Walk/Drive spawned at a
+//                              chosen scene point { x, z, yaw } instead of the map camera's focus
+//
+// WO-038 (Tier 3B wave 2) wired the Tier 3B systems in through optional dynamic imports inside
+// initStreetMode (a failed import leaves that system silently off, and the load stays pure): the traffic
+// sim's setPlayerObstacle yield hook plus resolveTrafficBump recoil with a micro camera shake in stepDrive,
+// the createFareShift step()/onBump() fare engine, and material footsteps on stride zero-crossings in
+// stepWalk. leave()/dropBody() clear the player obstacle so the AI traffic resumes on the map and in flight.
 //
 // All positions are Scene Points (GLOSSARY.md): x = east, y = up, z = -north, metres from CITY.origin.
 // The frame order follows the physics.js gotcha exactly: syncCarpet(px, pz) -> step(dt) -> raycastDown(...).
@@ -341,6 +350,14 @@ let ctx = null,
   dust = null, // WO-032: the pooled rear-wheel dust puffs, built lazily on the first drive frame
   dustAcc = 0, // WO-032: seconds since the last dust puff was emitted
   dustSide = 0, // WO-032: which rear wheel puffs next — 0 left, 1 right; they alternate
+  simRef = null, // WO-038: the traffic sim module (cars + setPlayerObstacle), dynamically imported in initStreetMode
+  bumpRef = null, // WO-038: resolveTrafficBump from traffic-bump.js
+  fares = null, // WO-038: the pilgrim fare shift instance from fares.js
+  footsteps = null, // WO-038: the procedural footstep synth from footsteps.js
+  footstepsMod = null, // WO-038: the footsteps module itself (surfaceAt + BODHGAYA_SURFACES)
+  stepPhase = 0, // WO-038: the previous frame's sin(state.bob * 2), for stride zero-crossing footsteps
+  shakeT = 0, // WO-038: seconds of micro camera shake left after a traffic bump
+  shakeAmp = 0, // WO-038: the shake's metre amplitude
   keys = new Set(), // movement keys held right now
   drag = null, // the pointer drag that turns the walk view or orbits the drive chase camera
   gen = 0, // enter/leave generation: an enter*() still awaiting its WASM load aborts when this moves
@@ -380,6 +397,23 @@ export function triggerHorn() {
   horn();
 }
 
+// WO-038: the pilgrim fare shift instance (null until initStreetMode's dynamic import lands) — the HUD and
+// the Activities menu read getActive() / start() / onEvent() through it.
+export function getFares() {
+  return fares;
+}
+
+// WO-038: Activities-menu teleports — enter Walk/Drive spawned at a chosen scene point (a fare pickup, the
+// Mahabodhi East Gate, the Falgu sandbar) instead of the map camera's focus. `respawn` re-spawns in place
+// when the mode is already active, where the plain enter*() would toggle straight back off.
+export function startWalkAt(pt = {}) {
+  return enterWalk({ respawn: true, at: pt });
+}
+
+export function startDriveAt(pt = {}) {
+  return enterDrive({ respawn: true, at: pt });
+}
+
 // The shared one-time phys.ready(): concurrent enters await the same WASM load instead of building two worlds,
 // and a rejection clears readyPromise so the next entry retries instead of failing forever.
 const ensureReady = () => (readyPromise ??= phys.ready().catch((e) => { readyPromise = null; throw e; }));
@@ -399,6 +433,22 @@ export async function initStreetMode(c) {
   THREE = T;
   modsRef = M && M.mods;
   CITY = CI.CITY;
+  // WO-038 (Tier 3B): the traffic yield hook, the bump resolver, the fare shift and the footsteps — all
+  // dynamic and all optional: a failed import (offline, tests) leaves that system silently off, and none of
+  // them is paid for at load (node --test never calls initStreetMode).
+  const [SIM, BUMP, FARES, STEPS] = await Promise.all([
+    import('../../traffic/sim.js').catch(() => null),
+    import('./traffic-bump.js').catch(() => null),
+    import('./fares.js').catch(() => null),
+    import('./footsteps.js').catch(() => null),
+  ]);
+  simRef = SIM;
+  bumpRef = BUMP?.resolveTrafficBump ?? null;
+  if (FARES?.createFareShift) fares = FARES.createFareShift();
+  if (STEPS?.createFootsteps) {
+    footstepsMod = STEPS;
+    footsteps = STEPS.createFootsteps();
+  }
   const E = ctx.E;
   phys = createLazyPhysics({ cellHooks: H.hooks, grid: { GX: E.GX, GY: E.GY, S: E.S }, radius: 140 });
   listen();
@@ -416,9 +466,9 @@ export function updateStreetMode(dt, eye) {
   else stepDrive(dt);
 }
 
-export async function enterWalk() {
+export async function enterWalk(opts = {}) {
   if (!ctx) return getMode();
-  if (state.mode === 'walk') {
+  if (state.mode === 'walk' && !opts.respawn) {
     leave();
     return getMode();
   }
@@ -427,13 +477,15 @@ export async function enterWalk() {
     if (body) dropBody(); // switching straight over from drive
     await ensureReady(); // the one-time ~4 MB WASM load (ADR-009): map and fly never pay it
     if (myGen !== gen || !ctx) return getMode(); // superseded while loading: abort without spawning or touching C.pilot
-    const { C } = ctx;
+    const { C } = ctx,
+      at = opts.at && Number.isFinite(opts.at.x) && Number.isFinite(opts.at.z) ? opts.at : null;
     if (modsRef?.bird?.flying?.()) modsRef.bird.leave(); // the bird yields the camera (the ui does this too)
     C.stop?.();
-    // prime the query pipeline so the spawn probe sees the fresh colliders (syncCarpet -> step -> raycastDown)
-    phys.syncCarpet(C.t.x, C.t.z);
+    // prime the query pipeline so the spawn probe sees the fresh colliders (syncCarpet -> step -> raycastDown);
+    // a WO-038 teleport primes around its target instead of the old map focus
+    phys.syncCarpet(at ? at.x : C.t.x, at ? at.z : C.t.z);
     phys.step(1 / 60);
-    const spot = safeStreetSpawn(C.t.x, C.t.z, phys),
+    const spot = safeStreetSpawn(at ? at.x : C.t.x, at ? at.z : C.t.z, phys),
       R = phys.R;
     body = phys.world.createRigidBody(
       R.RigidBodyDesc.dynamic()
@@ -441,10 +493,11 @@ export async function enterWalk() {
         .lockRotations(), // stands upright: no tipping, no spinning
     );
     phys.world.createCollider(R.ColliderDesc.capsule(CAP_HALF, CAP_R).setFriction(0.2).setRestitution(0), body);
-    state.yaw = C.yaw; // keep facing the way the map camera looked
+    state.yaw = at && Number.isFinite(at.yaw) ? at.yaw : C.yaw; // keep facing the way the map camera looked
     state.pitch = 0;
     state.bob = 0;
-    C.hold?.(0.7); // ease the camera down from the map view
+    stepPhase = 0; // WO-038: a fresh stride phase for the footsteps
+    if (!opts.respawn) C.hold?.(0.7); // ease the camera down from the map view (a teleport cuts straight in)
     C.pilot = pilot; // the map controls stand aside (js/controls.js)
     state.set('walk');
   } catch (e) {
@@ -453,9 +506,9 @@ export async function enterWalk() {
   return getMode();
 }
 
-export async function enterDrive() {
+export async function enterDrive(opts = {}) {
   if (!ctx) return getMode();
-  if (state.mode === 'drive') {
+  if (state.mode === 'drive' && !opts.respawn) {
     leave();
     return getMode();
   }
@@ -464,14 +517,15 @@ export async function enterDrive() {
     if (body) dropBody(); // switching straight over from walk
     await ensureReady();
     if (myGen !== gen || !ctx) return getMode(); // superseded while loading: abort without spawning or touching C.pilot
-    const { C } = ctx;
+    const { C } = ctx,
+      at = opts.at && Number.isFinite(opts.at.x) && Number.isFinite(opts.at.z) ? opts.at : null;
     if (modsRef?.bird?.flying?.()) modsRef.bird.leave();
     C.stop?.();
-    phys.syncCarpet(C.t.x, C.t.z);
+    phys.syncCarpet(at ? at.x : C.t.x, at ? at.z : C.t.z);
     phys.step(1 / 60);
-    const spot = safeStreetSpawn(C.t.x, C.t.z, phys),
+    const spot = safeStreetSpawn(at ? at.x : C.t.x, at ? at.z : C.t.z, phys),
       R = phys.R,
-      yaw = C.yaw;
+      yaw = at && Number.isFinite(at.yaw) ? at.yaw : C.yaw;
     body = phys.world.createRigidBody(
       R.RigidBodyDesc.dynamic()
         .setTranslation(spot.x, spot.y + 1.4, spot.z)
@@ -493,9 +547,10 @@ export async function enterDrive() {
     state.braking = false;
     camPos = null; // the chase camera snaps in behind on the first frame
     driveOrbit = 0; // ...and centred, until a pointer drag swings it around the chassis
-    baseFov = ctx.E.camera?.fov || 50; // WO-032: the map camera's own FOV, restored by restoreFov() on leave
+    if (!opts.respawn) baseFov = ctx.E.camera?.fov || 50; // WO-032: the map camera's own FOV, restored by restoreFov() on leave (never re-captured mid-drive, or the pull would ratchet)
     rickshaw().visible = true;
-    C.hold?.(0.7);
+    shakeT = 0; // WO-038: no leftover bump shake on a fresh chassis
+    if (!opts.respawn) C.hold?.(0.7); // a teleport cuts straight in instead of easing from the old view
     C.pilot = pilot;
     state.set('drive');
   } catch (e) {
@@ -519,6 +574,9 @@ function dropBody() {
   stopEngine();
   restoreFov();
   hideDust();
+  simRef?.setPlayerObstacle?.(null); // WO-038: off the street, the AI traffic resumes normally
+  stepPhase = 0;
+  shakeT = 0;
   engineTried = false; // the next drive session gets one fresh start attempt
   keys.clear();
   drag = null;
@@ -529,7 +587,9 @@ export function leave() {
   gen++; // cancel any enter*() still awaiting the WASM load: it aborts at its generation check, even while the mode still reads 'off'
   stopEngine(); // WO-032: even a half-entered drive never leaks its hum or FOV pull into map/fly
   restoreFov();
+  simRef?.setPlayerObstacle?.(null); // WO-038: back on the map or flying, the AI traffic resumes normally
   if (state.mode === 'off' || !ctx) return getMode();
+  if (state.mode === 'drive') fares?.stop?.(); // WO-038c: leaving Drive (Esc, V or Fly) ends the active Pilgrim Fare shift instead of leaving it running on the map
   const { C } = ctx,
     t = body ? body.translation() : { x: C.t.x, y: 0, z: C.t.z },
     yaw = state.yaw;
@@ -590,6 +650,16 @@ function stepWalk(dt) {
   if (state.horn > 0) state.horn = Math.max(0, state.horn - dt); // WO-032: the HUD's horn pill fades here too
   // a gentle sinusoidal head-bob while moving, its phase locked to the distance walked
   if (speed > 0.1) state.bob += dt * (3.5 + speed * 1.1);
+  // WO-038: the walk capsule is a yielding obstacle for the AI traffic, and every stride zero-crossing of
+  // the head-bob plays a material footstep (sand / stone / road …) while actually moving
+  simRef?.setPlayerObstacle?.(t.x, t.z, 0.9);
+  const stride = Math.sin(state.bob * 2),
+    crossed = stepPhase !== 0 && stride !== 0 && (stepPhase < 0) !== (stride < 0);
+  stepPhase = stride;
+  if (crossed && speed > 0.4 && footsteps && footstepsMod)
+    footsteps.play(footstepsMod.surfaceAt(t.x, t.z, footstepsMod.BODHGAYA_SURFACES), {
+      sprinting: keys.has('shift'),
+    });
   const bob = speed > 0.1 ? Math.sin(state.bob * 2) * 0.03 * Math.min(1, speed / WALK) : 0;
   // the eye rides 1.65 m above the feet — capsule centre + 0.75 — plus the bob
   const eyeY = t.y + EYE + bob,
@@ -615,6 +685,27 @@ function stepDrive(dt) {
   state.braking = throttle < 0; // WO-032: braking or reversing — the tail lights and the HUD read this
   const f = rotateBy(q, 0, 0, -1);
   state.yaw = Math.atan2(-f.x, -f.z); // the chassis heading, for the map view leave() returns to
+  // ---- WO-038: anti-ghost traffic yield + bump recoil + the pilgrim fare shift ----
+  simRef?.setPlayerObstacle?.(t.x, t.z, 2.4);
+  if (bumpRef && simRef?.cars) {
+    const bv = body.linvel(),
+      hit = bumpRef({ x: t.x, z: t.z, vx: bv.x, vz: bv.z, r: 1.35 }, simRef.cars);
+    if (hit) {
+      // push the chassis cleanly out along the contact normal, then a damped recoil: the inward normal
+      // velocity is removed and a soft, capped bounce is added back along the normal
+      const bt = body.translation();
+      body.setTranslation({ x: bt.x + hit.pushX, y: bt.y, z: bt.z + hit.pushZ }, true);
+      const vn = bv.x * hit.nx + bv.z * hit.nz; // negative while driving into the car
+      if (vn < 0) {
+        const bounce = Math.min(-vn * 0.3, 2.2);
+        body.setLinvel({ x: bv.x - hit.nx * (vn - bounce), y: bv.y, z: bv.z - hit.nz * (vn - bounce) }, true);
+      }
+      fares?.onBump?.(hit.normalSpeed);
+      shakeT = 0.25; // a quick micro camera shake
+      shakeAmp = Math.min(0.3, 0.1 + hit.normalSpeed * 0.04);
+    }
+  }
+  fares?.step({ x: t.x, z: t.z, speedKmh: state.speed * 3.6, braking: state.braking, dt });
   if (state.horn > 0) state.horn = Math.max(0, state.horn - dt);
   // ---- WO-032 juice: brake lights, engine purr, dust puffs and the dynamic FOV pull ----
   if (brakeMat) {
@@ -659,6 +750,14 @@ function stepDrive(dt) {
   }
   camPos.y = Math.max(camPos.y, 0.8);
   cam.position.set(camPos.x, camPos.y, camPos.z);
+  // WO-038: the bump shake — a decaying random offset over a quarter second, gone without a trace
+  if (shakeT > 0) {
+    shakeT = Math.max(0, shakeT - dt);
+    const s = shakeAmp * (shakeT / 0.25);
+    cam.position.x += (Math.random() * 2 - 1) * s;
+    cam.position.y += (Math.random() * 2 - 1) * s * 0.6;
+    cam.position.z += (Math.random() * 2 - 1) * s;
+  }
   cam.up.set(0, 1, 0);
   // look just ahead of the chassis; the 2 m ahead-bias fades as the orbit swings round so the car stays framed
   const ahead = 2.0 * Math.cos(driveOrbit);

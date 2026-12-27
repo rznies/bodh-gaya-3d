@@ -290,6 +290,22 @@ export function ui(C) {
   // Dynamic import, only when this city's extras registered the shared passport (WO-034 mods.lotuses), so every
   // other city stays 100% untouched; the HUD mounts its own DOM, subscribes to street mode itself, and hands
   // back an update() that the frame loop below calls (it throttles to ~15 Hz).
+  // WO-038: the HUD's Activities menu also receives the clock/sky/fly hooks here — setTime/setWeather take
+  // over the visitor's own clock and sky (landmarks leave them alone afterwards, as with the sliders), and
+  // enterFlyAt parks the map camera behind a scene point so bird.enter() starts the flight right there,
+  // aimed at it (C.set places the camera synchronously, so no frame passes in between).
+  const enterFlyAt = (t) => {
+    if (!bird.enter || !t) return;
+    street?.leave?.();
+    endTour();
+    if (bird.flying?.()) bird.leave();
+    C.stop?.();
+    $('q')?.blur();
+    hint('');
+    const d = Math.max(130, (t.y || 0) * 2.4);
+    C.set({ x: t.x, z: t.z, y: t.y || 0, d, yaw: 0.9, pit: 0.16 });
+    bird.enter({ auto: false });
+  };
   let hud = null;
   if (CITY.extras === 'bodhgaya' && mods.lotuses?.getPassport)
     import('./extras/bodhgaya/game-hud.js')
@@ -302,6 +318,18 @@ export function ui(C) {
             visit(s);
           },
           canvas: $('c'),
+          camera: E.camera,
+          setTime: (h) => {
+            own = true;
+            hourAnim = null;
+            if (run) toggleRun();
+            hour(h);
+          },
+          setWeather: (kind) => {
+            ownSky = true;
+            sky(kind, 2);
+          },
+          enterFly: enterFlyAt,
         });
       })
       .catch((e) => console.error('game-hud', e));
@@ -458,6 +486,20 @@ export function ui(C) {
     const k = e.key.toLowerCase();
     if (k === 'tab') return wake();
     if (e.repeat) return;
+    // WO-038: U toggles the Activities menu; while the menu is open it owns every other key (Esc closes it
+    // inside the menu itself, in the capture phase, before this handler ever sees the event)
+    if (hud?.activitiesOpen?.()) {
+      if (k === 'u') {
+        e.preventDefault(); // WO-038c: the closing U must not leak a "u" into the auto-focused #actSearch either
+        hud.toggleActivities();
+      }
+      return wake();
+    }
+    if (k === 'u' && hud?.toggleActivities) {
+      e.preventDefault(); // WO-038c: opening auto-focuses #actSearch, so the U keypress must never type "u" into it
+      hud.toggleActivities();
+      return wake();
+    }
     if (k === 'f') fly();
     else if (k === 'g' && street?.enterWalk) streetGo('walk');
     else if (k === 'v' && street?.enterDrive) streetGo('drive');

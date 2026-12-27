@@ -60,10 +60,11 @@ See [`RESEARCH_FINDINGS.md`](RESEARCH_FINDINGS.md) for verified builder patterns
 - [x] **Auto-rickshaw juice & telemetry** (`WO-032`, `377a5d8`, `#28`): `getTelemetry()`, `triggerHorn()`, dynamic FOV pull, glowing red brake lights, speed-pitched 2-stroke engine purr, 40-puff dust pool (`18/18` WASM tests pass).
 - [x] **Auto-collapse street HUD, radar & Share/Photo** (`WO-033`, `#29`): sleek 46 px `#streetHud` pill + `110×110` corner compass/radar (clears BR-02 wheels/plate), clickable Passport drawer (`Go` + 2-click Reset), Copy Link & Photo PNG, `style.css` `#bar` overlap fixed.
 
-#### Tier 3B: Inspired by `blendi/manhattan` (MIT) *(next wave)*
-- [ ] **Auto-Rickshaw Pilgrim Fare Shift (`fares.js` pattern):** timed passenger drop-offs between real landmarks, `comfort = 100` scoring, mid-ride gentle-driving bonus, 3D→screen waypoint pin with safe-zone culling.
-- [ ] **Anti-ghost traffic & bump physics (`traffic.js` + `motor.js` pattern):** AI vehicles yield around your auto-rickshaw and wake into dynamic recoil on collision.
-- [ ] **`U` Activities quick-launch menu, worker-synthesized material footsteps (`sand`/`stone`/`asphalt`), & walkable Mahabodhi East stairs ramp.**
+#### Tier 3B: Inspired by `blendi/manhattan` (MIT) — **DONE (`WO-035`–`WO-038`, Spec `#31`)**
+- [x] **Auto-Rickshaw Pilgrim Fare Shift** (`WO-035`, `d46fc56`, `#32`; `WO-038`, `#35`): 8 real Bodh Gaya routes, `comfort = 100` scoring, mid-ride `easy-brake`/`slow-zone` bonus promises, clamped `localStorage` records, `#fareStrip` bar, 3D→screen `#farePin` waypoint with safe-zone culling (`18/18` tests pass).
+- [x] **Anti-ghost traffic & bump recoil** (`WO-036`, `9babb26`, `#33`): `setPlayerObstacle()` yield hook in `js/traffic/sim.js` (verified `v.an` heading & front-axle midpoint coords) + 2D OBB-vs-circle recoil (`11/11` tests pass).
+- [x] **Material-specific procedural footsteps** (`WO-037`, `5b6e397`, `#34`): two-stage heel+toe 38 ms Web Audio footsteps for Falgu `sand`, courtyard `stone`, `grass`, paved `road`, and dusty `dirt` (`13/13` tests pass).
+- [x] **`U` Activities quick-launch menu** (`WO-038`, `#35`): glass modal with search & 5 category pills (`All`, `Jobs`, `Pilgrimage`, `Rides`, `Views`), launching Pilgrim Shift, route picks, East Gate Walk, Falgu Sandbar Cruise, Golden Lotus Roof Hunt, Dawn & Evening tours.
 
 #### Tier 3C: Pinnacle Showcase *(optional, ~2–4 weeks)*
 - [ ] **Hero 3DGS `.spz` precinct** via `sparkjsdev/spark` (WebGL2, inside existing Three.js scene) paired with invisible Rapier collision mesh — only for Mahabodhi inner courtyard / Great Buddha plaza from legally captured multi-angle video or open scans.

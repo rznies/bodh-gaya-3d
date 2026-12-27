@@ -1060,3 +1060,324 @@ body.street-on #passportBtn {
 .clean #photoBtn {
   display: none;
 }
+
+/* ---- WO-038b: the Activities (U) pill & menu, the fare strip and the 3D waypoint pin ---- */
+
+/* the Activities pill: bottom-left right beside the passport pill, wearing the same glass */
+#activitiesBtn {
+  position: fixed;
+  left: calc(var(--edge) + 178px);
+  bottom: 10px;
+  height: 34px;
+  padding: 0 14px;
+  border-radius: 999px;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  background: rgba(14, 18, 24, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: 0 4px 24px rgba(5, 8, 12, 0.45);
+  color: #fff;
+  font-size: 14px;
+  letter-spacing: 0.02em;
+  text-shadow: var(--shade);
+  white-space: nowrap;
+  transition: opacity 0.3s;
+}
+#activitiesBtn:hover {
+  border-color: var(--lit);
+}
+/* both pills claim the bottom-left corner, so the credits line steps further aside for them */
+body.hud-on #credits {
+  padding-left: 325px;
+}
+/* street mode stays uncluttered: the pill fades out while driving or walking */
+body.street-on #activitiesBtn {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* the Activities menu: a full-viewport dark scrim; the global [hidden] rule keeps it closed */
+#activitiesMenu {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(5, 8, 12, 0.62);
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
+}
+/* the centered glass panel */
+#actPanel {
+  width: min(640px, calc(100vw - 32px));
+  max-height: calc(100vh - 48px);
+  max-height: calc(100dvh - 48px);
+  overflow-y: auto;
+  border-radius: 16px;
+  padding: 20px 22px 24px;
+  background: rgba(12, 16, 22, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  box-shadow: 0 12px 48px rgba(5, 8, 12, 0.6);
+  color: #fff;
+  text-shadow: var(--shade);
+}
+#actHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+#actTitle {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+/* the round × button */
+#actClose {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  color: #fff;
+  font-size: 16px;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+#actClose:hover {
+  border-color: var(--lit);
+  background: rgba(217, 19, 110, 0.25);
+}
+/* the search field: a clean full-width dark glass input */
+#actSearch {
+  width: 100%;
+  margin-bottom: 12px;
+  padding: 9px 16px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  color: #fff;
+  font-size: 14px;
+  appearance: none;
+}
+#actSearch::placeholder {
+  color: rgba(255, 255, 255, 0.45);
+}
+#actSearch:focus {
+  border-color: var(--lit);
+}
+/* the category pills; the pressed one lights up pink */
+#actPills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.actPill {
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  color: #fff;
+  font-size: 12px;
+}
+.actPill:hover {
+  border-color: var(--lit);
+}
+.actPill[aria-pressed='true'] {
+  background: var(--pink);
+  border-color: var(--pink);
+}
+/* the rows: one clickable button per activity; nested fare routes indent under their picker */
+#actList {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.actRow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.04);
+  color: #fff;
+  text-align: left;
+}
+.actRow:hover {
+  background: rgba(217, 19, 110, 0.18);
+  border-color: var(--lit);
+}
+.actRow.actRoute {
+  margin-left: 20px;
+  border-left: 2px solid rgba(255, 215, 102, 0.4);
+}
+#actIcon {
+  flex: none;
+  width: 24px;
+  font-size: 18px;
+  text-align: center;
+}
+#actTxt {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+#actTxt b {
+  font-size: 14px;
+  font-weight: 600;
+}
+#actTxt small {
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.55);
+}
+/* the keycap badge and the subtle category pill on each row */
+#actKbd {
+  flex: none;
+  padding: 2px 7px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-bottom-width: 2px;
+  background: rgba(255, 255, 255, 0.08);
+  font-family: inherit;
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.8);
+}
+#actCat {
+  flex: none;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.6);
+  white-space: nowrap;
+}
+#actEmpty {
+  margin: 0;
+  padding: 28px 0;
+  text-align: center;
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.5);
+}
+
+/* the fare strip: a compact glass bar top-center while a Pilgrim Fare shift runs */
+#fareStrip {
+  position: fixed;
+  top: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 16px;
+  border-radius: 999px;
+  background: rgba(14, 18, 24, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: 0 4px 24px rgba(5, 8, 12, 0.45);
+  color: #fff;
+  font-size: 13px;
+  text-shadow: var(--shade);
+  white-space: nowrap;
+}
+#fareRoute {
+  font-weight: 500;
+}
+.fareComfort.good {
+  color: #7ae582;
+}
+.fareComfort.warn {
+  color: #ffd766;
+}
+.fareComfort.bad {
+  color: #ff6b6b;
+}
+#fareRupees {
+  color: #ffd766;
+  font-variant-numeric: tabular-nums;
+}
+#fareTimer {
+  color: #fff;
+  font-variant-numeric: tabular-nums;
+}
+/* the promise pill: quiet gold while kept, muted strikethrough once broken */
+#farePromise {
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: rgba(255, 215, 102, 0.12);
+  border: 1px solid rgba(255, 215, 102, 0.35);
+  color: #ffe9b0;
+  font-size: 12px;
+}
+#farePromise.broken {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(255, 255, 255, 0.14);
+  color: #99a;
+  text-decoration: line-through;
+}
+/* a running fare owns the top-center, so the stamp toast steps down below the strip */
+body.fare-on #stampToast {
+  top: 64px;
+}
+
+/* the waypoint pin: game-hud.js projects the drop-off and sets transform itself, so this only paints */
+#farePin {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 4;
+  pointer-events: none;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: rgba(14, 18, 24, 0.82);
+  border: 1px solid rgba(255, 215, 102, 0.75);
+  color: #ffe9b0;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  box-shadow: 0 2px 14px rgba(255, 190, 60, 0.3);
+  transform-origin: center;
+  text-shadow: var(--shade);
+}
+
+/* phones: the Activities pill stacks above the passport pill so nothing overlaps at any width,
+   and the fare strip shrinks instead of clipping */
+@media (max-width: 680px) {
+  #activitiesBtn {
+    left: var(--edge);
+    bottom: 54px;
+  }
+  body.hud-on #credits {
+    padding-left: 190px;
+  }
+  #fareStrip {
+    max-width: calc(100vw - 24px);
+    gap: 8px;
+    padding: 6px 12px;
+    font-size: 12px;
+    overflow-x: auto;
+  }
+}
+
+/* stills and tests: the WO-038 pieces stay out of the picture too */
+.clean #activitiesBtn,
+.clean #activitiesMenu,
+.clean #fareStrip,
+.clean #farePin {
+  display: none;
+}

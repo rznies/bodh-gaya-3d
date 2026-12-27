@@ -14,14 +14,31 @@
 // HUD is pure UI over that instance — live counts from getState(), toasts from onEvent, radar dots from
 // hasSpot/nearestLotus — and never creates a second passport or runs its own checks. mods.streetMode's own
 // getTelemetry/triggerHorn/leave are preferred over the direct module imports when the registry exposes them.
+// WO-038 (Tier 3B wave 2) added the Activities (U) button + menu (activities.js) with its dispatcher, the
+// top-center pilgrim fare strip (comfort / ₹ / timer / promise badge), the per-frame 3D→screen projected
+// Golden Drop-Off Waypoint Pin with HUD safe-zone culling, and the fare event toasts (complete / bump /
+// timeout) — reading street.getFares() and calling street.startDriveAt()/startWalkAt() directly, with the
+// clock/sky/fly/visit hooks arriving from ui.js as options.
+import { Vector3 } from 'three';
 import { LOTUSES, bearingDegrees } from './passport.js';
+import { FARE_ROUTES } from './fares.js';
+import { createActivitiesMenu } from './activities.js';
 import * as street from './street-mode.js';
 
 // the 8-wind compass label for a heading in degrees
 const DIRS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
 const compass = (deg) => DIRS[Math.round((((deg % 360) + 360) % 360) / 45) % 8];
 
-export function initGameHud({ mods = {}, spots = [], onVisit = null, canvas = null } = {}) {
+export function initGameHud({
+  mods = {},
+  spots = [],
+  onVisit = null,
+  canvas = null,
+  camera = null, // WO-038: the live THREE camera, for the projected drop-off waypoint pin
+  setTime = null, // WO-038: (hour) => set the clock (Activities: dawn / evening temple views)
+  setWeather = null, // WO-038: (kind) => set the sky
+  enterFly = null, // WO-038: ({ x, y, z }) => enter Fly aimed at a scene point
+} = {}) {
   const $ = (id) => document.getElementById(id),
     body = document.body;
 
@@ -29,7 +46,7 @@ export function initGameHud({ mods = {}, spots = [], onVisit = null, canvas = nu
   const passport = mods.lotuses?.getPassport?.() ?? null;
   if (!passport) {
     console.warn('game-hud: mods.lotuses.getPassport() returned null — the HUD stays off');
-    return { update: () => {}, passport: null };
+    return { update: () => {}, passport: null, toggleActivities: () => {}, activitiesOpen: () => false };
   }
 
   // ---- the street API: prefer what the mods registry exposes, fall back to the module directly ----
@@ -38,7 +55,10 @@ export function initGameHud({ mods = {}, spots = [], onVisit = null, canvas = nu
     telemetry = sm.getTelemetry ?? street.getTelemetry,
     horn = sm.triggerHorn ?? street.triggerHorn,
     leaveStreet = sm.leave ?? street.leave,
-    modeChanges = sm.onModeChange ?? street.onModeChange;
+    modeChanges = sm.onModeChange ?? street.onModeChange,
+    getFares = sm.getFares ?? street.getFares, // WO-038
+    startDriveAt = sm.startDriveAt ?? street.startDriveAt, // WO-038
+    startWalkAt = sm.startWalkAt ?? street.startWalkAt; // WO-038
 
   // spots normalised once to scene points { id, name, local, fact, x, z, tuple } (tuples flip z = -north)
   const spotPts = (Array.isArray(spots) ? spots : [])
@@ -236,6 +256,61 @@ export function initGameHud({ mods = {}, spots = [], onVisit = null, canvas = nu
     if (drawerOpen) renderDrawer();
   });
 
+  // ---- WO-038: the Activities (U) button, stacked right above the passport pill ----
+  const activitiesBtn = el('button', 'activitiesBtn', null, 'Activities (U)');
+  activitiesBtn.type = 'button';
+  activitiesBtn.setAttribute('aria-haspopup', 'dialog');
+  body.append(activitiesBtn);
+
+  // The dispatcher: every activity descriptor from activities.js lands here. Fare activities start the
+  // shift and teleport the Drive spawn right to the pickup, facing the drop-off; the rest route to the
+  // street teleports, the passport drawer, or the ui.js hooks (visit / clock / sky / fly).
+  const runActivity = (a) => {
+    if (!a) return;
+    switch (a.kind) {
+      case 'fare': {
+        const started = getFares?.()?.start?.(a.routeId ?? null) ?? null,
+          route = started?.route ?? FARE_ROUTES.find((r) => r.id === a.routeId) ?? FARE_ROUTES[0];
+        if (route) {
+          const dx = route.to.x - route.from.x,
+            dz = route.to.z - route.from.z;
+          // scene forward is (-sin yaw, -cos yaw), so facing the drop-off means yaw = atan2(-dx, -dz)
+          startDriveAt?.({ x: route.from.x, z: route.from.z, yaw: Math.atan2(-dx, -dz) });
+        }
+        break;
+      }
+      case 'drive-at':
+        startDriveAt?.({ x: a.x, z: a.z, yaw: a.yaw });
+        break;
+      case 'walk-at':
+        startWalkAt?.({ x: a.x, z: a.z, yaw: a.yaw });
+        break;
+      case 'passport':
+        openDrawer();
+        break;
+      case 'fly-at':
+        enterFly?.({ x: a.x, y: a.y, z: a.z });
+        break;
+      case 'visit': {
+        if (Number.isFinite(a.hour)) setTime?.(a.hour);
+        if (a.weather) setWeather?.(a.weather);
+        const spot = spotPts.find((p) => p.id === a.spotId);
+        if (spot) onVisit?.(spot.tuple);
+        break;
+      }
+    }
+  };
+
+  const menu = createActivitiesMenu({
+    onRun: runActivity,
+    onClose: () => activitiesBtn.setAttribute('aria-expanded', 'false'),
+  });
+  activitiesBtn.onclick = () => {
+    menu.toggle();
+    activitiesBtn.setAttribute('aria-expanded', String(menu.isOpen()));
+    activitiesBtn.blur();
+  };
+
   // ---- Photo & Share, inside the #look bar ----
   const shareBtn = el('button', 'shareBtn', null, 'Share'),
     photoBtn = el('button', 'photoBtn', null, 'Photo');
@@ -419,18 +494,119 @@ export function initGameHud({ mods = {}, spots = [], onVisit = null, canvas = nu
     drawRadar(t, deg);
   };
 
+  // ---- WO-038: the pilgrim fare strip (tiny top-center, keeping the bottom pill ultra-clean) ----
+  const fareStrip = el('div', 'fareStrip'),
+    fareRoute = el('span', 'fareRoute'),
+    fareComfort = el('span', 'fareComfort'),
+    fareRupees = el('span', 'fareRupees'),
+    fareTimer = el('span', 'fareTimer'),
+    farePromise = el('span', 'farePromise');
+  fareStrip.hidden = true;
+  fareStrip.append(fareRoute, fareComfort, fareRupees, fareTimer, farePromise);
+  body.append(fareStrip);
+
+  // ---- WO-038: the 3D→screen projected Golden Drop-Off Waypoint Pin ----
+  const farePin = el('div', 'farePin');
+  farePin.hidden = true;
+  body.append(farePin);
+  const pinV = new Vector3();
+
+  // The fare shift instance appears only after street-mode's dynamic import lands, so the hookup is lazy:
+  // the first update() that sees an instance subscribes to its events exactly once.
+  let faresInst = null;
+  const onFareEvent = (e) => {
+    if (e.type === 'complete') {
+      const r = e.result,
+        parts = [];
+      if (r.tip) parts.push(`tip +₹${r.tip}`);
+      if (r.bonus) parts.push(`bonus +₹${r.bonus}`);
+      showToast(`★ ${r.stars}★ Fare Complete! ₹${r.total}${parts.length ? ` (${parts.join(', ')})` : ''}`, {
+        ms: 5200,
+      });
+    } else if (e.type === 'bump') showToast(`Oof! Comfort -${e.penalty}%`, { gold: false, ms: 2200 });
+    else if (e.type === 'timeout') showToast('Fare expired', { gold: false, ms: 2600 });
+  };
+  const syncFares = () => {
+    const f = getFares?.() ?? null;
+    if (f !== faresInst) {
+      faresInst = f;
+      f?.onEvent?.(onFareEvent);
+    }
+    return f;
+  };
+
+  // The strip text, on the slow HUD tick: comfort, base fare, the mm:ss timer and the promise badge.
+  const paintFare = (f) => {
+    const act = f?.getActive?.() ?? null;
+    if (!act) {
+      if (!fareStrip.hidden) {
+        fareStrip.hidden = true;
+        body.classList.remove('fare-on');
+      }
+      return;
+    }
+    fareStrip.hidden = false;
+    body.classList.add('fare-on'); // style.css steps the toast down below the strip
+    fareRoute.textContent = act.route.title;
+    fareComfort.textContent = `${act.comfort}%`;
+    fareComfort.className = 'fareComfort ' + (act.comfort >= 80 ? 'good' : act.comfort >= 50 ? 'warn' : 'bad');
+    fareRupees.textContent = `₹${act.route.baseFare}`;
+    const s = Math.max(0, Math.ceil(act.remaining));
+    fareTimer.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+    const p = act.route.promise;
+    farePromise.textContent =
+      p.kind === 'slow-zone' ? `≤${p.limitKmh || 32} km/h · +₹${p.bonusRupees}` : `Easy brake · +₹${p.bonusRupees}`;
+    farePromise.classList.toggle('broken', !act.promiseKept);
+  };
+
+  // The pin, every frame so it tracks the camera smoothly: project the drop-off, then cull it out of the
+  // HUD safe zones — the top header/strip, the bottom pill, and the corner radar and passport button.
+  const paintPin = (f) => {
+    const act = f?.getActive?.() ?? null;
+    if (!act || !camera) {
+      if (!farePin.hidden) farePin.hidden = true;
+      return;
+    }
+    pinV.set(act.route.to.x, 2.5, act.route.to.z).project(camera);
+    if (pinV.z >= 1) {
+      if (!farePin.hidden) farePin.hidden = true; // behind the camera
+      return;
+    }
+    const W = innerWidth,
+      H = innerHeight,
+      x = (pinV.x * 0.5 + 0.5) * W,
+      y = (0.5 - pinV.y * 0.5) * H;
+    if (y < 76 || y > H - 110 || (x > W - 150 && y > H - 170) || (x < 190 && y > H - 140)) {
+      if (!farePin.hidden) farePin.hidden = true;
+      return;
+    }
+    farePin.hidden = false;
+    farePin.textContent = `Drop-off · ${Math.round(act.dist)} m`;
+    farePin.style.transform = `translate(${Math.max(70, Math.min(W - 70, x)).toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -100%)`;
+  };
+
   // ---- the frame update, called from ui.js's step() every frame; throttled to ~15 Hz ----
   // The passport itself is checked by the lotuses mod (WO-034 updateLotuses: against the eye, and against the
   // player telemetry while Walk/Drive is live) — this HUD only reads the shared state and renders it.
+  // WO-038: the drop-off pin projects every frame (a 15 Hz pin would visibly step while driving); the strip
+  // text rides the slow tick.
   let last = 0;
   const update = () => {
+    const f = syncFares();
+    paintPin(f);
     const now = performance.now();
     if (now - last < 66) return;
     last = now;
     paintPill();
     const mode = getMode();
     if (mode === 'walk' || mode === 'drive') paintStreet();
+    paintFare(f);
   };
 
-  return { update, passport };
+  return {
+    update,
+    passport,
+    toggleActivities: () => menu.toggle(), // WO-038: the U key in ui.js toggles through here
+    activitiesOpen: () => menu.isOpen(),
+  };
 }
