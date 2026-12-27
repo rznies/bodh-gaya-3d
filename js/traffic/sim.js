@@ -5,6 +5,12 @@ import { CITY } from '../city.js';
 import { KEEP } from '../place.js';
 export const cars = new Set();
 export let clock = 0;
+// WO-036: optional player obstacle for the yield hook in step(). Callers pass standard Three.js scene
+// coords (x = east, z = -north, metres from CITY.origin); stored internally as sim's own (east, north).
+let playerObs = null;
+export function setPlayerObstacle(x, z, radius = 2.4) {
+  playerObs = x == null ? null : { x, y: -z, r: radius };
+}
 const rnd = Math.random,
   pick = (a) => a[(rnd() * a.length) | 0];
 // share of the road's capacity in use through the day
@@ -420,6 +426,21 @@ export function step(dt) {
         if (v.block < gap && v.pass <= 0) {
           gap = v.block;
           lv = 0;
+        }
+        // WO-036: yield to the player — brake smoothly behind them instead of driving through.
+        // v.x/v.y is the front axle and v.an the heading in sim's (east, north) plane, so the forward
+        // distance is the dot product with (cos v.an, sin v.an); v.an is undefined only on a car's first step.
+        if (playerObs && v.an !== undefined) {
+          const ox = playerObs.x - v.x,
+            oy = playerObs.y - v.y,
+            ca = Math.cos(v.an),
+            sa = Math.sin(v.an),
+            aheadDist = ox * ca + oy * sa,
+            lat = oy * ca - ox * sa;
+          if (aheadDist >= 0 && aheadDist < 24 && Math.abs(lat) < playerObs.r + 1.8) {
+            gap = Math.min(gap, Math.max(0.1, aheadDist - playerObs.r - v.nose));
+            lv = 0;
+          }
         }
         // coming up to the next street, take whichever of its suitable lanes is emptiest
         if (i === 0 && rest < 14 && v.picked !== v.path[0] && v.path[0]) v.picked = v.path[0] = pickLane(v);
