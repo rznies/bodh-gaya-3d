@@ -4,7 +4,7 @@ Issues, specs, and tracer-bullet tickets for this repo live as GitHub issues on 
 
 ## Conventions
 
-- **Safety check first:** Before the first `gh issue create` of a session, verify `gh repo view --json nameWithOwner` prints `rznies/bodh-gaya-3d` (never file into `upstream` `pk-code-pk/flyaroundbkk` or `mattpocock/skills`).
+- **Safety check first (ALWAYS pass `--repo`):** In this clone, bare `gh` resolves to **`upstream` (`pk-code-pk/flyaroundbkk`)**, NOT `origin`! Always pass **`--repo rznies/bodh-gaya-3d`** on every `gh issue` / `gh label` command. Never file into `pk-code-pk/flyaroundbkk` or `mattpocock/skills`.
 - **Create an issue:** `gh issue create --title "..." --body-file <file>`.
 - **Read an issue:** `gh issue view <n> --json number,title,body,labels,comments`.
 - **List open issues:** `gh issue list --state open --json number,title,labels`.
