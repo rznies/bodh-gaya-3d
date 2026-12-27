@@ -3,7 +3,8 @@
 Rolling snapshot (overwrite after each completed Work Order; keep concise).
 
 ## Current state (2026-12-27)
-- **Public repo:** `https://github.com/rznies/bodh-gaya-3d` (`origin`, clean orphan `main` branch).
+- **Public repo:** `https://github.com/rznies/bodh-gaya-3d` (`origin`, branch `main-bodh-gaya` tracking `origin/main`).
+- **Skills & workflow LIVE:** 17 `mattpocock/skills` (MIT) installed in `.agents/skills/`, configured for **GitHub Issues (`rznies/bodh-gaya-3d`)** via `docs/agents/issue-tracker.md`, single-context `GLOSSARY.md` + `docs/bodh-gaya/DECISIONS.md` via `docs/agents/domain.md`, and full operating manual in [`docs/bodh-gaya/WORKFLOW.md`](WORKFLOW.md).
 - **Vibe CLI rule (ALWAYS enforce):** Always pass `--thinking max` with `active_model = "mistral-5-0-flash"`, and use **`--time-limit 1200 --max-turns 50`** on coding WOs.
 - **WO-001 through WO-007 COMPLETE, built (`dist/`), & visually verified:**
   - `data/`: 16 base files (`5.27 MB`) + `data/models/mahabodhi-temple.glb` (`4.0 MB`, CC0 1.0, `check_glb.py` passed 2048×2048 PBR maps).
@@ -15,11 +16,12 @@ Rolling snapshot (overwrite after each completed Work Order; keep concise).
   - **Build & GPU verification:** `npm run build` clean; `tools/check.mjs --window` passed `good` on default landing view (desktop `5 s`, phone `4 s`, flight test OK), Tergar, Sujata, and Burmese on native Windows Direct3D/ANGLE (`wine`/`mingw` not installed for `npm run check:windows`).
   - **Not yet mapped in Overture `building.parquet`:** Sri Lankan, Bangladesh, Cambodian, and Metta Buddharam monasteries need OSM tracing before adding `PLOTS` or geometry.
 
-## Optional Future Enhancements (Backlog)
-- Update dynamic `#fly` button string in `js/page.js` (currently resets `"Fly the auto-rickshaw"` back to `"Fly the tuk-tuk"` at runtime).
-- Rebuild Sentinel-2 ground tile (`Remove-Item .work\bodh-gaya\satellite.npz`, rebuild with `Nov–Mar` winter preference already in `pipeline/satellite.py`, inspect `g1.webp`, promote `g0*/g1*` to root `data/`).
-- Test CC0 [Cleveland Museum of Art Pala Buddha](https://sketchfab.com/3d-models/1935146-buddha-calling-on-earth-to-witness-e33fc223cece454bb85f7c8756c3ac37) or sculpted Blender GLB for **Great Buddha Statue** via `glb.js`.
-- Trace Sri Lankan, Bangladesh, Cambodian, and Metta Buddharam monasteries from OSM.
+## Next Action (Start Here in a New Conversation)
+Follow [`docs/bodh-gaya/WORKFLOW.md`](WORKFLOW.md) — **do NOT re-research** (read [`RESEARCH_FINDINGS.md`](RESEARCH_FINDINGS.md)) and **do NOT run `/wayfinder` for Tier 1** (fog is already cleared):
+1. Load `.agents/skills/grill-with-docs/SKILL.md` and run a quick Tier 1 alignment session (`data/shops.json` schema, Devanagari/monastery shopfront rules, Falgu sandbar look, `glb.js` PBR scope).
+2. Run `to-spec` → `to-tickets` to publish `WO-008`–`WO-012` as GitHub Issues on `rznies/bodh-gaya-3d`.
+3. Execute each ticket one-by-one via Mistral Vibe CLI (`implement` + `tdd`), review with `code-review` + `tools/check.mjs --window`, update this file, commit & push.
+4. Optional Tier 1 items from `GOALS.md`: runtime `#fly` label in `js/page.js`, winter Sentinel-2 ground rebuild, 4 missing OSM monasteries, CC0 Pala Buddha test for Great Buddha Statue.
 
 ## Milestone log
 - `2026-12-26`: Research, live coverage audit, ADRs, `AGENTS.md` + `docs/bodh-gaya/` created.
