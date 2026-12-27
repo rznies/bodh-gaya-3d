@@ -127,11 +127,29 @@ def clean_places(rows, xy_fn=None, box=None, min_confidence=0.55):
     return sorted(out, key=lambda r: (-r["confidence"], r["name"]))
 
 
+def display_names(raw_names):
+    """(name, local_name) for one raw Overture ``names`` value; pure, so tests need no parquet/pyarrow.
+
+    Mirrors places.names(): English from common.en, else the primary when it is Latin script,
+    and local is the primary when it differs. Fallback: when no English or Latin name exists
+    but a non-Latin primary does (Thai, Devanagari, Burmese monasteries), the primary becomes
+    the display name and local stays empty, so the place is kept instead of dropped for a
+    blank name.
+    """
+    n = raw_names or {}
+    main, common = (n.get("primary") or "").strip(), dict(n.get("common") or {})
+    latin = main if main.isascii() or all(ord(c) < 0x250 for c in main) else ""
+    en = (common.get("en") or latin).strip()
+    local = main if main != en else ""
+    if not en and local:
+        en, local = local, ""
+    return en, local
+
+
 def run(city):
     # heavy readers stay out of the module import, so the pure functions above test without them
     import pyarrow.parquet as pq
     import shapely
-    from places import names
 
     t = pq.read_table(city.work / "place.parquet")
     points = shapely.from_wkb(t["geometry"].to_numpy(zero_copy_only=False))
@@ -139,10 +157,10 @@ def run(city):
     cols = {c: t[c].to_pylist() for c in ("id", "names", "confidence", "basic_category", "taxonomy", "operating_status", "sources")}
     rows = []
     for i in range(t.num_rows):
-        en, local = names(cols["names"][i])
+        name, local = display_names(cols["names"][i])
         rows.append({
             "id": cols["id"][i],
-            "name": en,
+            "name": name,
             "local_name": local,
             "lon": float(lonlat[i, 0]),
             "lat": float(lonlat[i, 1]),

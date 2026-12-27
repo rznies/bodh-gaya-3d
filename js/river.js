@@ -165,6 +165,7 @@ const fill = (P, L) => {
   for (const k in by) P.set(k, Float32Array.from(by[k]));
 };
 function piers(Q) {
+  if (CITY.dryRiver?.length) return; // a dry riverbed (Falgu Sandbar) has no ferry stops or jetties
   // local frame: x along the bank, z out over the water, y = 0 at the street
   const stop = model((b) => {
     const d = E.WL + 0.75;
@@ -284,6 +285,7 @@ function piers(Q) {
 
 // ---- water hyacinth ----
 function rafts(Q) {
+  if (CITY.dryRiver?.length) return; // no floating water-hyacinth mats on a dry riverbed
   let s = 5;
   const r = () => (s = (s * 1664525 + 1013904223) >>> 0) / 4294967296;
   const p = [],

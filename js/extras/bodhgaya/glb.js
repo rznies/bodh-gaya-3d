@@ -73,6 +73,8 @@ void main() {
   float ro = clamp(uRoughVal * mix(1., rghOrm.g, uHasRough), 0.12, 0.95);
   float me = clamp(uMetalVal * mix(1., metOrm.b, uHasMetal), 0.0, 1.0);
   float ao = mix(0.65, 1.0, smoothstep(0.0, 10.0, vP.y));
+  // a warm-gold gleam on high-metalness texels only (the finial); stone and brick below 0.35 stay untouched
+  a = mix(a, a * vec3(1.55, 1.25, 0.58) + vec3(0.18, 0.12, 0.02), smoothstep(0.35, 0.72, me));
   vec3 o = lit(a, N, vP, ro, me, 0.04, ao);
   // a subtle warm uplight after dark, strongest at the foot of the building
   o += a * vec3(1.0, 0.70, 0.34) * uNight * 0.78 * smoothstep(46.0, 0.0, vP.y);

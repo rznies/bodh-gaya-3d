@@ -8,7 +8,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))  # pipeline/ itself, so
 
 import numpy as np
 
-from shops import BUDDHIST_KEYWORDS, SPAM_KEYWORDS, clean_places, extract_provenance, is_kept_place, normalize_category
+from shops import BUDDHIST_KEYWORDS, SPAM_KEYWORDS, clean_places, display_names, extract_provenance, is_kept_place, normalize_category
 
 
 def row(**over):
@@ -98,6 +98,43 @@ class NormalizeCategoryTests(unittest.TestCase):
         self.assertEqual(normalize_category("HDFC Bank", "bank", None), "bank")
         self.assertEqual(normalize_category("Prajna Vihar School", "school", None), "school")
         self.assertEqual(normalize_category("Shiv Mandir", "", None), "")
+
+
+class DisplayNamesTests(unittest.TestCase):
+    """run()'s display-name fallback, through the pure helper (no parquet/pyarrow)."""
+
+    def test_english_plus_local_stays_en_local(self):
+        self.assertEqual(
+            display_names({"primary": "วัดไทยมคธพุทธวิปัสสนา", "common": {"en": "Wat Thai Magadha Buddhavipassana"}}),
+            ("Wat Thai Magadha Buddhavipassana", "วัดไทยมคธพุทธวิปัสสนา"),
+        )
+        self.assertEqual(
+            display_names({"primary": "महाबोधि विहार", "common": {"en": "Mahabodhi Vihara"}}),
+            ("Mahabodhi Vihara", "महाबोधि विहार"),
+        )
+        # a Latin-script primary already is the English name, so local stays empty
+        self.assertEqual(display_names({"primary": "HDFC Bank"}), ("HDFC Bank", ""))
+
+    def test_non_latin_primary_without_common_en_falls_back_to_primary(self):
+        for raw in (
+            {"primary": "วัดป่ามุจลินท์"},
+            {"primary": "วัดป่ามุจลินท์", "common": {}},
+            {"primary": "วัดป่ามุจลินท์", "common": None},
+            {"primary": "วัดป่ามุจลินท์", "common": {"en": "   "}},
+            {"primary": "महाबोधि मंदिर"},
+        ):
+            self.assertEqual(display_names(raw), (raw["primary"], ""), raw)
+
+    def test_empty_or_none_returns_empty_pair(self):
+        for raw in (
+            None,
+            {},
+            {"primary": ""},
+            {"primary": "   "},
+            {"primary": None, "common": None},
+            {"common": {"en": ""}},
+        ):
+            self.assertEqual(display_names(raw), ("", ""), raw)
 
 
 class IsKeptPlaceTests(unittest.TestCase):
