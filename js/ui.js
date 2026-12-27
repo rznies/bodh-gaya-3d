@@ -247,6 +247,7 @@ export function ui(C) {
     if (street.getMode() === which) return street.leave(); // the active mode's button or key exits again
     if (bird.flying?.()) bird.leave(); // the bird yields the camera first
     endTour();
+    $('q')?.blur(); // WASD must walk, not keep typing into the search box
     hint('');
     which === 'walk' ? street.enterWalk() : street.enterDrive();
   };
@@ -273,6 +274,15 @@ export function ui(C) {
       driveB.setAttribute('aria-pressed', String(mode === 'drive'));
     };
     street.onModeChange.push(paint);
+    // the key hint of the mode just entered; leaving street mode clears only our own hint, never a bird or tour one
+    const STREET_HINT = {
+      walk: 'WASD move · Shift sprint · Drag to look · Esc to exit',
+      drive: 'WASD drive · Space horn · Drag to orbit · Esc to exit',
+    };
+    street.onModeChange.push((mode) => {
+      if (STREET_HINT[mode]) hint(STREET_HINT[mode], 6);
+      else if (Object.values(STREET_HINT).includes($('hint').textContent)) hint('');
+    });
     paint(street.getMode());
   }
 
@@ -302,6 +312,7 @@ export function ui(C) {
     street?.leave?.(); // cancel any active or pending street mode so the bird takes the camera cleanly
     endTour();
     C.stop();
+    $('q')?.blur();
     hint('');
     bird.enter({ auto: false });
   };
@@ -495,7 +506,7 @@ export function ui(C) {
     );
     if (q && !res.length) {
       const l = document.createElement('li');
-      l.textContent = list.length ? 'No match. Try a station, district or building.' : 'Places are still loading.';
+      l.textContent = list.length ? 'No match. Try a monastery, temple, hotel or road.' : 'Places are still loading.';
       u.append(l);
     }
     u.hidden = !q;
