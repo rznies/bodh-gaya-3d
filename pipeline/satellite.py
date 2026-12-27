@@ -37,7 +37,7 @@ def scenes(city):
             L[f["id"]] = f
         if squares and min(map(len, squares.values())) >= 3:
             break
-    rank = lambda f: f["properties"]["eo:cloud_cover"] + f["properties"].get("s2:nodata_pixel_percentage", 0) * 0.5
+    rank = lambda f: f["properties"]["eo:cloud_cover"] + f["properties"].get("s2:nodata_pixel_percentage", 0) * 0.5 + (0 if int(f["properties"]["datetime"][5:7]) in (11, 12, 1, 2, 3) else 6)
     return {k: sorted(L.values(), key=rank) for k, L in squares.items()}
 
 

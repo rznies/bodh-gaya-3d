@@ -24,6 +24,14 @@ An interactive, playable 3D browser model of **Bodh Gaya, Bihar, India** (`24.69
 | :---: | :---: |
 | ![Great Buddha Statue](docs/screenshots/great-buddha.png) | ![Sujata Stupa](docs/screenshots/sujata-stupa.png) |
 
+| Burmese Monastery (with Mahabodhi in distance) | Bhutanese Temple |
+| :---: | :---: |
+| ![Burmese Monastery](docs/screenshots/burmese.png) | ![Bhutanese Temple](docs/screenshots/bhutanese.png) |
+
+| Indosan Nipponji Japanese Temple | Chinese Temple |
+| :---: | :---: |
+| ![Indosan Nipponji Japanese Temple](docs/screenshots/indosan-nipponji.png) | ![Chinese Temple](docs/screenshots/chinese.png) |
+
 ## Run Locally
 
 Requires **Node.js 20.11+**. No build step or API keys required:

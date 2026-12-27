@@ -13,6 +13,24 @@ const rect = (r) => [
   [-1, r],
 ];
 
+// a dark recessed opening with a rounded arch head, on a wall whose normal is the x or z axis
+const archWindow = (b, x, y, z, w, h, d) => {
+  b.ink(0x1a1210, M.plain).box(x, y, z, d === 'x' ? 0.14 : w, h, d === 'x' ? w : 0.14);
+  b.push().move(x, y + h, z);
+  if (d === 'x') b.size(0.16, 1, 1);
+  else b.size(1, 1, 0.16);
+  b.loft(
+    [
+      [w / 2, 0],
+      [(w / 2) * 0.92, w * 0.2],
+      [(w / 2) * 0.55, w * 0.38],
+      [0, w * 0.48],
+    ],
+    8,
+  );
+  b.pop();
+};
+
 const BRICK = 0xb86b43,
   PALE = 0xcfc4ae,
   GOLD = 0xc9a24a,
@@ -47,12 +65,25 @@ export const landmarks = [
       b.at(787.8, -232.6, 0);
       // the sandstone courtyard plaza, hiding the blurry 10 m ground pixels
       b.ink(0xcbb89d, M.stone).box(0, 0, 0, 124, 0.08, 96);
-      // the low outer perimeter brick wall round the precinct
-      b.ink(BRICK, M.plain);
+      // the low outer perimeter brick wall round the precinct, with a sandstone coping cap
+      b.ink(0xb4774c, M.plain);
       for (const s of [1, -1]) {
         b.box(0, 0.08, s * 47, 124, 1.8, 0.6);
         b.box(s * 61, 0.08, 0, 0.6, 1.8, 96);
       }
+      b.ink(0xcfc1ab, M.stone);
+      for (const s of [1, -1]) {
+        b.box(0, 1.88, s * 47, 124.5, 0.16, 1.1);
+        b.box(s * 61, 1.88, 0, 1.1, 0.16, 96.5);
+      }
+      // four axial sandstone walkways from the outer walls to the central plinth; the west one
+      // stops at the Bodhi Tree railing and resumes between the railing and the plinth
+      b.ink(0xdcd0bc, M.stone);
+      b.box(39.5, 0.08, 0, 43, 0.03, 3); // east
+      b.box(0, 0.08, -31, 3, 0.03, 32); // north
+      b.box(0, 0.08, 31, 3, 0.03, 32); // south
+      b.box(-47.75, 0.08, 0, 26.5, 0.03, 3); // west, wall to the tree railing
+      b.box(-18.75, 0.08, 0, 1.5, 0.03, 3); // west, railing to the plinth
       // the square base platform, the mapped outline of the complex
       b.ink(PALE, M.stone).box(0, 0.08, 0, 36, 1.2, 30);
       // the inner carved stone Ashokan railing around the tower
@@ -76,14 +107,15 @@ export const landmarks = [
       // each with a projecting cornice ledge at its top
       const SAND = 0xd2a673,
         TERRA = 0xb06a3e,
-        NC = 20;
+        NC = 20,
+        SHIKHARA = [0xc99c6d, 0xb88255, 0xa66d43]; // warm weathered sandstone, not zebra stripes
       let pr = 7.2,
         ph = 9.08;
       for (let i = 0; i < NC; i++) {
         const taper = 0.38 * (1 - (i / NC) * 0.45),
           nr = pr - taper,
           nh = ph + 1.9;
-        b.ink(i % 2 ? TERRA : SAND, M.plain);
+        b.ink(SHIKHARA[i % 3], M.plain);
         b.loft(
           [
             [pr, ph],
@@ -147,7 +179,7 @@ export const landmarks = [
           for (let i = 0; i < 7; i++) {
             const nr2 = cr - 0.13,
               nh2 = ch + 1.9;
-            b.ink(i % 2 ? TERRA : SAND, M.plain);
+            b.ink(SHIKHARA[i % 3], M.plain);
             b.loft(
               [
                 [cr, ch],
@@ -167,14 +199,18 @@ export const landmarks = [
       // the entrance hall on the east front
       b.ink(BRICK, M.plain).box(13.5, 1.28, 0, 9, 7, 15);
       b.ink(PALE, M.stone).box(13.5, 8.28, 0, 9.6, 0.6, 15.6);
-      // 27 miniature votive stupas in rows on the north, south and west sides of the courtyard
-      for (let i = 0; i < 27; i++) {
-        const ring = i % 3,
-          k = Math.floor(i / 3);
-        let px, pz;
-        if (ring === 0) (px = -44 + k * 11), (pz = -40);
-        else if (ring === 1) (px = -44 + k * 11), (pz = 40);
-        else (px = -52), (pz = -32 + k * 8);
+      // 27 miniature votive stupas in tight clusters round the north, south and west sides of the
+      // plinth, clear of the east porch walkway and the Bodhi Tree railing
+      const STUPAS = [
+        [-13.5, -17.5], [-9.2, -17.5], [-4.8, -17.5], [4.6, -17.5], [9.0, -17.5], [13.4, -17.5],
+        [-11.2, -20.8], [-6.4, -20.8], [6.2, -20.8], [11.0, -20.8],
+        [-13.5, 17.5], [-9.2, 17.5], [-4.8, 17.5], [4.6, 17.5], [9.0, 17.5], [13.4, 17.5],
+        [-11.2, 20.8], [-6.4, 20.8], [6.2, 20.8], [11.0, 20.8],
+        [-21.2, -12.8], [-23.6, -10.4], [-20.9, -8.4],
+        [-22.9, 8.4], [-20.7, 10.4], [-23.3, 12.8], [-21.5, 13.8],
+      ];
+      for (let i = 0; i < STUPAS.length; i++) {
+        const [px, pz] = STUPAS[i];
         const h = 1.2 + ((i * 7) % 5) * 0.65,
           r = h * 0.3;
         b.ink(i % 2 ? SAND : TERRA, M.plain);
@@ -219,8 +255,16 @@ export const landmarks = [
         [-1.1, -1.1],
       ])
         b.rod([RX + dx * 1.8, 0.08, RZ + dz * 1.8], [RX + dx * 0.3, 2.5, RZ + dz * 0.3], 0.35, 0.5, 6);
+      // four subtle angled root buttresses round the trunk
+      for (const [dx, dz] of [
+        [1, 1],
+        [1, -1],
+        [-1, 1],
+        [-1, -1],
+      ])
+        b.rod([RX + dx * 2.1, 0.08, RZ + dz * 2.1], [RX + dx * 0.45, 3.4, RZ + dz * 0.45], 0.45, 0.22, 6);
       // the crown: 14 overlapping rounded lobes in three natural greens
-      const GREENS = [0x2c5227, 0x39652f, 0x244521],
+      const GREENS = [0x2b5126, 0x38632e, 0x467236],
         LOBES = [
           [0, 8.5, 0, 5.5],
           [3.5, 8, 1.5, 4.2],
@@ -295,6 +339,23 @@ export const landmarks = [
         ],
         16,
       );
+      // the carved lotus-petal rim round the pedestal base
+      b.ink(0xd49a68, M.plain);
+      for (let i = 0; i < 16; i++) {
+        const a = (i / 16) * Math.PI * 2;
+        b.loft(
+          [
+            [0.62, 0.08],
+            [0.78, 0.42],
+            [0.6, 0.78],
+            [0, 0.95],
+          ],
+          8,
+          Math.cos(a) * 8.05,
+          0,
+          Math.sin(a) * 8.05,
+        );
+      }
       // the seated sandstone figure, facing east: 25 m in all, smooth 16-sided curves
       b.ink(0xb9a894, M.stone);
       // the crossed legs: a wide rounded base with knee lobes
@@ -316,19 +377,20 @@ export const landmarks = [
           [3.0, 11.0],
           [3.3, 13.5],
           [3.8, 15.5],
-          [4.0, 17.0],
-          [3.6, 18.2],
-          [2.5, 19.0],
+          [4.05, 16.9],
+          [3.95, 17.9],
+          [3.45, 18.7],
+          [2.5, 19.15],
           [1.4, 19.4],
         ],
         16,
       );
       // the curved draping robe ridge across the torso
-      b.ink(0xa8957f, M.stone).loft(
+      b.ink(0xae9c88, M.stone).loft(
         [
-          [3.9, 12.0],
-          [4.1, 13.5],
-          [3.7, 15.0],
+          [3.95, 12.0],
+          [4.15, 13.5],
+          [3.85, 15.2],
         ],
         16,
       );
@@ -353,6 +415,27 @@ export const landmarks = [
         16,
       );
       for (const s of [1, -1]) b.rod([s * 1.5, 22.5, 0], [s * 1.7, 20.0, 0], 0.22, 0.18, 6);
+      // the weathered dark hair cap and curled ushnisha, distinct from the sandstone face
+      b.ink(0x4a4138, M.plain).loft(
+        [
+          [1.78, 21.3],
+          [1.72, 22.6],
+          [1.35, 23.6],
+          [0.88, 24.25],
+          [0.5, 24.7],
+          [0, 25.02],
+        ],
+        16,
+      );
+      b.ink(0x4a4138, M.plain).loft(
+        [
+          [0.48, 24.6],
+          [0.55, 24.95],
+          [0.35, 25.25],
+          [0, 25.4],
+        ],
+        10,
+      );
       // 10 small flanking pedestal plinths with seated statues, 5 north and 5 south
       for (const s of [1, -1])
         for (let i = 0; i < 5; i++) {
@@ -544,6 +627,8 @@ export const landmarks = [
     y: -749.7,
     f(b) {
       b.at(50.3, -749.7, 0);
+      // the gravel courtyard slab, sized to sit strictly inside the cleared plot
+      b.ink(0xd6cfc0, M.stone).box(-0.3, 0, 0.3, 43.4, 0.07, 43.4);
       // a Japanese hall: cream walls under a broad, low hipped roof of dark grey tile with deep eaves
       b.ink(PALE, M.stone).box(0, 0, 0, 34, 0.8, 30); // the stone plinth
       b.ink(0xeee9dd, M.white).box(0, 0.8, 0, 26, 6.5, 20); // the hall
@@ -554,6 +639,30 @@ export const landmarks = [
       // vermilion columns along the east front
       b.ink(0xb5441c, M.plain);
       for (let i = -2; i <= 2; i++) b.rod([13.2, 0.8, i * 4.4], [13.2, 7.3, i * 4.4], 0.32, 0.32, 6);
+      // dark timber vertical lattice over shoji window bands on all four walls
+      const SHOJI = 0xdfd8c8, TIMBER = 0x2a2018;
+      b.ink(SHOJI, M.plain);
+      b.box(13.05, 2.2, 0, 0.12, 3.6, 17);
+      b.box(-13.05, 2.2, 0, 0.12, 3.6, 17);
+      b.box(0, 2.2, -10.05, 23, 3.6, 0.12);
+      b.box(0, 2.2, 10.05, 23, 3.6, 0.12);
+      b.ink(TIMBER, M.plain);
+      for (const s of [1, -1]) {
+        b.box(s * 13.14, 2.2, 0, 0.1, 0.2, 17);
+        b.box(s * 13.14, 5.6, 0, 0.1, 0.2, 17);
+        b.box(0, 2.2, s * 10.14, 23, 0.2, 0.1);
+        b.box(0, 5.6, s * 10.14, 23, 0.2, 0.1);
+        for (const i of [-7.7, -5.5, -3.3, -1.1, 1.1, 3.3, 5.5, 7.7]) b.box(s * 13.14, 2.38, i, 0.1, 3.24, 0.14);
+        for (const i of [-10, -7.5, -5, -2.5, 0, 2.5, 5, 7.5, 10]) b.box(i, 2.38, s * 10.14, 0.14, 3.24, 0.1);
+      }
+      // gold caps on the four ends of the roof's top ridge
+      b.ink(GOLD, M.gold);
+      for (const sx of [1, -1]) for (const sz of [1, -1]) b.box(sx * 4.5, 12.45, sz * 3.46, 0.8, 0.5, 0.8);
+      // the vermilion torii-style front gate on the east side
+      b.ink(0xb5441c, M.plain);
+      for (const s of [1, -1]) b.rod([19.5, 0.07, s * 2.4], [19.5, 5.0, s * 2.4], 0.3, 0.26, 8);
+      b.box(19.5, 4.1, 0, 0.45, 0.28, 5.4);
+      b.box(19.5, 5.0, 0, 0.8, 0.3, 6.8);
     },
   },
   {
@@ -562,15 +671,49 @@ export const landmarks = [
     y: -745.6,
     f(b) {
       b.at(-142.3, -745.6, 0);
+      // the walkway apron: round the house, along to the school, and round the school
+      b.ink(0xc4b8a5, M.stone);
+      b.box(0, 0, 0, 34, 0.07, 22);
+      b.box(-17.1, 0, 18, 4, 0.07, 16);
+      b.box(-17.1, 0, 31.9, 24, 0.07, 18);
       // the house: two storeys of cream wall under a hipped roof of dark tile
       b.ink(0xe6ddc8, M.plain).box(0, 0, 0, 30, 8, 18);
       b.ink(0x5a4a3a, M.plain).box(0, 3.9, 0, 30.3, 0.35, 18.3); // the band between the storeys
       b.ink(TILE, M.plain).loft([[16.5, 8], [16.5, 8.8], [5, 11.6], [5, 12.1], [0, 12.7]], rect(18 / 30));
+      // recessed dark window rows on both floors of the house
+      b.ink(0x1a1210, M.plain);
+      for (const y of [1.2, 4.9]) {
+        for (const i of [-6, -2, 2, 6]) {
+          b.box(15.06, y, i, 0.12, 1.6, 1.2);
+          b.box(-15.06, y, i, 0.12, 1.6, 1.2);
+        }
+        for (const i of [-10, -5, 0, 5, 10]) {
+          b.box(i, y, -9.06, 1.2, 1.6, 0.12);
+          b.box(i, y, 9.06, 1.2, 1.6, 0.12);
+        }
+      }
       // the school, southwest of the house at its mapped place
       b.push().move(-17.1, 0, 31.9);
       b.ink(0xe6ddc8, M.plain).box(0, 0, 0, 20, 6, 14);
       b.ink(TILE, M.plain).loft([[11.5, 6], [11.5, 6.7], [3.5, 8.8], [3.5, 9.2], [0, 9.7]], rect(14 / 20));
+      // recessed dark window rows on the school
+      b.ink(0x1a1210, M.plain);
+      for (const y of [1.3, 3.5]) {
+        for (const i of [-4.5, -1.5, 1.5, 4.5]) {
+          b.box(10.06, y, i, 0.12, 1.3, 1.1);
+          b.box(-10.06, y, i, 0.12, 1.3, 1.1);
+        }
+        for (const i of [-6, 0, 6]) {
+          b.box(i, y, -7.06, 1.1, 1.3, 0.12);
+          b.box(i, y, 7.06, 1.1, 1.3, 0.12);
+        }
+      }
       b.pop();
+      // the small entry porch canopy on the east front of the house
+      b.ink(0x1a1210, M.plain).box(15.06, 0, 0, 0.12, 2.4, 1.7);
+      b.ink(0x5a4a3a, M.plain);
+      for (const s of [1, -1]) b.rod([16.4, 0.07, s * 1.3], [16.4, 2.7, s * 1.3], 0.12, 0.1, 6);
+      b.ink(TILE, M.plain).box(16.1, 2.7, 0, 2.4, 0.16, 3.6);
     },
   },
   {
@@ -579,6 +722,8 @@ export const landmarks = [
     y: -635.2,
     f(b) {
       b.at(80.9, -635.2, 0);
+      // the paved courtyard slab, sized to sit strictly inside the cleared plot
+      b.ink(0xc9bfae, M.stone).box(0.1, 0, 0.3, 31.4, 0.07, 32.4);
       // whitewashed walls under a broad crimson band and a gilded roof, with a central tower (utse) above it
       b.ink(0xefe9dc, M.white).box(0, 0, 0, 18, 7, 18);
       b.ink(CRIMSON, M.plain).box(0, 7, 0, 18.6, 2.6, 18.6);
@@ -586,6 +731,52 @@ export const landmarks = [
       b.ink(0xefe9dc, M.white).box(0, 9.6, 0, 6, 5.4, 6); // the utse rising through the roof
       b.ink(CRIMSON, M.plain).box(0, 15, 0, 6.5, 1.3, 6.5);
       b.ink(GOLD, M.gold).loft([[3.6, 16.3], [3.6, 16.9], [0, 18.6]], square);
+      // dark recessed Bhutanese windows with small crimson lintels on the hall and the utse
+      b.ink(0x1a1210, M.plain);
+      for (const i of [-5, 0, 5]) {
+        b.box(-9.06, 3.0, i, 0.14, 2.0, 1.3);
+        b.box(i, 3.0, -9.06, 1.3, 2.0, 0.14);
+        b.box(i, 3.0, 9.06, 1.3, 2.0, 0.14);
+      }
+      for (const i of [-5, 5]) b.box(9.06, 3.0, i, 0.14, 2.0, 1.3);
+      for (const [x, z] of [
+        [-3.06, 0],
+        [3.06, 0],
+        [0, -3.06],
+        [0, 3.06],
+      ])
+        b.box(x, 13.2, z, x ? 0.14 : 1.0, 1.4, x ? 1.0 : 0.14);
+      b.ink(CRIMSON, M.plain);
+      for (const i of [-5, 0, 5]) {
+        b.box(-9.16, 5.05, i, 0.32, 0.22, 1.7);
+        b.box(i, 5.05, -9.16, 1.7, 0.22, 0.32);
+        b.box(i, 5.05, 9.16, 1.7, 0.22, 0.32);
+      }
+      for (const i of [-5, 5]) b.box(9.16, 5.05, i, 0.32, 0.22, 1.7);
+      for (const [x, z] of [
+        [-3.16, 0],
+        [3.16, 0],
+        [0, -3.16],
+        [0, 3.16],
+      ])
+        b.box(x, 14.65, z, x ? 0.32 : 1.4, 0.2, x ? 1.4 : 0.32);
+      // the front door and steps on the east front
+      b.ink(0x1a1210, M.plain).box(9.06, 0.45, 0, 0.14, 2.2, 1.7);
+      b.ink(0xcfc4ae, M.stone);
+      b.box(10.1, 0.07, 0, 2.2, 0.38, 3.2);
+      b.box(11.8, 0.07, 0, 1.2, 0.26, 3.2);
+      b.box(12.9, 0.07, 0, 1.0, 0.13, 3.2);
+      // two prayer-flag poles flanking the front, with a string of flags between them
+      const FLAGS = [0x2b3f8f, 0xe8e4da, 0xb03030, 0x2f7a3f, 0xd4a017];
+      b.ink(0x5a4a3a, M.plain);
+      b.rod([13.0, 0.07, -6.0], [13.0, 7.0, -6.0], 0.1, 0.08, 6);
+      b.rod([13.0, 0.07, 6.0], [13.0, 7.0, 6.0], 0.1, 0.08, 6);
+      for (let i = 0; i <= 10; i++) {
+        const t = i / 10,
+          fz = -6.0 + 12.0 * t,
+          fy = 7.0 - Math.sin(t * Math.PI) * 1.0;
+        b.ink(FLAGS[i % 5], M.plain).box(13.0, fy - 0.35, fz, 0.06, 0.6, 0.5);
+      }
     },
   },
   {
@@ -594,6 +785,8 @@ export const landmarks = [
     y: -176.0,
     f(b) {
       b.at(368.1, -176.0, 0);
+      // the paved courtyard slab, sized to sit strictly inside the cleared plot
+      b.ink(0xbfb7a6, M.stone).box(-0.1, 0, 0, 41.4, 0.07, 43.4);
       // red pillars and cream walls under a green glazed roof with upturned eaves
       b.ink(PALE, M.stone).box(0, 0, 0, 32, 1, 30); // the stone terrace
       b.ink(0xe8e0d0, M.plain).box(0, 1, 0, 24, 6, 22); // the hall
@@ -607,6 +800,38 @@ export const landmarks = [
       for (let i = -2; i <= 2; i++) b.rod([12.4, 1, i * 4.6], [12.4, 7, i * 4.6], 0.34, 0.34, 6);
       b.ink(0xc0392b, M.lamp);
       for (let i = -2; i <= 2; i++) b.box(13.4, 6.1, i * 4.6, 0.7, 0.9, 0.7);
+      // dark windows on the north, south and west walls of the hall
+      b.ink(0x1a1210, M.plain);
+      for (const i of [-8, -4, 0, 4, 8]) {
+        b.box(i, 3.2, -11.05, 1.4, 1.8, 0.15);
+        b.box(i, 3.2, 11.05, 1.4, 1.8, 0.15);
+      }
+      for (const i of [-7.5, -2.5, 2.5, 7.5]) b.box(-12.05, 3.2, i, 0.15, 1.8, 1.4);
+      // the gold finial on the roof ridge
+      b.ink(GOLD, M.gold).rod([0, 13.5, 0], [0, 14.8, 0], 0.25, 0.06, 8);
+      b.ink(GOLD, M.gold).loft([[0.45, 14.7], [0.5, 15.0], [0.3, 15.3], [0, 15.5]], 8);
+      // the low red courtyard wall with a green cap, open at the east gate
+      b.ink(0x8a2f2a, M.plain);
+      b.box(-0.1, 0.07, -21.2, 40.4, 1.3, 0.5);
+      b.box(-0.1, 0.07, 21.2, 40.4, 1.3, 0.5);
+      b.box(-20.3, 0.07, 0, 0.5, 1.3, 42.4);
+      b.box(20.1, 0.07, -12.2, 0.5, 1.3, 18.0);
+      b.box(20.1, 0.07, 12.2, 0.5, 1.3, 18.0);
+      b.ink(0x2f4f3e, M.plain);
+      b.box(-0.1, 1.37, -21.2, 40.8, 0.15, 0.7);
+      b.box(-0.1, 1.37, 21.2, 40.8, 0.15, 0.7);
+      b.box(-20.3, 1.37, 0, 0.7, 0.15, 42.8);
+      b.box(20.1, 1.37, -12.2, 0.7, 0.15, 18.4);
+      b.box(20.1, 1.37, 12.2, 0.7, 0.15, 18.4);
+      // the paifang archway gate on the east edge
+      b.ink(0x8a2f2a, M.plain);
+      for (const s of [1, -1]) b.rod([20.0, 0.07, s * 2.6], [20.0, 5.2, s * 2.6], 0.35, 0.3, 8);
+      b.box(20.0, 4.1, 0, 0.4, 0.3, 5.6);
+      b.box(20.0, 5.2, 0, 0.55, 0.45, 6.6);
+      b.ink(0x2f4f3e, M.plain);
+      b.box(20.0, 5.65, 0, 1.5, 0.2, 7.2);
+      b.box(20.0, 5.85, 0, 1.1, 0.16, 6.4);
+      b.ink(GOLD, M.gold).loft([[0.28, 0], [0.32, 0.22], [0.16, 0.4], [0, 0.52]], 8, 20.0, 6.01, 0);
     },
   },
   {
@@ -615,22 +840,62 @@ export const landmarks = [
     y: 49.5,
     f(b) {
       b.at(408.7, 49.5, 0);
+      // the courtyard slab, sized to sit strictly inside the cleared plot
+      b.ink(0xc9b8a3, M.stone).box(-0.2, 0, 0, 48.4, 0.07, 42.4);
       // the hall: dark red walls under a grey-green tiled roof with gently upturned eaves
       b.ink(0x7a3b2e, M.plain).box(0, 0, 0, 26, 7, 20);
       b.ink(0x455a4c, M.plain).loft(
         [[14.5, 7], [15.2, 7.7], [11, 8.9], [11, 9.5], [3.5, 12.4], [3.5, 12.9], [0, 13.4]], // prettier-ignore
         rect(20 / 26),
       );
+      // dark arched windows on the hall, and the arched east doorway
+      archWindow(b, 13.07, 0, 0, 1.9, 3.0, 'x');
+      for (const i of [-6.5, 6.5]) archWindow(b, 13.07, 2.2, i, 1.3, 2.2, 'x');
+      for (const i of [-6, 6]) archWindow(b, -13.07, 2.2, i, 1.3, 2.2, 'x');
+      for (const i of [-9, -3, 3, 9]) {
+        archWindow(b, i, 2.2, -10.07, 1.3, 2.2, 'z');
+        archWindow(b, i, 2.2, 10.07, 1.3, 2.2, 'z');
+      }
+      // the gold crest on the hall roof ridge
+      b.ink(GOLD, M.gold);
+      for (const sx of [1, -1]) for (const sz of [1, -1]) b.box(sx * 3.5, 12.75, sz * 2.69, 0.7, 0.4, 0.7);
+      b.ink(GOLD, M.gold).loft([[0.45, 13.3], [0.5, 13.6], [0.28, 13.9], [0, 14.1]], 8);
       // the multi-storey tower on the west side, each roof a deck round the storey above
       b.push().move(-15.5, 0, 0);
       b.ink(0x7a3b2e, M.plain).box(0, 0, 0, 8, 9, 8);
       b.ink(0x455a4c, M.plain).loft([[5.6, 9], [5.6, 9.7], [3.4, 11.3], [3.4, 11.6]], square);
+      // dark arched windows on all three tower tiers
+      archWindow(b, -4.07, 3.0, 0, 1.2, 2.0, 'x');
+      archWindow(b, 0, 3.0, -4.07, 1.2, 2.0, 'z');
+      archWindow(b, 0, 3.0, 4.07, 1.2, 2.0, 'z');
       b.ink(0x7a3b2e, M.plain).box(0, 11.6, 0, 6, 4.5, 6);
       b.ink(0x455a4c, M.plain).loft([[4.4, 16.1], [4.4, 16.8], [2.6, 18.1], [2.6, 18.4]], square);
+      for (const [x, z] of [
+        [-3.07, 0],
+        [3.07, 0],
+        [0, -3.07],
+        [0, 3.07],
+      ])
+        archWindow(b, x, 13.0, z, 1.0, 1.6, x ? 'x' : 'z');
       b.ink(0x7a3b2e, M.plain).box(0, 18.4, 0, 4, 3.2, 4);
       b.ink(0x455a4c, M.plain).loft([[3.1, 21.6], [3.1, 22.2], [0, 23.8]], square);
+      for (const [x, z] of [
+        [-2.07, 0],
+        [2.07, 0],
+        [0, -2.07],
+        [0, 2.07],
+      ])
+        archWindow(b, x, 19.4, z, 0.9, 1.2, x ? 'x' : 'z');
       b.ink(GOLD, M.gold).rod([0, 23.8, 0], [0, 25.4, 0], 0.18, 0.03, 6);
       b.pop();
+      // the twin entry gate pillars on the east edge of the courtyard
+      b.ink(0x7a3b2e, M.plain);
+      for (const s of [1, -1]) b.box(22.0, 0.07, s * 2.8, 0.7, 3.9, 0.7);
+      b.ink(GOLD, M.gold);
+      for (const s of [1, -1]) {
+        b.box(22.0, 3.97, s * 2.8, 0.95, 0.22, 0.95);
+        b.loft([[0.32, 0], [0.36, 0.22], [0.2, 0.42], [0, 0.55]], 8, 22.0, 4.19, s * 2.8);
+      }
     },
   },
   {
@@ -639,6 +904,8 @@ export const landmarks = [
     y: 363.9,
     f(b) {
       b.at(1055.4, 363.9, 0);
+      // the courtyard slab
+      b.ink(0xd8cbb8, M.stone).box(0, 0, 0, 34, 0.07, 26);
       // white walls under a tiered pyatthat roof: receding gilded tiers and a spire
       b.ink(0xefe9dc, M.white).box(0, 0, 0, 22, 7, 14);
       b.ink(GOLD, M.gold).loft([[12.5, 7], [12.5, 7.8], [8.5, 9.6], [8.5, 10]], rect(14 / 22));
@@ -647,6 +914,53 @@ export const landmarks = [
       b.ink(0xefe9dc, M.white).box(0, 15.4, 0, 6, 2.4, 5);
       b.ink(GOLD, M.gold).loft([[3.6, 17.8], [3.6, 18.4], [0, 19.8]], rect(5 / 6));
       b.ink(GOLD, M.gold).rod([0, 19.8, 0], [0, 21.8, 0], 0.2, 0.03, 6);
+      // the dark arched doorway and window row on the white base
+      archWindow(b, 11.07, 0, 0, 2.0, 3.0, 'x');
+      for (const i of [-4.5, 4.5]) archWindow(b, 11.07, 2.4, i, 1.2, 1.8, 'x');
+      for (const i of [-4, 0, 4]) archWindow(b, -11.07, 2.4, i, 1.2, 1.8, 'x');
+      for (const i of [-6, 0, 6]) {
+        archWindow(b, i, 2.4, -7.07, 1.2, 1.8, 'z');
+        archWindow(b, i, 2.4, 7.07, 1.2, 1.8, 'z');
+      }
+      // the stepped gold hti rings on the spire
+      b.ink(GOLD, M.gold);
+      for (const [r, y] of [
+        [0.5, 20.1],
+        [0.42, 20.5],
+        [0.34, 20.9],
+        [0.26, 21.3],
+      ])
+        b.loft(
+          [
+            [r, 0],
+            [r * 1.04, 0.06],
+            [r * 0.6, 0.14],
+          ],
+          10,
+          0,
+          y,
+          0,
+        );
+      // four small white and gold corner stupas
+      for (const sx of [1, -1])
+        for (const sz of [1, -1]) {
+          b.ink(0xefe9dc, M.white).box(sx * 13.5, 0.07, sz * 9.5, 1.7, 0.6, 1.7);
+          b.ink(GOLD, M.gold).loft(
+            [
+              [0.75, 0.67],
+              [0.8, 1.0],
+              [0.6, 1.6],
+              [0.35, 2.0],
+              [0.15, 2.2],
+              [0, 2.35],
+            ],
+            8,
+            sx * 13.5,
+            0,
+            sz * 9.5,
+          );
+          b.ink(GOLD, M.gold).rod([sx * 13.5, 2.35, sz * 9.5], [sx * 13.5, 2.75, sz * 9.5], 0.06, 0.02, 6);
+        }
     },
   },
 ];
