@@ -9,6 +9,7 @@ Playable 3D Bodh Gaya built on `flyaroundbkk` (`main` base commit `d8bcd56`). Ro
 - **Architecture choices:** Read [`docs/bodh-gaya/DECISIONS.md`](docs/bodh-gaya/DECISIONS.md) before changing tile size, terrain model, river treatment, asset loading, or licensing boundaries.
 - **Datasets, licenses & credits:** Read [`docs/bodh-gaya/SOURCES.md`](docs/bodh-gaya/SOURCES.md) before adding external data, imagery, 3D models, photos, or editing `CITY.credits`.
 - **Landmark coordinates & plots:** Read [`docs/bodh-gaya/LANDMARKS.md`](docs/bodh-gaya/LANDMARKS.md) before placing, clearing, or editing any landmark or monastery.
+- **Photorealism, physics & shop research:** Read [`docs/bodh-gaya/RESEARCH_FINDINGS.md`](docs/bodh-gaya/RESEARCH_FINDINGS.md) before planning or coding `WO-008+` (local bottlenecks, live Alexandria probe counts/data dirt, open-source patterns, coding notes, and dead ends).
 - **Upstream engine workflows:** Read `.claude/skills/fly-around-city/SKILL.md` (and `references/landmarks.md`, `references/before-you-share.md`) when authoring landmarks, running visual checks, or preparing a public deploy.
 
 ## Unwritten repo gotchas
