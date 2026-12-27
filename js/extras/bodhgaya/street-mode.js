@@ -1,9 +1,13 @@
 // WO-019 (Tier 2B, issue #16, ADR-009): the playable street level of Bodh Gaya — a Walk mode on a Rapier capsule
 // and a Drive mode in a spring-suspended auto-rickshaw, both running on the lazy moving-carpet physics of
-// physics.js (WO-018). Like physics.js and live-weather.js this module is pure at load: zero static imports
+// physics.js (WO-018). WO-027 (playtest bug-fix blitz) fixed the WASD key regex (isStreetKey), trapped spawns
+// inside hand-made landmarks (safeStreetSpawn keep-out discs), driving across the Muchalinda Lotus Pond
+// (clampOutOfWater), the low chase camera (7.6 m back, 3.2 m up, plus a pointer-drag driveOrbit), the blocky
+// rickshaw visual, and the horn, which now always plays on h / b / space. Like physics.js and live-weather.js
+// this module is pure at load: zero static imports
 // apart from physics.js itself (which is pure too) and no DOM, so `node --test js/extras/bodhgaya/street-mode.test.mjs`
 // runs it directly. Everything browser-shaped (THREE, the engine's mat/scene/camera, the COMMON shader chunk, the
-// cell hooks, the sound mod) arrives through initStreetMode(ctx) — by injection or lazy dynamic import — and the
+// cell hooks, the sound mod, CITY) arrives through initStreetMode(ctx) — by injection or lazy dynamic import — and the
 // ~4 MB Rapier WASM itself loads only when phys.ready() is first awaited on a Walk/Drive entry, so map and fly
 // users never pay for it (ADR-009).
 //
@@ -11,7 +15,10 @@
 //   createStreetState()                                       mode machine + yaw/pitch/bob/horn/speed (pure)
 //   walkVelocity(move, yaw, { walk, sprint, sprinting })      keyed move -> scene velocity, speed-clamped (pure)
 //   rotateBy(q, x, y, z)                                      quaternion rotation of a local vector (pure)
+//   isStreetKey(k)                                            the street-key test: WASD/arrows/shift/horn (pure)
 //   clampWalkSpawn(phys, x, z)                                a safe capsule spawn, pushed out of buildings (WASM)
+//   safeStreetSpawn(x, z, phys)                               clampWalkSpawn + hero-monument keep-out nudges
+//   clampOutOfWater(x, z, ponds)                              a scene point pushed out of a pond to its bank (pure)
 //   stepChassis(phys, body, rig, input, dt, opts)             4-corner raycast suspension + drive forces (WASM)
 //   CHASSIS                                                   the auto-rickshaw rig constants shared by both
 //
@@ -115,6 +122,11 @@ export function walkVelocity(move, yaw, { walk = WALK, sprint = SPRINT, sprintin
   return { x: 0 + (r * c - f * s) * k, z: 0 + (-r * s - f * c) * k };
 }
 
+// The keys street mode listens for, as lowercased e.key values: the single characters w/a/s/d, the arrow keys,
+// Shift, and the horn keys h, b and space. The alternation is the fix for the WO-027 showstopper: [wasd] is a
+// character class matching ONE key, so the literal 4-character string 'wasd' is rejected, as is any other key.
+export const isStreetKey = (k) => /^([wasd]|arrow\w+|shift|h|b| )$/.test(k);
+
 // A yaw about the Y axis as a quaternion (the same convention as physics.js): local -Z turns to
 // (-sin yaw, 0, -cos yaw), the map camera's forward at that yaw.
 const yawQuat = (yaw) => ({ x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) });
@@ -154,6 +166,53 @@ export function clampWalkSpawn(phys, x, z, { eye = 1.0, reach = 60, clearY = 0.6
   // boxed in on every side: stand on the roof above the original spot, or the street if even that reads null
   const high = probe(x, z, 60);
   return { x, y: high && high.toi > 0.02 ? high.y : 0, z };
+}
+
+// Hand-made hero monuments have no Overture building colliders in physics.js, so a Walk/Drive entry focused on
+// one spawned the capsule or chassis trapped inside its pedestal or courtyard steps (WO-027). These keep-out
+// discs — Scene Points, x = east, z = -north — nudge such a spawn to a fixed open street point outside:
+const STREET_KEEPOUT = [
+  // [centre x, centre z, radius, nudge x, nudge z]
+  [787.8, 232.6, 74, 868, 232.6], // Mahabodhi Temple raised terrace -> the open east street outside the grand stairs
+  [-191.4, 823.6, 28, -160, 823.6], // Great Buddha Statue circular plaza -> the open east approach outside the railing
+  [790, 330, 66, 718, 330], // Muchalinda Lotus Pond -> the west bank road edge, clear of both pond and temple
+];
+
+// A safe street spawn at scene (x, z): inside a hero-monument keep-out disc the point is nudged to that disc's
+// open street target (each target is clear of every disc), then clampWalkSpawn() pushes the result out of any
+// real building colliders. Returns { x, y, z } with y the surface height, exactly like clampWalkSpawn().
+export function safeStreetSpawn(x, z, phys) {
+  let nx = x,
+    nz = z;
+  for (const [cx, cz, r, tx, tz] of STREET_KEEPOUT)
+    if (Math.hypot(nx - cx, nz - cz) < r) {
+      nx = tx;
+      nz = tz;
+    }
+  return clampWalkSpawn(phys, nx, nz);
+}
+
+// A scene point (x, z) pushed out of every pond. `ponds` are CITY.ponds entries [east, north, halfW, halfH] in
+// MAP coordinates, so a pond centre's scene z is -north. Inside a pond rectangle plus `margin` metres the point
+// is pushed out along the shallowest axis to the nearest bank edge; the returned (nx, nz) is the outward bank
+// normal (unit, axis-aligned) so the caller can bleed off velocity into the water. Dry land (and an empty pond
+// list) comes back untouched with wet: false.
+export function clampOutOfWater(x, z, ponds, margin = 1.5) {
+  for (const [east, north, halfW, halfH] of ponds || []) {
+    const cz = -north, // the pond centre's scene z
+      dx = x - east,
+      dz = z - cz,
+      px = halfW + margin - Math.abs(dx), // penetration past the east/west bank
+      pz = halfH + margin - Math.abs(dz); // penetration past the north/south bank
+    if (px <= 0 || pz <= 0) continue; // outside this pond (plus margin)
+    if (px < pz) {
+      const s = dx < 0 ? -1 : 1;
+      return { x: east + s * (halfW + margin), z, wet: true, nx: s, nz: 0 };
+    }
+    const s = dz < 0 ? -1 : 1;
+    return { x, z: cz + s * (halfH + margin), wet: true, nx: 0, nz: s };
+  }
+  return { x, z, wet: false, nx: 0, nz: 0 };
 }
 
 // One drive-mode physics tick for the auto-rickshaw chassis. Four suspension rays (one per corner, transformed
@@ -239,14 +298,16 @@ let ctx = null,
   THREE = null,
   COMMON = null,
   modsRef = null,
+  CITY = null, // CITY.ponds, lazily imported in initStreetMode so the load stays pure
   body = null, // the live Rapier body: the walk capsule or the drive chassis
   rig = null, // the drive suspension memory { susp: [] }
   mesh = null, // the auto-rickshaw visual, built lazily on the first drive
   camPos = null, // the smoothed chase-camera position in drive
+  driveOrbit = 0, // the drive chase-camera yaw offset from pointer drags (reset on enterDrive)
   look3 = null, // a reused THREE.Vector3 for the camera focus
   audio = null, // the horn's Web Audio context, built on first use
   keys = new Set(), // movement keys held right now
-  drag = null, // the pointer drag that turns the walk view
+  drag = null, // the pointer drag that turns the walk view or orbits the drive chase camera
   gen = 0, // enter/leave generation: an enter*() still awaiting its WASM load aborts when this moves
   readyPromise = null; // the shared one-time phys.ready() so concurrent enters cannot build two worlds
 const state = createStreetState();
@@ -262,15 +323,17 @@ const ensureReady = () => (readyPromise ??= phys.ready().catch((e) => { readyPro
 // no Rapier import happens here — the WASM world is created only when .ready() is first awaited on entry.
 export async function initStreetMode(c) {
   ctx = c;
-  const [H, G, T, M] = await Promise.all([
+  const [H, G, T, M, CI] = await Promise.all([
     import('../../hooks.js'),
     import('../../glsl.js'),
     import('three'),
     import('../../mods.js').catch(() => null),
+    import('../../city.js'), // pure data (CITY.ponds); dynamic so node --test never loads it
   ]);
   COMMON = G.COMMON;
   THREE = T;
   modsRef = M && M.mods;
+  CITY = CI.CITY;
   const E = ctx.E;
   phys = createLazyPhysics({ cellHooks: H.hooks, grid: { GX: E.GX, GY: E.GY, S: E.S }, radius: 140 });
   listen();
@@ -305,7 +368,7 @@ export async function enterWalk() {
     // prime the query pipeline so the spawn probe sees the fresh colliders (syncCarpet -> step -> raycastDown)
     phys.syncCarpet(C.t.x, C.t.z);
     phys.step(1 / 60);
-    const spot = clampWalkSpawn(phys, C.t.x, C.t.z),
+    const spot = safeStreetSpawn(C.t.x, C.t.z, phys),
       R = phys.R;
     body = phys.world.createRigidBody(
       R.RigidBodyDesc.dynamic()
@@ -341,7 +404,7 @@ export async function enterDrive() {
     C.stop?.();
     phys.syncCarpet(C.t.x, C.t.z);
     phys.step(1 / 60);
-    const spot = clampWalkSpawn(phys, C.t.x, C.t.z),
+    const spot = safeStreetSpawn(C.t.x, C.t.z, phys),
       R = phys.R,
       yaw = C.yaw;
     body = phys.world.createRigidBody(
@@ -363,6 +426,7 @@ export async function enterDrive() {
     state.pitch = 0;
     state.speed = 0;
     camPos = null; // the chase camera snaps in behind on the first frame
+    driveOrbit = 0; // ...and centred, until a pointer drag swings it around the chassis
     rickshaw().visible = true;
     C.hold?.(0.7);
     C.pilot = pilot;
@@ -420,7 +484,22 @@ function pilot() {
 
 // ---- the two modes, per frame ----
 
+// Push the live body out of any CITY pond (the Muchalinda Lotus Pond) to the nearest bank edge and bleed off
+// its velocity into the water, so neither the rickshaw nor the walk capsule can cross the water surface
+// (WO-027: the auto-rickshaw drove straight across the pond). Runs after phys.step(), inside the mode steps.
+function keepOutOfWater() {
+  if (!body || !CITY?.ponds?.length) return;
+  const t = body.translation(),
+    w = clampOutOfWater(t.x, t.z, CITY.ponds);
+  if (!w.wet) return;
+  body.setTranslation({ x: w.x, y: t.y, z: w.z }, true);
+  const v = body.linvel(),
+    into = v.x * w.nx + v.z * w.nz; // negative while moving into the pond (the normal points out to the bank)
+  if (into < 0) body.setLinvel({ x: v.x - w.nx * into, y: v.y, z: v.z - w.nz * into }, true);
+}
+
 function stepWalk(dt) {
+  keepOutOfWater();
   const cam = ctx.E.camera,
     t = body.translation(),
     v = body.linvel(),
@@ -448,6 +527,7 @@ function stepWalk(dt) {
 }
 
 function stepDrive(dt) {
+  keepOutOfWater();
   const cam = ctx.E.camera,
     t = body.translation(),
     q = body.rotation(),
@@ -463,8 +543,10 @@ function stepDrive(dt) {
   const f = rotateBy(q, 0, 0, -1);
   state.yaw = Math.atan2(-f.x, -f.z); // the chassis heading, for the map view leave() returns to
   if (state.horn > 0) state.horn = Math.max(0, state.horn - dt);
-  // the chase camera: ~5.8 m behind and 2.4 m above the chassis, smoothed, looking ahead of it
-  const want = { x: t.x - f.x * 5.8, y: t.y + 2.4, z: t.z - f.z * 5.8 };
+  // the chase camera: 7.6 m behind and 3.2 m above the chassis, smoothed, so all three wheels, the shadow,
+  // the chassis and the road sit comfortably above the bottom dock; driveOrbit swings it around the chassis
+  const a = state.yaw + driveOrbit, // behind the chassis is (sin yaw, cos yaw); the orbit rotates that
+    want = { x: t.x + Math.sin(a) * 7.6, y: t.y + 3.2, z: t.z + Math.cos(a) * 7.6 };
   if (!camPos) camPos = { ...want };
   else {
     const k = 1 - Math.exp(-dt * 3.5);
@@ -475,7 +557,9 @@ function stepDrive(dt) {
   camPos.y = Math.max(camPos.y, 0.8);
   cam.position.set(camPos.x, camPos.y, camPos.z);
   cam.up.set(0, 1, 0);
-  cam.lookAt(t.x + f.x * 4, t.y + 1.0, t.z + f.z * 4);
+  // look just ahead of the chassis; the 2 m ahead-bias fades as the orbit swings round so the car stays framed
+  const ahead = 2.0 * Math.cos(driveOrbit);
+  cam.lookAt(t.x + f.x * ahead, t.y + 0.65, t.z + f.z * ahead);
   // the visual rides the body exactly
   const m = rickshaw();
   m.position.set(t.x, t.y, t.z);
@@ -491,16 +575,16 @@ function listen() {
     if (state.mode === 'off' || typing(e)) return;
     const k = e.key.toLowerCase();
     if (k === ' ' && e.target.tagName === 'BUTTON') return; // a focused button keeps its space
-    if (!/^(wasd|arrow\w+|shift|h| )$/.test(k)) return;
+    if (!isStreetKey(k)) return; // WO-027: the old /^(wasd|...)$/ regex matched the literal string "wasd"
     if (k === ' ' || k.startsWith('arrow')) e.preventDefault();
-    if ((k === 'h' || k === ' ') && !e.repeat) horn();
+    if ((k === 'h' || k === 'b' || k === ' ') && !e.repeat) horn();
     keys.add(k);
   });
   addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
   addEventListener('blur', () => keys.clear());
-  // pointer drag turns the walk view (drive keeps its chase camera)
+  // pointer drag turns the walk view, and in drive orbits the chase camera around the chassis
   el.addEventListener('pointerdown', (e) => {
-    if (state.mode !== 'walk') return;
+    if (state.mode === 'off') return;
     drag = { id: e.pointerId, x: e.clientX, y: e.clientY };
     try {
       el.setPointerCapture(e.pointerId);
@@ -512,6 +596,10 @@ function listen() {
       dy = e.clientY - drag.y;
     drag.x = e.clientX;
     drag.y = e.clientY;
+    if (state.mode === 'drive') {
+      driveOrbit -= dx * 0.0045; // swing the chase camera around the chassis; it stays where dragged
+      return;
+    }
     state.yaw -= dx * 0.0045;
     state.pitch = Math.max(-1.2, Math.min(1.2, state.pitch - dy * 0.003));
   });
@@ -522,12 +610,12 @@ function listen() {
   el.addEventListener('pointercancel', up);
 }
 
-// The auto-rickshaw horn: a tiny dual-tone "pee-pee" over Web Audio, only while the Sound mod is on. Optional:
-// muted, blocked or absent audio never throws and never interrupts the drive.
+// The auto-rickshaw horn: a short crisp dual-tone "pee-pee" over Web Audio on every explicit h / b / space
+// press, whether or not the ambient Sound mod is on (WO-027: it used to silently abort when Sound was off).
+// Optional: muted, blocked or absent audio never throws and never interrupts the drive.
 function horn() {
   state.horn = 0.3;
   try {
-    if (!modsRef?.sound?.playing) return;
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return;
     audio ||= new AC();
@@ -553,10 +641,13 @@ function horn() {
 
 // ---- the auto-rickshaw visual ----
 
-// The procedural auto-rickshaw: a dark chassis under a bright Gaya yellow-green roof with three wheels, built
-// once on the first drive entry, hidden whenever the mode is not drive, and shaded with the engine's own light
-// model (mat() + COMMON + lit(), wrapped in moving() so the TAA forgets it quickly). Zero THREE.Lights; the
-// mesh joins scene only, never shadowScene. Local -Z is forward, matching the physics body.
+// The procedural auto-rickshaw: a crisp recognizable Gaya/Bihar BR-02 auto — dark undercarriage pan and
+// bumper, a rounded green lower shell with a yellow waist stripe and curved yellow driver nose, a steel front
+// fork and mudguard with a warm round headlight, four slender canopy pillars under a curved yellow-green roof
+// cap (open airy sides, never a solid cube), a bench seat inside, and three hubcapped tires. Built once on the
+// first drive entry, hidden whenever the mode is not drive, and shaded with the engine's own light model
+// (mat() + COMMON + lit(), wrapped in moving() so the TAA forgets it quickly). Zero THREE.Lights; the mesh
+// joins scene only, never shadowScene. Local -Z is forward, matching the physics body (the rear is +Z).
 function rickshaw() {
   if (mesh) return mesh;
   const VS = `
@@ -583,23 +674,96 @@ void main() {
     YELLOW = paint(0xd8b42a),
     GREEN = paint(0x7a9c2e),
     GLASS = paint(0x1a2228),
+    STEEL = paint(0x9aa0a8), // the front fork and mudguard
+    SILVER = paint(0xbfc4c9), // the pale hubcaps
+    RED = paint(0xc22e2e), // the tail lights
+    AMBER = paint(0xd98a1f), // the side indicators
+    HEAD = paint(0xfff2c2), // the warm round headlight
+    CREAM = paint(0xf2ecd8), // the license plate
     g = new THREE.Group();
   g.name = 'street auto-rickshaw';
-  const box = (mat, hx, hy, hz, x, y, z) => {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(hx * 2, hy * 2, hz * 2), mat);
+  const add = (geo, mat, x, y, z) => {
+    const m = new THREE.Mesh(geo, mat);
     m.position.set(x, y, z);
     g.add(m);
+    return m;
   };
-  box(DARK, 0.72, 0.22, 1.3, 0, -0.18, 0); // the chassis pan, low between the wheels
-  box(YELLOW, 0.68, 0.3, 0.85, 0, 0.28, 0.35); // the passenger cabin, rear-biased (forward is -Z)
-  box(GREEN, 0.74, 0.07, 1.05, 0, 0.62, 0.3); // the bright roof over the cabin
-  box(YELLOW, 0.6, 0.26, 0.42, 0, 0.22, -0.95); // the driver's nose
-  box(GLASS, 0.55, 0.24, 0.05, 0, 0.42, -0.72); // the windscreen
+  const box = (mat, hx, hy, hz, x, y, z) => add(new THREE.BoxGeometry(hx * 2, hy * 2, hz * 2), mat, x, y, z);
+  // a full elliptical tube along Z: the rounded lower body shell and its waist stripe
+  const tube = (mat, rx, ry, len, x, y, z) => {
+    const geo = new THREE.CylinderGeometry(1, 1, 1, 20);
+    geo.rotateX(Math.PI / 2);
+    geo.scale(rx, ry, len);
+    return add(geo, mat, x, y, z);
+  };
+  // a top-arc half tube: chord half-width rx along X, rise ry, length len along Z (roof cap, mudguard);
+  // rotY = PI/2 lays the length along X instead (the mudguard over the front wheel)
+  const arc = (mat, rx, ry, len, x, y, z, rotY = 0) => {
+    const geo = new THREE.CylinderGeometry(1, 1, 1, 16, 1, true, -Math.PI / 2, Math.PI);
+    geo.rotateX(-Math.PI / 2);
+    geo.scale(rx, ry, len);
+    const m = add(geo, mat, x, y, z);
+    m.rotation.y = rotY;
+    return m;
+  };
+  // an ellipsoid: the curved driver nose fairing
+  const ball = (mat, rx, ry, rz, x, y, z) => {
+    const geo = new THREE.SphereGeometry(1, 16, 12);
+    geo.scale(rx, ry, rz);
+    return add(geo, mat, x, y, z);
+  };
+  // ---- undercarriage: dark pan, rear bumper, mudflaps ----
+  box(DARK, 0.6, 0.06, 1.15, 0, -0.4, 0.05); // the pan, low between the wheels
+  box(DARK, 0.68, 0.045, 0.05, 0, -0.36, 1.24); // the rear bumper (+Z is the rear)
+  box(DARK, 0.13, 0.12, 0.015, -0.62, -0.56, 1.12); // left mudflap behind the rear wheel
+  box(DARK, 0.13, 0.12, 0.015, 0.62, -0.56, 1.12); // right mudflap
+  // ---- rounded lower body: green shell, yellow waist stripe, curved yellow driver nose ----
+  tube(GREEN, 0.62, 0.2, 2.1, 0, -0.14, 0.1); // the rounded lower body shell (z -0.95..1.15)
+  tube(YELLOW, 0.63, 0.21, 0.16, 0, -0.14, 0.3); // the yellow waist stripe wrapped round the shell
+  ball(YELLOW, 0.58, 0.24, 0.38, 0, -0.1, -0.98); // the curved driver nose fairing over the front wheel
+  // ---- front steel fork, mudguard, round warm headlight, amber side indicators ----
+  box(STEEL, 0.022, 0.15, 0.022, -0.08, -0.47, -1.0); // left fork leg down to the hub
+  box(STEEL, 0.022, 0.15, 0.022, 0.08, -0.47, -1.0); // right fork leg
+  arc(STEEL, 0.32, 0.34, 0.2, 0, -0.62, -1.0, Math.PI / 2); // the mudguard arcing over the front wheel
+  const hl = new THREE.CylinderGeometry(0.075, 0.075, 0.05, 12);
+  hl.rotateX(Math.PI / 2);
+  add(hl, HEAD, 0, -0.06, -1.34); // the round warm headlight, facing forward (-Z)
+  box(AMBER, 0.025, 0.035, 0.07, -0.54, -0.05, -1.08); // left amber side indicator
+  box(AMBER, 0.025, 0.035, 0.07, 0.54, -0.05, -1.08); // right amber side indicator
+  // ---- open cabin: four slender dark canopy pillars (airy sides), bench seat, windshield, mirrors ----
+  for (const [px, pz] of [
+    [-0.56, -0.8],
+    [0.56, -0.8],
+    [-0.56, 1.0],
+    [0.56, 1.0],
+  ])
+    box(DARK, 0.035, 0.36, 0.035, px, 0.29, pz); // slender canopy corner pillars, shell top to roof cap
+  box(DARK, 0.46, 0.04, 0.16, 0, 0.02, 0.6); // the passenger bench seat base
+  box(DARK, 0.46, 0.14, 0.035, 0, 0.16, 0.74); // the bench backrest
+  const wsFrame = box(DARK, 0.54, 0.26, 0.02, 0, 0.32, -0.82); // the dark windshield frame
+  wsFrame.rotation.x = 0.35; // raked back at the top
+  const wsGlass = box(GLASS, 0.48, 0.21, 0.015, 0, 0.32, -0.86); // the dark tinted windshield pane
+  wsGlass.rotation.x = 0.35;
+  box(DARK, 0.05, 0.012, 0.012, -0.6, 0.5, -0.78); // left mirror stalk
+  box(DARK, 0.02, 0.05, 0.03, -0.65, 0.5, -0.78); // left mirror head
+  box(DARK, 0.05, 0.012, 0.012, 0.6, 0.5, -0.78); // right mirror stalk
+  box(DARK, 0.02, 0.05, 0.03, 0.65, 0.5, -0.78); // right mirror head
+  // ---- curved bright yellow-green canopy roof cap with yellow front and rear lips ----
+  arc(GREEN, 0.74, 0.15, 2.15, 0, 0.64, 0.12); // the curved canopy cap over cabin and driver
+  arc(YELLOW, 0.75, 0.16, 0.18, 0, 0.64, -0.86); // the yellow front lip of the cap
+  arc(YELLOW, 0.75, 0.16, 0.18, 0, 0.64, 1.1); // the yellow rear lip of the cap
+  // ---- rear (+Z): two red tail lights and the tiny white-cream license plate ----
+  box(RED, 0.045, 0.035, 0.02, -0.48, -0.08, 1.16); // left tail light
+  box(RED, 0.045, 0.035, 0.02, 0.48, -0.08, 1.16); // right tail light
+  box(CREAM, 0.1, 0.03, 0.01, 0, -0.2, 1.155); // the license plate
+  // ---- three tires with pale-silver hubcaps, seated at y = -0.62 (touching ground at equilibrium) ----
   const wheel = (x, z) => {
-    const m = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.26, 0.14, 12), DARK);
-    m.rotation.z = Math.PI / 2;
-    m.position.set(x, -0.62, z); // at the equilibrium ride height these touch the ground
-    g.add(m);
+    const tire = new THREE.CylinderGeometry(0.26, 0.26, 0.14, 14);
+    tire.rotateZ(Math.PI / 2);
+    add(tire, DARK, x, -0.62, z); // at the equilibrium ride height these touch the ground
+    const hub = new THREE.CylinderGeometry(0.1, 0.1, 0.15, 10);
+    hub.rotateZ(Math.PI / 2);
+    add(hub, SILVER, x, -0.62, z); // slightly wider than the tire, so the hubcap shows on both sides
   };
   wheel(0, -1.0);
   wheel(-0.62, 0.85);

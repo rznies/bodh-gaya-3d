@@ -1,7 +1,9 @@
 // WO-019 (Tier 2B, issue #16): tests for the street-mode helpers — the pure spring-damper curve, the mode
 // toggle/escape state machine, the walk velocity and spawn clamps, and the REAL Rapier chassis suspension of
 // stepChassis() settling at a stable equilibrium height against the @dimforge/rapier3d-compat WASM from
-// node_modules (the same build the browser loads vendored through the import map). Run with:
+// node_modules (the same build the browser loads vendored through the import map). WO-027 (playtest bug-fix
+// blitz) added the isStreetKey key test, the safeStreetSpawn hero-monument keep-out nudges and the
+// clampOutOfWater pond bank clamp. Run with:
 //   node --test js/extras/bodhgaya/street-mode.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -11,7 +13,10 @@ import {
   createStreetState,
   walkVelocity,
   rotateBy,
+  isStreetKey,
   clampWalkSpawn,
+  safeStreetSpawn,
+  clampOutOfWater,
   stepChassis,
   CHASSIS,
 } from './street-mode.js';
@@ -220,4 +225,71 @@ test('stepChassis throttle drives forward and velocity-scaled steering turns the
   for (let i = 0; i < 30; i++) drive(pw, still, rig2, { throttle: 0, steer: 1 });
   assert.ok(Math.abs(still.angvel().y) < 0.05, `no yaw on the spot: ${still.angvel().y}`);
   pw.dispose();
+});
+
+// ---- isStreetKey: the WO-027 showstopper — the old regex matched the literal string "wasd" ----
+
+test('isStreetKey accepts the single movement and horn keys and rejects lookalikes', () => {
+  for (const k of ['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'shift', 'h', 'b', ' '])
+    assert.ok(isStreetKey(k), `'${k}' is a street key`);
+  for (const k of ['wasd', 'f', 'escape', 'arrow', 'W', '', 'hh', 'shiftx'])
+    assert.ok(!isStreetKey(k), `'${k}' is not a street key`);
+});
+
+// ---- safeStreetSpawn: the WO-027 keep-out discs for hand-made landmarks with no building colliders ----
+
+test('safeStreetSpawn nudges the hero-monument centres out to open street, clear of every disc', () => {
+  const pw = createPhysicsWorld(R, { radius: 100 });
+  tick(pw); // the ground plane joins the query pipeline on the first step
+  // each monument centre (Scene Points: x = east, z = -north) is nudged to its open street target, on the ground
+  const temple = safeStreetSpawn(787.8, 232.6, pw); // Mahabodhi Temple raised terrace
+  assert.ok(
+    Math.abs(temple.x - 868) < 1e-9 && Math.abs(temple.z - 232.6) < 1e-9 && Math.abs(temple.y) < 1e-3,
+    `Mahabodhi nudged east: ${JSON.stringify(temple)}`,
+  );
+  const buddha = safeStreetSpawn(-191.4, 823.6, pw); // Great Buddha Statue circular plaza
+  assert.ok(
+    Math.abs(buddha.x + 160) < 1e-9 && Math.abs(buddha.z - 823.6) < 1e-9 && Math.abs(buddha.y) < 1e-3,
+    `Great Buddha nudged east: ${JSON.stringify(buddha)}`,
+  );
+  const pond = safeStreetSpawn(790, 330, pw); // Muchalinda Lotus Pond
+  assert.ok(
+    Math.abs(pond.x - 718) < 1e-9 && Math.abs(pond.z - 330) < 1e-9 && Math.abs(pond.y) < 1e-3,
+    `Lotus Pond nudged to the west bank: ${JSON.stringify(pond)}`,
+  );
+  // every nudged point sits cleanly outside all three keep-out discs
+  const discs = [
+    [787.8, 232.6, 74],
+    [-191.4, 823.6, 28],
+    [790, 330, 66],
+  ];
+  for (const s of [temple, buddha, pond])
+    for (const [cx, cz, r] of discs)
+      assert.ok(Math.hypot(s.x - cx, s.z - cz) >= r, `spawn ${JSON.stringify(s)} outside disc ${cx},${cz} r${r}`);
+  // open street far from every monument is left exactly where it is
+  assert.deepEqual(safeStreetSpawn(0, 0, pw), { x: 0, y: 0, z: 0 });
+  pw.dispose();
+});
+
+// ---- clampOutOfWater: the WO-027 pond bank clamp (Muchalinda Lotus Pond) ----
+
+test('clampOutOfWater pushes a point inside the Muchalinda Lotus Pond out to the dry bank', () => {
+  const ponds = [[790, -330, 65, 60]]; // CITY.ponds: [east, north, halfW, halfH] in map coords; scene z = -north
+  // the pond centre in scene coords (790, 330): pushed out along the shallowest axis to a bank edge
+  const c = clampOutOfWater(790, 330, ponds);
+  assert.ok(c.wet, 'the centre reads as wet');
+  assert.ok(
+    Math.abs(c.x - 790) >= 66.5 || Math.abs(c.z - 330) >= 61.5,
+    `pushed out to a dry edge: ${JSON.stringify(c)}`,
+  );
+  assert.ok(!clampOutOfWater(c.x, c.z, ponds).wet, 'the pushed-out point is dry when re-checked');
+  // near the east bank: pushed out east, outward normal +x (halfW + 1.5 m margin = 66.5)
+  assert.deepEqual(clampOutOfWater(850, 330, ponds), { x: 856.5, z: 330, wet: true, nx: 1, nz: 0 });
+  // near the west bank: pushed out west, outward normal -x
+  assert.deepEqual(clampOutOfWater(730, 330, ponds), { x: 723.5, z: 330, wet: true, nx: -1, nz: 0 });
+  // near the south bank (scene +z): pushed out south, outward normal +z (halfH + margin = 61.5)
+  assert.deepEqual(clampOutOfWater(790, 385, ponds), { x: 790, z: 391.5, wet: true, nx: 0, nz: 1 });
+  // dry land and an empty pond list are untouched
+  assert.deepEqual(clampOutOfWater(700, 100, ponds), { x: 700, z: 100, wet: false, nx: 0, nz: 0 });
+  assert.deepEqual(clampOutOfWater(790, 330, []), { x: 790, z: 330, wet: false, nx: 0, nz: 0 });
 });
