@@ -38,3 +38,8 @@ Each ADR logs one settled decision so new sessions do not re-litigate it.
 ## ADR-008: Re-skin Bangkok hooks instead of rewriting core modules (2026-12-26)
 - **Decision:** Override shop text via `CITY.words` (`js/words.js`), tune existing `monk(o, r)` spawn/hue in `js/traffic/wardrobe.js`, re-skin `js/bird/skin.js` to a Gaya `BR-02` auto-rickshaw, and isolate custom geometry under `js/extras/bodhgaya/`.
 - **Why:** Minimizes merge risk against upstream `flyaroundbkk` and avoids re-implementing systems the engine already ships.
+
+## ADR-009: Rapier WASM moving-carpet physics, lazy-loaded for Walk & Drive (2026-12-27)
+- **Decision:** Vendor `@dimforge/rapier3d-compat@0.21.0` (`Apache-2.0`, single base64-WASM ES module) at `lib/rapier/rapier.mjs`, mapped as `"rapier"` in `index.html` and kept `external` in `tools/build.mjs`. Load it lazily on first `Walk` or `Drive` entry (zero startup cost for map/fly users). Stream static oriented cuboid building colliders in a moving radius around the player from `hooks.cell` (`D.a`/`D.b`).
+- **Why:** Delivers true Rust/WASM rigid-body collisions, capsule walking, and spring-damped vehicle suspension against all 31,677 Bodh Gaya buildings without rewriting the WebGL2 renderer or slowing initial load.
+- **Rejected:** Loading 31k static colliders globally at boot (wasted RAM/CPU); bundling Rapier directly into `main.js` (adds ~2.5 MB to initial page parse).
