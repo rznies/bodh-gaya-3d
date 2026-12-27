@@ -10,7 +10,8 @@
 //                            kinds: 'fare' (routeId? -> fares.start + Drive teleport to route.from)
 //                                   'fare-picker' (expand: true, routes: [...] -> nested route rows)
 //                                   'passport' (open the Passport drawer)
-//                                   'walk-at' / 'drive-at' ({ x, z, yaw } scene-point teleport)
+//                                   'walk-at' / 'drive-at' ({ x, z, yaw } scene-point teleport; a walk-at may
+//                                   also carry raw: true — WO-041, stand inside the Mahabodhi courtyard)
 //                                   'fly-at' ({ x, y, z } -> enter Fly aimed at the point)
 //                                   'visit' ({ spotId, hour?, weather? } -> set clock/sky, visit the spot)
 //   createActivitiesMenu({ onRun, onClose }) -> { el, open, close, toggle, isOpen }
@@ -18,6 +19,13 @@
 //                            hints), owns Esc close + per-activity quick keys while open, and seals every other
 //                            game key so the map/street handlers behind it never fire. onRun(activity) fires
 //                            when a row is activated (the menu closes first); onClose() when it closes.
+//
+// WO-041 (Tier 4A Wave 2) added the Tier 4A pilgrimage activities: Walk the Seven Weeks (a walk-at right on
+// the inner east walkway inside the Mahabodhi courtyard — street-mode.js startWalkAt() raises raw itself for
+// any explicit point inside the temple keep-out disc, because this menu's dispatcher in game-hud.js forwards
+// only { x, z, yaw }; the descriptor's raw: true documents the intent and serves direct callers), the
+// Mahabodhi Corridor (Dusk) walk-at under the WO-040 archway, and the Muchalinda Naga Buddha visit of the
+// lotus-pond spot.
 //
 // Coordinates are Scene Points (x = east, z = -north, metres from CITY.origin), matching street-mode.js and
 // fares.js — the same convention every Tier 3 module already shares.
@@ -69,10 +77,31 @@ export const ACTIVITIES = [
     icon: '✿',
     key: 'g',
     title: 'Walk the East Gate',
-    desc: 'Spawn on foot beside the Mahabodhi East Gate prayer flags, facing the grand stairs.',
+    desc: 'Spawn on foot at the Mahabodhi East Gate, under the festoon-lit approach corridor, facing the grand stairs.',
     x: 868,
     z: 232.6,
     yaw: Math.PI / 2, // face west, straight at the East Gate
+  },
+  {
+    id: 'walk-seven-weeks',
+    kind: 'walk-at',
+    cat: 'Pilgrimage',
+    icon: '☸',
+    title: 'Walk the Seven Weeks',
+    desc: 'Spawn on the inner east walkway inside the Mahabodhi courtyard, facing west toward the glowing spire, the Jewel Walk, the Bodhi Tree and the Seven Sacred Weeks shrines.',
+    x: 830,
+    z: 232.6,
+    yaw: Math.PI / 2, // face west, straight at the Mahabodhi spire
+    raw: true, // WO-041: stand inside the courtyard keep-out disc on purpose (street-mode.js startWalkAt)
+  },
+  {
+    id: 'muchalinda-naga-buddha',
+    kind: 'visit',
+    cat: 'Pilgrimage',
+    icon: '≈',
+    title: 'Muchalinda Naga Buddha',
+    desc: 'Visit the Muchalinda Lotus Pond, where the serpent king Muchalinda sheltered the Buddha through the sixth week.',
+    spotId: 'lotus-pond',
   },
   {
     id: 'falgu-cruise',
@@ -84,6 +113,17 @@ export const ACTIVITIES = [
     x: 1440,
     z: 195,
     yaw: 0,
+  },
+  {
+    id: 'mahabodhi-corridor-dusk',
+    kind: 'walk-at',
+    cat: 'Views',
+    icon: '✧',
+    title: 'Mahabodhi Corridor (Dusk)',
+    desc: 'Spawn on foot under the outer corridor archway, facing west down the lantern-lit marigold and chai-stall corridor toward the illuminated Mahabodhi Gate.',
+    x: 924,
+    z: 232.6,
+    yaw: Math.PI / 2, // face west, straight down the corridor toward the Mahabodhi Gate
   },
   {
     id: 'lotus-roof-hunt',

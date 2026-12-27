@@ -20,7 +20,9 @@
 //   rotateBy(q, x, y, z)                                      quaternion rotation of a local vector (pure)
 //   isStreetKey(k)                                            the street-key test: WASD/arrows/shift/horn (pure)
 //   clampWalkSpawn(phys, x, z)                                a safe capsule spawn, pushed out of buildings (WASM)
-//   safeStreetSpawn(x, z, phys)                               clampWalkSpawn + hero-monument keep-out nudges
+//   safeStreetSpawn(x, z, phys, { raw })                      clampWalkSpawn + hero-monument keep-out nudges
+//                                                             (WO-041: raw skips only the Mahabodhi disc)
+//   inMahabodhiCourtyard(x, z)                                the Mahabodhi keep-out disc test (pure, WO-041)
 //   clampOutOfWater(x, z, ponds)                              a scene point pushed out of a pond to its bank (pure)
 //   computeEnginePitch(speedMs)                               the 2-stroke purr: 52 Hz idle -> 155 Hz at 12 m/s (pure)
 //   headingDegreesFromYaw(yaw)                                scene yaw -> compass degrees [0, 360) (pure)
@@ -37,12 +39,20 @@
 //   getFares()                 WO-038: the pilgrim fare shift instance (null until the dynamic import lands)
 //   startWalkAt(pt) / startDriveAt(pt)   WO-038: Activities-menu teleports — enter Walk/Drive spawned at a
 //                              chosen scene point { x, z, yaw } instead of the map camera's focus
+//                              WO-041: startWalkAt raises { raw: true } inside the Mahabodhi courtyard
 //
 // WO-038 (Tier 3B wave 2) wired the Tier 3B systems in through optional dynamic imports inside
 // initStreetMode (a failed import leaves that system silently off, and the load stays pure): the traffic
 // sim's setPlayerObstacle yield hook plus resolveTrafficBump recoil with a micro camera shake in stepDrive,
 // the createFareShift step()/onBump() fare engine, and material footsteps on stride zero-crossings in
 // stepWalk. leave()/dropBody() clear the player obstacle so the AI traffic resumes on the map and in flight.
+//
+// WO-041 (Tier 4A wave 2) added the raw courtyard teleport for Walk the Seven Weeks: startWalkAt() raises
+// { raw: true } when the explicit Activities point lies inside the Mahabodhi keep-out disc, and
+// safeStreetSpawn(..., { raw }) then skips that one disc's nudge — so the player stands on the inner east
+// walkway [830, 232.6] among the Seven Weeks shrines instead of being pushed back out to the east street.
+// The Great Buddha and Muchalinda pond discs, the clampWalkSpawn() building clamp and the default
+// enterWalk()/enterDrive() map spawns (the Walk/Drive buttons and G/V) are all exactly as before.
 //
 // All positions are Scene Points (GLOSSARY.md): x = east, y = up, z = -north, metres from CITY.origin.
 // The frame order follows the physics.js gotcha exactly: syncCarpet(px, pz) -> step(dt) -> raycastDown(...).
@@ -199,17 +209,33 @@ const STREET_KEEPOUT = [
   [790, 330, 66, 718, 330], // Muchalinda Lotus Pond -> the west bank road edge, clear of both pond and temple
 ];
 
+// WO-041: the Mahabodhi Temple disc (the first keep-out above) — the one disc an explicit raw teleport may
+// stand inside: Walk the Seven Weeks spawns on the inner east walkway of the courtyard, on purpose.
+const MAHABODHI_KEEPOUT = STREET_KEEPOUT[0];
+
+// WO-041: is a scene point (x, z) inside the Mahabodhi Temple keep-out disc — the raised terrace precinct
+// round the GLB? Pure, and derived from STREET_KEEPOUT so the disc lives in exactly one place.
+export function inMahabodhiCourtyard(x, z) {
+  const [cx, cz, r] = MAHABODHI_KEEPOUT;
+  return Math.hypot(x - cx, z - cz) < r;
+}
+
 // A safe street spawn at scene (x, z): inside a hero-monument keep-out disc the point is nudged to that disc's
 // open street target (each target is clear of every disc), then clampWalkSpawn() pushes the result out of any
 // real building colliders. Returns { x, y, z } with y the surface height, exactly like clampWalkSpawn().
-export function safeStreetSpawn(x, z, phys) {
+// WO-041: { raw: true } skips ONLY the Mahabodhi disc's nudge (the other discs and the building clamp still
+// apply), so an explicit curated teleport can stand inside the courtyard; the default stays fully nudged.
+export function safeStreetSpawn(x, z, phys, { raw = false } = {}) {
   let nx = x,
     nz = z;
-  for (const [cx, cz, r, tx, tz] of STREET_KEEPOUT)
+  for (const disc of STREET_KEEPOUT) {
+    if (raw && disc === MAHABODHI_KEEPOUT) continue;
+    const [cx, cz, r, tx, tz] = disc;
     if (Math.hypot(nx - cx, nz - cz) < r) {
       nx = tx;
       nz = tz;
     }
+  }
   return clampWalkSpawn(phys, nx, nz);
 }
 
@@ -406,8 +432,16 @@ export function getFares() {
 // WO-038: Activities-menu teleports — enter Walk/Drive spawned at a chosen scene point (a fare pickup, the
 // Mahabodhi East Gate, the Falgu sandbar) instead of the map camera's focus. `respawn` re-spawns in place
 // when the mode is already active, where the plain enter*() would toggle straight back off.
+// WO-041: an explicit walk teleport inside the Mahabodhi courtyard — Walk the Seven Weeks on the inner east
+// walkway [830, 232.6] — stands where it is put: raw skips the temple keep-out disc's nudge back to the east
+// street (the other discs and the clampWalkSpawn building clamp still apply). The Activities dispatcher in
+// game-hud.js forwards only { x, z, yaw }, so the courtyard test raises raw here; a direct caller may also
+// pass { raw: true }. Map Walk/Drive (enterWalk()/enterDrive() with no `at`) and startDriveAt() keep the
+// default safeStreetSpawn() behaviour exactly as before.
 export function startWalkAt(pt = {}) {
-  return enterWalk({ respawn: true, at: pt });
+  const raw =
+    pt.raw === true || (Number.isFinite(pt.x) && Number.isFinite(pt.z) && inMahabodhiCourtyard(pt.x, pt.z));
+  return enterWalk({ respawn: true, at: pt, raw });
 }
 
 export function startDriveAt(pt = {}) {
@@ -485,7 +519,8 @@ export async function enterWalk(opts = {}) {
     // a WO-038 teleport primes around its target instead of the old map focus
     phys.syncCarpet(at ? at.x : C.t.x, at ? at.z : C.t.z);
     phys.step(1 / 60);
-    const spot = safeStreetSpawn(at ? at.x : C.t.x, at ? at.z : C.t.z, phys),
+    // WO-041: raw applies only to an explicit `at` teleport (startWalkAt) — the map-focus spawn keeps every nudge
+    const spot = safeStreetSpawn(at ? at.x : C.t.x, at ? at.z : C.t.z, phys, { raw: opts.raw === true && at !== null }),
       R = phys.R;
     body = phys.world.createRigidBody(
       R.RigidBodyDesc.dynamic()

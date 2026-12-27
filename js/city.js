@@ -118,17 +118,17 @@ export const CITY = {
   ],
   climate: { latitude: 24.7, declination: -16, noon: 11.9 }, // the sun: declination of the season, clock time at which it is highest
   middle: [788, -233], // where the town lights the clouds most: the Mahabodhi Temple
-  bare: [[788, -233, 65], [-191, -824, 38]], // no trees in these circles: the Mahabodhi precinct and the Great Buddha plaza
+  bare: [[788, -233, 65], [-191, -824, 38], [875, -233, 18], [900, -233, 18], [925, -233, 18]], // no trees in these circles: the Mahabodhi precinct, the Great Buddha plaza and the East Approach Corridor (east 863..936)
   water: [0.22, 0.18, 0.13], // colour of wide water, linear: the dusty Lilajan
   // still water that keeps a clear mirror, and the dry-season bed of the Falgu: [middle east, middle north, half width, half height]
-  ponds: [[790, -330, 65, 60]], // Muchalinda Lotus Pond, south of the Mahabodhi Temple
+  ponds: [[786.5, -370.9, 44, 48]], // Muchalinda Lotus Pond, south of the Mahabodhi Temple — surveyed open water (bbox 746.0..827.3 east, -414.4..-325.8 north, 4614 m²)
   dryRiver: [[2300, 0, 1250, 5200]], // the Lilajan/Falgu east of town reads as golden sand, full tile edge to edge
 
   // ---- the landmarks the page knows by name, how each looks best, and one fact ----
   // id, name, local name, east, north, look-at height, distance, turn, tilt, best hour, fact, height of the label, weather if not clear
   spots: [
     ['mahabodhi', 'Mahabodhi Temple', 'महाबोधि मंदिर', 787.8, -232.6, 26, 380, 40, 12, 17.1, 'The 52-metre brick shikhara over the spot where the Buddha found enlightenment; a UNESCO World Heritage Site since 2002.', 62, 'haze'],
-    ['lotus-pond', 'Muchalinda Lotus Pond', 'मुचलिंद सरोवर', 790, -330, 3, 230, 15, 26, 7.4, 'The pond where the Buddha spent his sixth week after enlightenment, sheltered from the rain by the serpent king Muchalinda.', 16],
+    ['lotus-pond', 'Muchalinda Lotus Pond', 'मुचलिंद सरोवर', 786.5, -370.9, 3, 230, 15, 26, 7.4, 'The pond where the Buddha spent his sixth week after enlightenment, sheltered from the rain by the serpent king Muchalinda.', 16],
     ['great-buddha', 'Great Buddha Statue', 'विशाल बुद्ध प्रतिमा', -191.4, -823.6, 13, 300, 80, 9, 16.6, 'A 25-metre seated sandstone Buddha in the earth-touching mudra, inaugurated in 1989 and blessed by the Dalai Lama.', 32],
     ['royal-thai', 'Royal Thai Monastery', 'रॉयल थाई मठ', 137.0, -433.3, 13, 330, 155, 13, 9.0, 'Wat Thai Buddhagaya: a royal Thai monastery with tiered gilded roofs, built for Thai pilgrims in the 1950s.', 30],
     ['tegar', 'Tergar Monastery', 'तेरगर मठ', -71.7, 552.5, 11, 360, -55, 12, 9.8, 'The Indian seat of the Karmapa, with a gold-roofed prayer hall around a courtyard.', 26],

@@ -7,6 +7,8 @@ import { initPoles, updatePoles } from './poles.js';
 import * as street from './street-mode.js';
 import { initPrayerFlags, updatePrayerFlags } from './prayer-flags.js';
 import { initLotuses, updateLotuses, getPassport } from './lotuses.js';
+import { initMahabodhiComplex, updateMahabodhiComplex } from './mahabodhi-complex.js';
+import { initMahabodhiCorridor, updateMahabodhiCorridor } from './mahabodhi-corridor.js';
 import * as THREE from 'three';
 import { mat, scene } from '../../engine.js';
 import { COMMON } from '../../glsl.js';
@@ -204,6 +206,18 @@ export const mods = {
     init: initLotuses,
     update: updateLotuses,
     getPassport,
+  },
+  // WO-039 (wired here in WO-041): the UNESCO Seven Sacred Weeks shrines, the Muchalinda Naga Buddha and the
+  // butter-lamp glow inside the Mahabodhi precinct (mahabodhi-complex.js).
+  mahabodhiComplex: {
+    init: initMahabodhiComplex,
+    update: updateMahabodhiComplex,
+  },
+  // WO-040 (wired here in WO-041): the East Approach Corridor — pilgrim stalls, barricades, festoons and the
+  // lantern-lit walkway straight to the Mahabodhi East Gate (mahabodhi-corridor.js).
+  mahabodhiCorridor: {
+    init: initMahabodhiCorridor,
+    update: updateMahabodhiCorridor,
   },
 };
 

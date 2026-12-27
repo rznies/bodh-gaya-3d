@@ -29,7 +29,7 @@ import { COMMON } from '../../glsl.js';
 const TX = 787.8, // Mahabodhi Temple centre, scene x (east)
   TZ = 232.6, // scene z (-north)
   TREE = [TX - 27, TZ], // the Bodhi Tree / Vajrasana, local (-27, 0)
-  POND = [790, 330], // Muchalinda Lotus Pond centre, scene (map 790, -330)
+  POND = [786.5, 370.9], // Muchalinda Lotus Pond centre, scene (map 786.5, -370.9) — the surveyed open-water centroid
   CULL = 1400; // metres from the Mahabodhi — the whole complex hides beyond this
 
 // palette (linearised through THREE.Color, the lotuses.js convention)
@@ -183,6 +183,55 @@ const bar = (b, x0, z0, x1, z1, y, hy, hp) => {
     len = Math.hypot(dx, dz);
   if (len < 1e-6) return;
   b.box((x0 + x1) / 2, y, (z0 + z1) / 2, len / 2 + hp, hy, hp, Math.atan2(-dz, dx));
+};
+
+// a round tube through 3D points [x, y, z, radius]: rings perpendicular to the path, stitched with quads —
+// the curved Naga neck and the seven cobra hoods need this (a plain loft revolves about one vertical axis)
+const tube = (b, pts, seg) => {
+  const rings = pts.map((p, i) => {
+    const q = pts[Math.min(i + 1, pts.length - 1)],
+      o = pts[Math.max(i - 1, 0)];
+    let tx = q[0] - o[0],
+      ty = q[1] - o[1],
+      tz = q[2] - o[2];
+    const tl = Math.hypot(tx, ty, tz) || 1;
+    tx /= tl;
+    ty /= tl;
+    tz /= tl;
+    // a reference vector not parallel to the tangent; u = normalize(t x ref), v = t x u
+    const rx = Math.abs(ty) > 0.9 ? 1 : 0,
+      ry = rx ? 0 : 1;
+    let ax = -tz * ry,
+      ay = tz * rx,
+      az = tx * ry - ty * rx;
+    const al = Math.hypot(ax, ay, az) || 1;
+    ax /= al;
+    ay /= al;
+    az /= al;
+    const bx = ty * az - tz * ay,
+      by = tz * ax - tx * az,
+      bz = tx * ay - ty * ax,
+      ring = [];
+    for (let j = 0; j < seg; j++) {
+      const a = (j / seg) * Math.PI * 2,
+        ca = Math.cos(a) * p[3],
+        sa = Math.sin(a) * p[3];
+      ring.push([p[0] + ax * ca + bx * sa, p[1] + ay * ca + by * sa, p[2] + az * ca + bz * sa]);
+    }
+    return ring;
+  });
+  for (let i = 0; i < rings.length - 1; i++)
+    for (let j = 0; j < seg; j++) {
+      const j2 = (j + 1) % seg,
+        m = rings[i][j],
+        m2 = rings[i][j2];
+      // outward hint: the radial direction at the middle of the quad's lower ring
+      b.quad(m, m2, rings[i + 1][j2], rings[i + 1][j], [
+        (m[0] + m2[0]) / 2 - pts[i][0],
+        (m[1] + m2[1]) / 2 - pts[i][1],
+        (m[2] + m2[2]) / 2 - pts[i][2],
+      ]);
+    }
 };
 
 // a local frame at world (cx, cz) turned by yaw: local +Z maps to world (sin yaw, cos yaw) — the "front"
@@ -607,7 +656,7 @@ const week5 = (B) => {
   );
 };
 
-// ---- Week 6: the Muchalinda Lotus Pond centrepiece (scene 790, 330) ----
+// ---- Week 6: the Muchalinda Lotus Pond centrepiece (scene 786.5, 370.9, the surveyed open-water centre) ----
 
 const week6 = (B) => {
   const px = POND[0],
@@ -750,73 +799,56 @@ const week6 = (B) => {
     px,
     pz,
   );
-  // the neck rising behind the Buddha (south of the centre)
-  F.loft(
+  // the sturdy curved serpent neck rising straight up behind the Buddha's back (+z, away from his front face),
+  // tapering to a closed rounded top the hood fan sprouts from
+  tube(
     B.gold,
     [
-      [0.5, 1.8],
-      [0.42, 2.6],
-      [0.36, 3.4],
-      [0.3, 4.2],
-      [0.26, 4.9],
+      [px, 1.8, pz + 1.4, 0.5],
+      [px, 2.7, pz + 1.38, 0.44],
+      [px, 3.6, pz + 1.3, 0.4],
+      [px, 4.4, pz + 1.18, 0.37],
+      [px, 5.15, pz + 0.98, 0.34],
+      [px, 5.45, pz + 0.9, 0],
     ],
     8,
-    0,
-    -1.35,
   );
-  // the sweeping flared fan hood arching cleanly overhead — an open revolve, closed toward the back (+z) and
-  // open in a wedge toward the front (-z) so the face stays clear
-  const HA = -Math.PI / 2 + 0.55,
-    HB = (3 * Math.PI) / 2 - 0.55;
-  B.gold.loft(
-    [
-      [0.35, 4.7],
-      [0.95, 5.05],
-      [1.6, 5.5],
-      [2.15, 6.0],
-      [2.35, 6.35],
-    ],
-    12,
-    px,
-    pz + 0.9,
-    false,
-    false,
-    HA,
-    HB,
-  );
-  // the seven hood lobes along the back rim
+  // the seven slender elongated teardrop cobra hoods fanning in a tight tall upright semicircle behind the
+  // Buddha — total width ~2.3 m, the tips curving forward gently overhead to y ~6.1 m
   for (let k = 0; k < 7; k++) {
-    const a = Math.PI / 2 + (k - 3) * 0.42;
-    B.gold.loft(
-      [
-        [0.22, 6.3],
-        [0.26, 6.5],
-        [0.14, 6.7],
-        [0, 6.8],
-      ],
-      6,
-      px + Math.cos(a) * 2.3,
-      pz + 0.9 + Math.sin(a) * 2.3,
-    );
+    const phi = (k - 3) * 0.38, // fan angle from vertical: +/-65 degrees
+      sp = Math.sin(phi),
+      cp = Math.cos(phi),
+      rings = [];
+    for (let i = 0; i <= 4; i++) {
+      const t = i / 4;
+      rings.push([
+        px + (0.15 + 1.1 * t) * sp,
+        5.15 + 0.1 * cp + (1.15 * cp - 0.3) * t,
+        pz + 0.9 - 0.55 * t * t,
+        [0.08, 0.17, 0.15, 0.08, 0][i], // slender elongated teardrop profile
+      ]);
+    }
+    tube(B.gold, rings, 6);
   }
-  // the north-bank ghat: a landing and five sandstone treads descending into the water at scene z ~291..294.5
-  // (south of the Mahabodhi embankment outer edge at 287.6), with the low twin lantern piers
+  // the north-bank ghat: a landing and five sandstone treads descending across scene z ~324..330 into the
+  // water at the pond's real north bank edge (the surveyed waterline lies at z ~325.8), with the low twin lantern piers
   B.stone.ink(STONE);
-  B.stone.box(px, 0.175, 290.2, 2.2, 0.375, 1.3);
+  B.stone.box(px, 0.175, 325.7, 2.2, 0.375, 1.3);
   for (let k = 0; k < 5; k++) {
     const top = 0.55 - (k + 1) * 0.16;
     B.stone.ink(k % 2 ? STONE : STONE_D);
-    B.stone.box(px, (top - 0.6) / 2, 291.5 + (k + 0.5) * 0.6, 1.8, (top + 0.6) / 2, 0.32);
+    B.stone.box(px, (top - 0.6) / 2, 327.0 + (k + 0.5) * 0.6, 1.8, (top + 0.6) / 2, 0.32);
   }
   for (const s of [-1, 1]) {
     const lx = px + s * 2.6;
     B.stone.ink(STONE);
-    B.stone.box(lx, 0.35, 291.0, 0.28, 0.65, 0.28);
-    B.stone.box(lx, 1.07, 291.0, 0.36, 0.07, 0.36);
+    B.stone.box(lx, 0.35, 326.5, 0.28, 0.65, 0.28);
+    B.stone.box(lx, 1.07, 326.5, 0.36, 0.07, 0.36);
     B.lamp.ink(LANTERN);
-    B.lamp.box(lx, 1.36, 291.0, 0.2, 0.22, 0.2);
+    B.lamp.box(lx, 1.36, 326.5, 0.2, 0.22, 0.2);
     B.stone.ink(STONE);
-    B.stone.box(lx, 1.63, 291.0, 0.26, 0.05, 0.26);
+    B.stone.box(lx, 1.63, 326.5, 0.26, 0.05, 0.26);
   }
   // the festive single ring of floating pink/white lotus blossoms around the plinth, on the water at y = 0.04
   for (let i = 0; i < 18; i++) {
