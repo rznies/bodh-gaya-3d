@@ -5,7 +5,9 @@ Rolling snapshot (overwrite after each completed Work Order; keep concise).
 ## Current state (2026-12-27)
 - **Public repo:** `https://github.com/rznies/bodh-gaya-3d` (`origin`, branch `main-bodh-gaya` tracking `origin/main`).
 - **Skills & workflow LIVE:** 17 `mattpocock/skills` (MIT) installed in `.agents/skills/`, configured for **GitHub Issues (`rznies/bodh-gaya-3d`)** via `docs/agents/issue-tracker.md`, single-context `GLOSSARY.md` + `docs/bodh-gaya/DECISIONS.md` via `docs/agents/domain.md`, and full operating manual in [`docs/bodh-gaya/WORKFLOW.md`](WORKFLOW.md).
-- **Vibe CLI rule (ALWAYS enforce):** Always pass `--thinking max` with `active_model = "mistral-5-0-flash"`, and use **`--time-limit 1200 --max-turns 50`** on coding WOs.
+- **Role split (HARD RULE — see [`WORKFLOW.md`](WORKFLOW.md#2-role-split-hard-rule)):**
+  - **Architect (this assistant):** `grill-with-docs`, research, `to-spec`, `to-tickets`, Vibe prompts, heavy CLI runs (`fetch.py`/`build.py`/`npm run build`/`tools/check.mjs --window`), `code-review`, PNG inspection, `retro`, docs, `git commit`/`push`, and GitHub issue closeout. **Does NOT write production feature code.**
+  - **Mistral 5 Flash `max` (`vibe.exe`):** Executes **one** scoped ticket per fresh run (`implement` + `tdd` + allowed files only) using `--model mistral-5-0-flash --thinking max --time-limit 1200 --max-turns 50 --auto-approve --trust`. Never commits, pushes, or picks scope.
 - **WO-001 through WO-007 COMPLETE, built (`dist/`), & visually verified:**
   - `data/`: 16 base files (`5.27 MB`) + `data/models/mahabodhi-temple.glb` (`4.0 MB`, CC0 1.0, `check_glb.py` passed 2048×2048 PBR maps).
   - Vendored exact `three@0.170.0` `GLTFLoader.js` + `BufferGeometryUtils.js` in `lib/jsm/` (bundles cleanly via `tools/build.mjs` → `dist/js/main.js`, `1.23 MB`).
