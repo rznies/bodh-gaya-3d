@@ -96,7 +96,7 @@ export const FARE_ROUTES = [
     title: 'Muchalinda Pond Bank → Chinese Temple',
     passenger: 'Chinese temple caretaker',
     fromLabel: 'Muchalinda Pond Bank',
-    from: { x: 718, z: 330 },
+    from: { x: 718, z: 370.9 },
     toLabel: 'Chinese Temple',
     to: { x: 368.1, z: 176 },
     baseFare: 45,

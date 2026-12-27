@@ -8,7 +8,7 @@ const PLOTS = [
   [-109, 510, -28, 592], // Tergar Monastery, widened west and south to clear the courtyard slab (WO-007)
   [-108, -730, -67, -692], // Karma Temple
   [28, -772, 72, -728], // Indosan Nippon Japanese Temple
-  [-176, -792, -116, -728], // Daijokyo Buddhist House and school
+  [-176, -790, -116, -728], // Daijokyo Buddhist House and school, south edge trimmed -792 -> -790 (WO-042: zero overlap with the Great Buddha plot)
   [65, -652, 97, -619], // Bhutanese Temple
   [347, -198, 389, -154], // Chinese Temple
   [380, 12, 444, 71], // Vien-Giak Vietnamese Temple, widened west, south and east (WO-005b)
@@ -23,5 +23,6 @@ const PLOTS = [
   [219, -422, 298, -356], // Bangladesh Buddhist Monastery (WO-023)
   [-140, -932, -70, -864], // Cambodian Buddhist Monastery (WO-023)
   [-315, 134, -240, 186], // Metta Buddharam Temple, Wat Mettabuddharam (WO-023)
+  [863, -242.5, 936, -223.5], // East Approach Corridor, clears the 2 auto-houses in the paving (WO-042); stops 0.5 m south of Kalachakra
 ];
 export const cleared = (x, y) => PLOTS.some(([w, s, e, n]) => x > w && x < e && y > s && y < n);

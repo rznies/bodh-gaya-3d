@@ -10,7 +10,7 @@ Spatial ground truth for `js/extras/bodhgaya/page.js` and `js/extras/bodhgaya/gr
 | --- | --- | --- | --- | --- | --- | --- |
 | Mahabodhi Temple Complex (incl. Bodhi Tree, Vajrasana, Ashokan railing, votive stupas, 5 m sunken terrace) | 1 (Blender GLB + `js/build.js`) | `787.8, -232.6` | Temple outline `36x30 m` (`[770.1..806.0, -247.6..-217.5]`); no mapped height; real 50-55 m | `[720, -305, 860, -170]` *(verify full precinct wall in WO-002)* | [UNESCO 1056](https://whc.unesco.org/en/list/1056/), Wikimedia `Category:Mahabodhi_Temple` | `located` |
 | Mahabodhi Community Office | Context | `864.9, -260.8` | `[857.3..872.5, -268.7..-252.9]` | Keep outside or verify | `lookup.py` | `located` |
-| Muchalinda Lotus Pond | 1 (`js/build.js` + water) | `~790, -330` *(verify via `water.parquet`)* | South of main temple enclosure | `TBD` | UNESCO 1056 | `todo` |
+| Muchalinda Lotus Pond | 1 (`js/build.js` + water) | `786.5, -370.9` | Surveyed `water.parquet` open water `81x89 m (4,614 m²)` (bbox `746.0..827.3` east, `-414.4..-325.8` north); scene centroid `(786.5, 370.9)` | `TBD` | UNESCO 1056 | `built` |
 | Great Buddha Statue (Daijokyo) | 1 (Blender GLB) | `-191.4, -823.6` | Mapped `height 25` (`infrastructure, artwork` point); real 25 m / 80 ft | `[-225, -860, -155, -790]` | Wikimedia `Category:Great_Buddha_Statue,_Bodh_Gaya` | `located` |
 | Royal Thai Monastery (Wat Thai Buddhagaya) | 2 (`js/build.js`) | `137.0, -433.3` | Cross plan `34x36 m` (`[119.6..153.5, -450.3..-413.9]`) | `[112, -458, 161, -406]` | Wikimedia `Category:Watthai_Buddhagaya` | `located` |
 | Kvula Boonchum Thai Temple | 2 (Context) | `307.5, -531.8` | `[291.5..326.1, -542.8..-518.0]` | `[286, -548, 331, -513]` | `lookup.py` | `located` |

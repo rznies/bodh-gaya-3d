@@ -15,7 +15,7 @@ export const CITY = {
     // the way it flies by itself, [east, north, height above the street]: Mahabodhi, the Lotus Pond, the Chinese, Thai,
     // Bhutanese and Japanese temples, the Great Buddha, and back north past Tergar; round and round
     flight: [
-      [788, -233, 72], [790, -330, 58], [580, -260, 62], [368, -176, 66], [137, -433, 60], [81, -635, 56],
+      [788, -233, 72], [786.5, -370.9, 58], [580, -260, 62], [368, -176, 66], [137, -433, 60], [81, -635, 56],
       [50, -750, 56], [-191, -824, 62], [-150, -150, 80], [-72, 552, 66], [350, 160, 78],
     ],
   },
@@ -44,6 +44,8 @@ export const CITY = {
     'Tree heights: Meta and World Resources Institute canopy height map (CC BY 4.0)',
     'City-wide colour: contains modified Copernicus Sentinel-2 data',
     'Hero sculptures: Mint.gg Mahabodhi Temple (CC0 1.0); Cleveland Museum of Art 1935.146 Pala Buddha (CC0 1.0)',
+    'PBR ground textures: Poly Haven (CC0 1.0)',
+    'Live weather data: Open-Meteo (CC BY 4.0)',
   ],
 
   // ---- the shop signs, in place of Bangkok's Thai ----
@@ -121,7 +123,7 @@ export const CITY = {
   bare: [[788, -233, 65], [-191, -824, 38], [875, -233, 18], [900, -233, 18], [925, -233, 18]], // no trees in these circles: the Mahabodhi precinct, the Great Buddha plaza and the East Approach Corridor (east 863..936)
   water: [0.22, 0.18, 0.13], // colour of wide water, linear: the dusty Lilajan
   // still water that keeps a clear mirror, and the dry-season bed of the Falgu: [middle east, middle north, half width, half height]
-  ponds: [[786.5, -370.9, 44, 48]], // Muchalinda Lotus Pond, south of the Mahabodhi Temple — surveyed open water (bbox 746.0..827.3 east, -414.4..-325.8 north, 4614 m²)
+  ponds: [[786.5, -370.9, 44, 41]], // Muchalinda Lotus Pond, south of the Mahabodhi Temple — surveyed open water (bbox 746.0..827.3 east, -414.4..-325.8 north, 4614 m²); half height 41 (WO-042) puts the north water edge at scene z = 329.9 so the north-bank ghat (z 325.7..330.0) stays walkable
   dryRiver: [[2300, 0, 1250, 5200]], // the Lilajan/Falgu east of town reads as golden sand, full tile edge to edge
 
   // ---- the landmarks the page knows by name, how each looks best, and one fact ----

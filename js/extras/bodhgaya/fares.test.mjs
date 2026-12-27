@@ -69,7 +69,7 @@ test('FARE_ROUTES holds the 8 curated routes: unique ids, positive fares/limits,
     ['mahabodhi-to-tergar', 868, 232.6, -71.7, -552.5, 75, 210],
     ['sri-to-metta', 642, 120.9, -236, -147.7, 65, 180],
     ['cambodian-to-museum', -105, 862, 389.3, 348.2, 55, 160],
-    ['pond-to-chinese', 718, 330, 368.1, 176, 45, 140],
+    ['pond-to-chinese', 718, 370.9, 368.1, 176, 45, 140],
     ['mahabodhi-to-falgu', 868, 232.6, 1450, 195, 50, 150],
     ['daijokyo-to-burmese', -142.3, 745.6, 1055.4, -363.9, 90, 220],
   ];
@@ -180,7 +180,7 @@ test('step() advances elapsed/remaining; a clean arrival awards exact baseFare +
   const seen = [];
   engine.onEvent((e) => seen.push(e));
   engine.start('pond-to-chinese'); // baseFare 45, easy-brake bonus 15, timeLimit 140
-  const mid = engine.step({ x: 718, z: 330, dt: 5 }); // at the pickup, ~382 m from the drop-off
+  const mid = engine.step({ x: 718, z: 370.9, dt: 5 }); // at the pickup, ~400 m from the drop-off
   assert.equal(mid, null);
   let active = engine.getActive();
   assert.equal(active.elapsed, 5);

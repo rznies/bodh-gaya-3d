@@ -61,13 +61,22 @@ const PAINT = [
   ].filter((b) => CITY.tuktuks || b[2] !== 1),
   // motorbikes for every one that threads through the queues of Bangkok
   BIKES = CITY.motorbikes ?? 0.12,
-  TUK = [
-    [[0.02, 0.09, 0.42], 1],
-    [[0.02, 0.09, 0.42], 1],
-    [[0.02, 0.2, 0.09], 1],
-    [[0.45, 0.02, 0.02], 4],
-    [[0.55, 0.3, 0.01], 4],
-  ];
+  TUK =
+    CITY.extras === 'bodhgaya'
+      ? [
+          // Bihar auto-rickshaws: green-and-yellow and black-and-yellow (WO-042)
+          [[0.02, 0.22, 0.06], 1],
+          [[0.03, 0.26, 0.07], 1],
+          [[0.03, 0.03, 0.035], 1],
+          [[0.72, 0.56, 0.05], 0],
+        ]
+      : [
+          [[0.02, 0.09, 0.42], 1],
+          [[0.02, 0.09, 0.42], 1],
+          [[0.02, 0.2, 0.09], 1],
+          [[0.45, 0.02, 0.02], 4],
+          [[0.55, 0.3, 0.01], 4],
+        ];
 const bike = () => {
   const r = rnd();
   return r < 0.26
@@ -430,6 +439,8 @@ export function step(dt) {
         // WO-036: yield to the player — brake smoothly behind them instead of driving through.
         // v.x/v.y is the front axle and v.an the heading in sim's (east, north) plane, so the forward
         // distance is the dot product with (cos v.an, sin v.an); v.an is undefined only on a car's first step.
+        // WO-042: blockedByPlayer stops the 22 s stuck-wait override below from plowing through the player.
+        let blockedByPlayer = false;
         if (playerObs && v.an !== undefined) {
           const ox = playerObs.x - v.x,
             oy = playerObs.y - v.y,
@@ -440,6 +451,7 @@ export function step(dt) {
           if (aheadDist >= 0 && aheadDist < 24 && Math.abs(lat) < playerObs.r + 1.8) {
             gap = Math.min(gap, Math.max(0.1, aheadDist - playerObs.r - v.nose));
             lv = 0;
+            blockedByPlayer = true;
           }
         }
         // coming up to the next street, take whichever of its suitable lanes is emptiest
@@ -453,10 +465,10 @@ export function step(dt) {
           r = v.v / Math.max(v0, 0.5);
         let a = v.a * (1 - r * r * r * r - (gap < 200 ? (Math.max(ds, s0) / Math.max(gap, 0.12)) ** 2 : 0));
         a = Math.max(-7, Math.min(a, v.a));
-        // nobody waits for ever inside a junction
+        // nobody waits for ever inside a junction — unless the player is the blockage (WO-042)
         v.wait = v.v < 0.15 && !(w.sig && l < 2) ? v.wait + dt : 0;
         if (v.wait > 1.6 + v.sd * 2.5 && v.block < 1e3) v.pass = 6;
-        if (v.wait > 22 && i === 0 && w.len < 40) a = v.a;
+        if (v.wait > 22 && i === 0 && w.len < 40 && !blockedByPlayer) a = v.a;
         const was = v.v;
         v.v = Math.max(0, v.v + a * dt);
         if (gap < s0 * 0.5 && v.wait < 22) v.v = Math.min(v.v, Math.max(0, gap));

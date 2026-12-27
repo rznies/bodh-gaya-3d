@@ -27,7 +27,7 @@
 export const LOTUSES = [
   { id: 'lotus-mahabodhi-east', name: 'Mahabodhi East Gate Lotus', x: 862, y: 1.8, z: 232.6, hint: 'Outside Mahabodhi East Gate' },
   { id: 'lotus-mahabodhi-crown', name: 'Mahabodhi Crown Lotus', x: 787.8, y: 51, z: 232.6, hint: 'High above the Mahabodhi spire' },
-  { id: 'lotus-muchalinda', name: 'Muchalinda Lotus', x: 722, y: 1.8, z: 330, hint: 'Beside Muchalinda Lotus Pond' },
+  { id: 'lotus-muchalinda', name: 'Muchalinda Lotus', x: 722, y: 1.8, z: 370.9, hint: 'Beside Muchalinda Lotus Pond' },
   { id: 'lotus-great-buddha', name: 'Great Buddha Lotus', x: -163, y: 1.8, z: 823.6, hint: 'East approach to the Great Buddha' },
   { id: 'lotus-royal-thai', name: 'Royal Thai Lotus', x: 137, y: 1.8, z: 400, hint: 'By the Royal Thai Monastery' },
   { id: 'lotus-tergar', name: 'Tergar Courtyard Lotus', x: -71.7, y: 1.8, z: -552.5, hint: 'Outside Tergar Monastery' },
