@@ -11,7 +11,7 @@ const PLOTS = [
   [-176, -792, -116, -728], // Daijokyo Buddhist House and school
   [65, -652, 97, -619], // Bhutanese Temple
   [347, -198, 389, -154], // Chinese Temple
-  [384, 28, 433, 71], // Vien-Giak Vietnamese Temple
+  [380, 12, 444, 71], // Vien-Giak Vietnamese Temple, widened south and east (WO-005) to clear the generated neighbour seen from SE
   [1038, 350, 1073, 378], // Burmese Temple
   [1966, -68, 2045, 10], // Sujata Stupa, Bakraur
 ];

@@ -6,15 +6,17 @@ An interactive, playable 3D browser model of **Bodh Gaya, Bihar, India** (`24.69
 
 ## Highlights
 
-- **Real-world city layout (10 × 10 km):** **31,677** building footprints (21,084 with satellite-derived heights from Google Open Buildings 2.5D), **498 km** of roads, **519,182** trees from Meta/WRI canopy data, and the Lilajan/Falgu River confluence — packed into just **~6 MB** of streamed data tiles.
-- **Hand-crafted landmarks:**
-  - **Mahabodhi Temple Complex:** 52 m stepped sandstone-and-ochre shikhara with four corner spires, gold lotus amalaka, east portal, blind-arch niches, outer brick wall, Ashokan railing, 27 votive stupas, Vajrasana throne, sandstone courtyard, and organic multi-lobe Bodhi Tree.
+- **Real-world city layout (10 × 10 km):** **31,677** building footprints (21,084 with satellite-derived heights from Google Open Buildings 2.5D), **498 km** of roads, **519,182** trees from Meta/WRI canopy data, and the Lilajan/Falgu River confluence — packed into just **~9.3 MB** of streamed data tiles + hero GLB.
+- **Hand-crafted & sculpted landmarks:**
+  - **Mahabodhi Temple Complex:** CC0 2048×2048 sculpted brick-and-stone GLB (18,932 tris, custom sun/haze/night-uplight shader & real shadow casting) set inside our sandstone courtyard, capped perimeter wall, four axial walkways, 27 votive stupas, Vajrasana throne, and organic multi-lobe Bodhi Tree.
   - **Great Buddha Statue (Daijokyo):** 25 m seated statue on a lotus pedestal inside a red-sandstone circular plaza with 10 flanking plinths.
   - **Sujata Stupa (Bakraur):** Weathered brick dome mound across the river on its circular earth apron.
   - **International Monasteries:** Royal Thai Monastery (twin ponds + gilded stepped roofs), Tergar Monastery (Tibetan windows, crimson awnings, east porch, Dharma wheel, prayer flags), Karma Temple, Indosan Nipponji, Daijokyo, Bhutanese Temple, Chinese Temple, Vien-Giak Vietnamese Pagoda, and Burmese Monastery.
 - **Local atmosphere:** Left-hand Indian traffic, Gaya `BR-02 BG` flying auto-rickshaw (`बोध गया · BODH GAYA`), boosted saffron and Tibetan-maroon monk crowds, muted pilgrim-town signage, winter sun angle (`Asia/Kolkata`), and river barges disabled for the dry-season riverbed.
 
-![Aerial overview of Bodh Gaya at dawn](docs/screenshots/overview.png)
+| Mahabodhi Temple at Dusk | Aerial Overview at Dawn |
+| :---: | :---: |
+| ![Mahabodhi Temple at dusk](docs/screenshots/mahabodhi-dusk.png) | ![Aerial overview of Bodh Gaya at dawn](docs/screenshots/overview.png) |
 
 | Royal Thai Monastery | Tergar Monastery |
 | :---: | :---: |

@@ -2,8 +2,30 @@
 // positions in docs/bodh-gaya/LANDMARKS.md (metres east and north of the origin; z is minus north). Proportions and
 // colours first, detail later: each is well under 10k triangles.
 import { M, square, temple, thaiRoof } from '../../build.js';
+import { loadLitGlb } from './glb.js';
 
-export const mods = {};
+// WO-005: the sculpted Mahabodhi GLB stands in place of the procedural tower in f(b) below. main.js awaits initMods()
+// before the first picture and before ?still screenshots, so the GLB is in the scene whenever the city is seen; if the
+// load fails, glbReady stays false and f(b) builds the procedural tower as the fallback.
+let glbReady = false;
+
+export const mods = {
+  heroGlb: {
+    async init(ctx) {
+      try {
+        await loadLitGlb('data/models/mahabodhi-temple.glb', {
+          east: 787.8, // metres east of the origin, survey in docs/bodh-gaya/LANDMARKS.md
+          north: -232.6, // metres north of it; Three.js z is minus north
+          footY: 0.12, // bottom flush just above the plaza slab (its top lies at 0.08)
+          targetHeight: 49.0, // the GLB brings its own railing, shrines and finial, up to ~49 m
+          onReady: () => (glbReady = true),
+        });
+      } catch (e) {
+        console.error('heroGlb: keeping the procedural Mahabodhi tower:', e.message || e);
+      }
+    },
+  },
+};
 
 // a unit rectangle, counter-clockwise seen from above like `square` in js/build.js; r is depth over length
 const rect = (r) => [
@@ -84,121 +106,126 @@ export const landmarks = [
       b.box(0, 0.08, 31, 3, 0.03, 32); // south
       b.box(-47.75, 0.08, 0, 26.5, 0.03, 3); // west, wall to the tree railing
       b.box(-18.75, 0.08, 0, 1.5, 0.03, 3); // west, railing to the plinth
-      // the square base platform, the mapped outline of the complex
-      b.ink(PALE, M.stone).box(0, 0.08, 0, 36, 1.2, 30);
-      // the inner carved stone Ashokan railing around the tower
-      b.ink(PALE, M.stone);
-      const AR = 13;
-      for (const s of [1, -1]) {
-        b.box(0, 0.08, s * AR, 2 * AR, 1.0, 0.3);
-        b.box(s * AR, 0.08, 0, 0.3, 1.0, 2 * AR);
-      }
-      for (const sx of [1, -1]) for (const sz of [1, -1]) b.box(sx * AR, 0.08, sz * AR, 0.6, 1.5, 0.6);
-      for (let i = -2; i <= 2; i++) {
-        if (!i) continue;
-        b.box((i * AR) / 2.5, 0.08, AR, 0.4, 1.3, 0.4);
-        b.box((i * AR) / 2.5, 0.08, -AR, 0.4, 1.3, 0.4);
-        b.box(AR, 0.08, (i * AR) / 2.5, 0.4, 1.3, 0.4);
-        b.box(-AR, 0.08, (i * AR) / 2.5, 0.4, 1.3, 0.4);
-      }
-      // the sanctum hall
-      b.ink(BRICK, M.plain).box(0, 1.28, 0, 19, 7.8, 19);
-      // the 52 m shikhara: 20 fine stepped courses alternating carved sandstone and deep terracotta,
-      // each with a projecting cornice ledge at its top
+      // WO-005: when the sculpted GLB stands here (mods.heroGlb above), the procedural tower is left out — the GLB
+      // brings its own base, railing, corner and side shrines and finial. If the load failed, all of this is built as
+      // the fallback. SAND and TERRA stay outside the guard: the votive stupas below use them either way.
       const SAND = 0xd2a673,
-        TERRA = 0xb06a3e,
-        NC = 20,
-        SHIKHARA = [0xc99c6d, 0xb88255, 0xa66d43]; // warm weathered sandstone, not zebra stripes
-      let pr = 7.2,
-        ph = 9.08;
-      for (let i = 0; i < NC; i++) {
-        const taper = 0.38 * (1 - (i / NC) * 0.45),
-          nr = pr - taper,
-          nh = ph + 1.9;
-        b.ink(SHIKHARA[i % 3], M.plain);
-        b.loft(
-          [
-            [pr, ph],
-            [nr, nh],
-            [nr + 0.15, nh],
-          ],
-          square,
-        );
-        pr = nr + 0.15;
-        ph = nh;
-      }
-      // dark blind-arch niche accents on all four faces of the shikhara
-      b.ink(0x2d1e15, M.plain);
-      for (const [dx, dz] of [
-        [1, 0],
-        [-1, 0],
-        [0, 1],
-        [0, -1],
-      ])
-        for (const h of [18, 27, 36]) {
-          const t = (h - 9.08) / 38,
-            r = 7.2 - 3.9 * Math.pow(t, 1.22);
-          b.box(dx * (r + 0.02), h, dz * (r + 0.02), dx ? 0.15 : 1.1, 1.8, dz ? 0.15 : 1.1);
+        TERRA = 0xb06a3e;
+      if (!glbReady) {
+        // the square base platform, the mapped outline of the complex
+        b.ink(PALE, M.stone).box(0, 0.08, 0, 36, 1.2, 30);
+        // the inner carved stone Ashokan railing around the tower
+        b.ink(PALE, M.stone);
+        const AR = 13;
+        for (const s of [1, -1]) {
+          b.box(0, 0.08, s * AR, 2 * AR, 1.0, 0.3);
+          b.box(s * AR, 0.08, 0, 0.3, 1.0, 2 * AR);
         }
-      // the recessed dark-arched east portal doorway, flanked by carved pillars
-      b.ink(0x2d1e15, M.plain).box(9.3, 1.28, 0, 0.4, 5.2, 3.0);
-      b.ink(SAND, M.plain);
-      b.box(9.8, 1.28, 2.1, 0.6, 5.8, 0.6);
-      b.box(9.8, 1.28, -2.1, 0.6, 5.8, 0.6);
-      b.box(9.8, 7.08, 0, 0.6, 0.5, 4.8);
-      // the circular fluted lotus-amalaka (16 sides) and the tapered gold kalasha, to 52 m
-      b.ink(GOLD, M.gold).loft(
-        [
-          [3.5, 47.08],
-          [3.5, 47.7],
-          [3.15, 48.1],
-          [3.15, 48.6],
-          [2.3, 48.6],
-          [2.3, 49.1],
-          [0, 49.1],
-        ],
-        16,
-      );
-      b.ink(GOLD, M.gold).loft(
-        [
-          [1.2, 49.1],
-          [1.4, 49.5],
-          [1.1, 50.1],
-          [0.7, 50.7],
-          [0.45, 51.3],
-          [0.2, 51.7],
-          [0, 52],
-        ],
-        8,
-      );
-      // four corner miniature spires with cream/ochre alternating tiers and circular gold finials
-      for (const sx of [1, -1])
-        for (const sz of [1, -1]) {
-          let cr = 1.5,
-            ch = 9.08;
-          for (let i = 0; i < 7; i++) {
-            const nr2 = cr - 0.13,
-              nh2 = ch + 1.9;
-            b.ink(SHIKHARA[i % 3], M.plain);
-            b.loft(
-              [
-                [cr, ch],
-                [nr2, nh2],
-                [nr2 + 0.08, nh2],
-              ],
-              square,
-              sx * 7.9,
-              0,
-              sz * 7.9,
-            );
-            cr = nr2 + 0.08;
-            ch = nh2;
+        for (const sx of [1, -1]) for (const sz of [1, -1]) b.box(sx * AR, 0.08, sz * AR, 0.6, 1.5, 0.6);
+        for (let i = -2; i <= 2; i++) {
+          if (!i) continue;
+          b.box((i * AR) / 2.5, 0.08, AR, 0.4, 1.3, 0.4);
+          b.box((i * AR) / 2.5, 0.08, -AR, 0.4, 1.3, 0.4);
+          b.box(AR, 0.08, (i * AR) / 2.5, 0.4, 1.3, 0.4);
+          b.box(-AR, 0.08, (i * AR) / 2.5, 0.4, 1.3, 0.4);
+        }
+        // the sanctum hall
+        b.ink(BRICK, M.plain).box(0, 1.28, 0, 19, 7.8, 19);
+        // the 52 m shikhara: 20 fine stepped courses alternating carved sandstone and deep terracotta,
+        // each with a projecting cornice ledge at its top
+        const NC = 20,
+          SHIKHARA = [0xc99c6d, 0xb88255, 0xa66d43]; // warm weathered sandstone, not zebra stripes
+        let pr = 7.2,
+          ph = 9.08;
+        for (let i = 0; i < NC; i++) {
+          const taper = 0.38 * (1 - (i / NC) * 0.45),
+            nr = pr - taper,
+            nh = ph + 1.9;
+          b.ink(SHIKHARA[i % 3], M.plain);
+          b.loft(
+            [
+              [pr, ph],
+              [nr, nh],
+              [nr + 0.15, nh],
+            ],
+            square,
+          );
+          pr = nr + 0.15;
+          ph = nh;
+        }
+        // dark blind-arch niche accents on all four faces of the shikhara
+        b.ink(0x2d1e15, M.plain);
+        for (const [dx, dz] of [
+          [1, 0],
+          [-1, 0],
+          [0, 1],
+          [0, -1],
+        ])
+          for (const h of [18, 27, 36]) {
+            const t = (h - 9.08) / 38,
+              r = 7.2 - 3.9 * Math.pow(t, 1.22);
+            b.box(dx * (r + 0.02), h, dz * (r + 0.02), dx ? 0.15 : 1.1, 1.8, dz ? 0.15 : 1.1);
           }
-          b.ink(GOLD, M.gold).loft([[0.55, ch], [0.55, ch + 0.5], [0.3, ch + 0.9], [0, ch + 1.4]], 10, sx * 7.9, 0, sz * 7.9);
-        }
-      // the entrance hall on the east front
-      b.ink(BRICK, M.plain).box(13.5, 1.28, 0, 9, 7, 15);
-      b.ink(PALE, M.stone).box(13.5, 8.28, 0, 9.6, 0.6, 15.6);
+        // the recessed dark-arched east portal doorway, flanked by carved pillars
+        b.ink(0x2d1e15, M.plain).box(9.3, 1.28, 0, 0.4, 5.2, 3.0);
+        b.ink(SAND, M.plain);
+        b.box(9.8, 1.28, 2.1, 0.6, 5.8, 0.6);
+        b.box(9.8, 1.28, -2.1, 0.6, 5.8, 0.6);
+        b.box(9.8, 7.08, 0, 0.6, 0.5, 4.8);
+        // the circular fluted lotus-amalaka (16 sides) and the tapered gold kalasha, to 52 m
+        b.ink(GOLD, M.gold).loft(
+          [
+            [3.5, 47.08],
+            [3.5, 47.7],
+            [3.15, 48.1],
+            [3.15, 48.6],
+            [2.3, 48.6],
+            [2.3, 49.1],
+            [0, 49.1],
+          ],
+          16,
+        );
+        b.ink(GOLD, M.gold).loft(
+          [
+            [1.2, 49.1],
+            [1.4, 49.5],
+            [1.1, 50.1],
+            [0.7, 50.7],
+            [0.45, 51.3],
+            [0.2, 51.7],
+            [0, 52],
+          ],
+          8,
+        );
+        // four corner miniature spires with cream/ochre alternating tiers and circular gold finials
+        for (const sx of [1, -1])
+          for (const sz of [1, -1]) {
+            let cr = 1.5,
+              ch = 9.08;
+            for (let i = 0; i < 7; i++) {
+              const nr2 = cr - 0.13,
+                nh2 = ch + 1.9;
+              b.ink(SHIKHARA[i % 3], M.plain);
+              b.loft(
+                [
+                  [cr, ch],
+                  [nr2, nh2],
+                  [nr2 + 0.08, nh2],
+                ],
+                square,
+                sx * 7.9,
+                0,
+                sz * 7.9,
+              );
+              cr = nr2 + 0.08;
+              ch = nh2;
+            }
+            b.ink(GOLD, M.gold).loft([[0.55, ch], [0.55, ch + 0.5], [0.3, ch + 0.9], [0, ch + 1.4]], 10, sx * 7.9, 0, sz * 7.9);
+          }
+        // the entrance hall on the east front
+        b.ink(BRICK, M.plain).box(13.5, 1.28, 0, 9, 7, 15);
+        b.ink(PALE, M.stone).box(13.5, 8.28, 0, 9.6, 0.6, 15.6);
+      }
       // 27 miniature votive stupas in tight clusters round the north, south and west sides of the
       // plinth, clear of the east porch walkway and the Bodhi Tree railing
       const STUPAS = [
