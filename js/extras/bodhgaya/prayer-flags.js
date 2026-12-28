@@ -11,8 +11,10 @@
 //   into ONE merged BufferGeometry (~2,200 tris), one double-sided mat() material built on COMMON + lit() (the
 //   scene holds no THREE.Light), one draw call, never added to shadowScene. moving() marks the material so the
 //   temporal antialiasing forgets the fluttering cloth quickly and leaves no trails. Zero texture2D/dFdx/dFdy in
-//   any branch or loop, so the Windows Direct3D shader gate stays clean. The whole group hides once the eye is
-//   beyond 1800 m from the Mahabodhi.
+//   any branch or loop, so the Windows Direct3D shader gate stays clean. WO-073: the pennants gained real
+//   directional backlit translucency (the low sun shining through the thin cotton, muted in cast shadow and
+//   after dark); an aCloth vertex attribute (1 pennant, 0 rope/pole) keeps the ropes and poles opaque. The
+//   whole group hides once the eye is beyond 1800 m from the Mahabodhi.
 //
 //   2. Sintex tanks. hooks.cell reads the ordinary buildings of each arriving cell through boxes(cell, D)
 //   (js/props.js) — the same pattern as js/extras/bodhgaya/poles.js — and stands 1-2 ribbed cylindrical tanks
@@ -120,8 +122,10 @@ attribute vec3 aCol;
 attribute float aPin;
 attribute float aPhase;
 attribute vec3 aDir;
+attribute float aCloth;
 uniform float uTime;
 varying vec3 vP, vN, vCol;
+varying float vCloth;
 void main() {
   vec3 p = position;
   vec3 N = normal;
@@ -133,20 +137,32 @@ void main() {
   vP = p;
   vN = N;
   vCol = aCol;
+  vCloth = aCloth;
   gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.);
 }
 `;
 
-// the cloth: lit() with the engine's own light model, the normal turned to the viewer (double-sided), plus a
-// subtle sunlit glow through the thin fabric
+// the cloth: lit() with the engine's own light model, the normal turned to the viewer (double-sided), plus
+// WO-073 real backlit translucency in place of the old flat directionless glow — the low sun shines THROUGH
+// the thin cotton: fwd when the sun stands directly behind the pennant (against a golden sky), backN on the
+// grazing back face, both muted in cast shadow and under cloud (sunVis) and gone once the sun is down, in a
+// slightly warmer tint so white/red/yellow cotton reads authentically translucent. Ropes and poles carry
+// vCloth 0 and stay fully opaque. shadow() already sits in this shader through lit(), so the one extra call
+// (the same shadow(vP, uSun) pattern tree.js uses for light through leaves) costs nothing to compile; no
+// texture2D/dFdx/dFdy in any branch or loop, so the Windows Direct3D shader gate stays clean.
 const FLAG_FS = `
 varying vec3 vP, vN, vCol;
+varying float vCloth;
 void main() {
   vec3 N = normalize(vN);
   N *= dot(N, uCam - vP) < 0. ? -1. : 1.;
   vec3 a = vCol;
   vec3 o = lit(a, N, vP, 0.85, 0.0, 0.03, 0.9);
-  o += a * uSunCol * 0.12;
+  vec3 V = normalize(uCam - vP);
+  float fwd = pow(max(dot(-V, uSun), 0.0), 2.8);
+  float backN = max(dot(-N, uSun), 0.0);
+  float sunVis = (uSun.y > 0.0) ? shadow(vP, uSun) * cloudSh(vP.xz) : 0.0;
+  o += a * vec3(1.12, 0.98, 0.82) * uSunCol * sunVis * (backN * 0.35 + fwd * 0.85) * 0.52 * vCloth;
   gl_FragColor = vec4(max(o, vec3(0.0)), 1.0);
 }
 `;
@@ -193,19 +209,22 @@ const builder = () => {
     c = [],
     pin = [],
     ph = [],
-    dr = [];
-  // one vertex: position, normal, colour, pin (0 rope .. 1 hem), phase, flutter direction d
-  const vert = (x, y, z, nx, ny, nz, col, pn, phase, d) => {
+    dr = [],
+    cl = [];
+  // one vertex: position, normal, colour, pin (0 rope .. 1 hem), phase, flutter direction d, cloth (1 cloth
+  // pennant, 0 rope/pole — WO-073: only the pennants take the backlit translucency in FLAG_FS)
+  const vert = (x, y, z, nx, ny, nz, col, pn, phase, d, cloth = 0) => {
     p.push(x, y, z);
     n.push(nx, ny, nz);
     c.push(col[0], col[1], col[2]);
     pin.push(pn);
     ph.push(phase);
     dr.push(d[0], d[1], d[2]);
+    cl.push(cloth);
   };
   // a flat face from 3 or 4 corners [x, y, z]; out is the direction it should look to — the winding and the
   // normal are flipped to match, so single-sided views always face outward
-  const face = (pts, out, col, pn = 0, phase = 0, d = [0, 0, 0]) => {
+  const face = (pts, out, col, pn = 0, phase = 0, d = [0, 0, 0], cloth = 0) => {
     const [a, b, c2] = pts,
       ux = b[0] - a[0],
       uy = b[1] - a[1],
@@ -228,9 +247,9 @@ const builder = () => {
       seq = [pts[0], ...pts.slice(1).reverse()];
     }
     for (let i = 1; i < seq.length - 1; i++)
-      for (const q of [seq[0], seq[i], seq[i + 1]]) vert(q[0], q[1], q[2], nx, ny, nz, col, pn, phase, d);
+      for (const q of [seq[0], seq[i], seq[i + 1]]) vert(q[0], q[1], q[2], nx, ny, nz, col, pn, phase, d, cloth);
   };
-  return { p, n, c, pin, ph, dr, vert, face };
+  return { p, n, c, pin, ph, dr, cl, vert, face };
 };
 
 // ---- the flag strings ----
@@ -337,7 +356,7 @@ const pennant = (b, q, ux, uz, F, col, phase) => {
   const tri = (i, j, k) => {
     for (const m of [i, j, k]) {
       const v = V[m];
-      b.vert(v[0], v[1], v[2], F[0], 0, F[2], col, v[3], phase, F);
+      b.vert(v[0], v[1], v[2], F[0], 0, F[2], col, v[3], phase, F, 1);
     }
   };
   tri(0, 1, 3);
@@ -383,6 +402,7 @@ const buildFlags = () => {
   g.setAttribute('aPin', new THREE.Float32BufferAttribute(b.pin, 1));
   g.setAttribute('aPhase', new THREE.Float32BufferAttribute(b.ph, 1));
   g.setAttribute('aDir', new THREE.Float32BufferAttribute(b.dr, 3));
+  g.setAttribute('aCloth', new THREE.Float32BufferAttribute(b.cl, 1));
   g.computeBoundingSphere();
   flagMesh = new THREE.Mesh(g, flagMaterial());
   flagMesh.name = 'prayer flags';

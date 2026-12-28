@@ -98,19 +98,22 @@ float zones(float x, float who, float w) {
 }
 // Glass also mirrors the towers across the street: a skyline standing 90 and 260 m away, sampled where the reflected ray gets there.
 vec3 mirrorCity(vec3 P, vec3 R, vec3 sky, float dist) {
+  float l = 1. / max(length(R.xz), .2);
+  // X3595: the pixel footprints of both skyline slabs are precomputed here, above every branch and the loop below
+  float e0 = max(fwidth(P.y + R.y * 260. * l) / 3.6, .003), x0 = max(fwidth((P.x + P.z + (R.x + R.z) * 260. * l) / 3.1), .003),
+        e1 = max(fwidth(P.y + R.y * 90. * l) / 3.6, .003), x1 = max(fwidth((P.x + P.z + (R.x + R.z) * 90. * l) / 3.1), .003);
   float a = smoothstep(2200., 700., dist) * smoothstep(-.35, -.05, R.y);
   // below the horizon it sees streets and roofs: darker than the plain bounce light, and after dark a scatter of lamps
   if (R.y < .02) sky = mix(sky, sky * vec3(.62, .66, .72) + uSkyCol * .05, smoothstep(.02, -.10, R.y));
   if (R.y > .75 || a <= 0.) return R.y < .10 ? mix(sky, uSkyCol * .15, .5 * smoothstep(.10, -.02, R.y)) : sky;
   vec3 c = sky;
-  float l = 1. / max(length(R.xz), .2);
   for (int j = 0; j < 2; j++) {
     float t = j == 0 ? 260. : 90., g = j == 0 ? 46. : 27.;
     vec3 q = P + R * t * l;
     vec2 i = floor(q.xz / g);
     float r = h21(i + 3.7), h = r * r * (j == 0 ? 190. : 120.);
     if (q.y > h || q.y < 0.) continue;
-    float x = (q.x + q.z) / 3.1, e = max(fwidth(q.y) / 3.6, .003), ex = max(fwidth(x), .003), z = h11(r * 57.);
+    float x = (q.x + q.z) / 3.1, e = j == 0 ? e0 : e1, ex = j == 0 ? x0 : x1, z = h11(r * 57.);
     float w = pulse(q.y / 3.6, .3, .85, e) * pulse(x, .14, .82, ex);
     vec3 wall = mix(vec3(.42, .39, .34), vec3(.16, .19, .22), step(.6, z)) * (uSkyCol * .34 + uSunCol * .16 * step(.5, fract(z * 7.)));
     c = mix(wall * (1. - .5 * w), sky, j == 0 ? .35 : .12) +
@@ -532,7 +535,7 @@ export const OFFICE = `
     if (garden > .5) {
       // a loggia two floors high: planters along the edge, columns, a dim back wall
       float in_ = pulse(c.x / 4. + .02, .04, 1., w.x / 4.) * step(.06, hgt);
-      vec4 lf = ns(vec2(u, v) * .23 + s), lg = ns(vec2(u, v) * .05 + s);
+      vec4 lf = nGdA, lg = nGdB;  // hoisted to building()'s top level in facade.js (X3595: no ns() inside branches)
       float green = smoothstep(-.12, .06, .12 + 1.1 * lg.r * lf.r * 2. - hgt * .75);
       vec3 back = vec3(.16, .15, .14) * mix(1., .35, smoothstep(.6, 2., hgt));
       alb = mix(alb, mix(back, vec3(.045, .062, .032) * (.35 + 1.3 * lf.g * lf.a * 2.), green), in_);

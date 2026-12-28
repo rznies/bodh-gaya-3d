@@ -723,7 +723,12 @@ function relight() {
   AIR.uTown.value.set(...[0.115, 0.066, 0.036].map((q) => q * nt * (0.55 + 0.6 * wall + 0.6 * smog)));
   AIR.uDamp.value = 4e-4 * wall * nt;
   AIR.uDisc.value.set(...T.map((q, k) => 26 * [1, 0.92, 0.8][k] * Math.max(q, 0.002) ** 0.6 * (1 - deck)));
-  AIR.uGlare.value.set(0.1 + 0.3 * gold, day * (0.55 + 0.3 * gold) * (1 - deck), nt * nt * (1 - deck) * (1 - 0.7 * smog), 2.2);
+  // WO-074: Bodh Gaya only — during the golden hour / morning (day > 0.1 && gold > 0.1) the sun-shaft glare
+  // is gently boosted (0.1 + 0.3*gold -> 0.18 + 0.52*gold) so the quarter-res shadow-marched shafts slice
+  // visibly through the Mahabodhi East Gate and the Bodhi Tree canopy; any other city (Bangkok) keeps the
+  // original curve untouched
+  const glareX = CITY.id === 'bodh-gaya' && day > 0.1 && gold > 0.1 ? 0.18 + 0.52 * gold : 0.1 + 0.3 * gold;
+  AIR.uGlare.value.set(glareX, day * (0.55 + 0.3 * gold) * (1 - deck), nt * nt * (1 - deck) * (1 - 0.7 * smog), 2.2);
 
   // exposure: a bright noon, a dusk that is allowed to be dark, and weather that takes light away
   const u = Math.max(up, 0.25),
@@ -1800,6 +1805,13 @@ const byRiver = (c) => {
   return false;
 };
 export const setRiver = (P) => P.forEach((p) => wet.add(Math.round(p[0] / 600) + ',' + Math.round(-p[1] / 600)));
+// ponds declared by the city (Muchalinda Lotus Pond) are wide water even when no river cell covers them:
+// seed every 600 m cell their box overlaps so the mirror is always drawn while they are in view
+for (const [east, north, hw, hh] of CITY.ponds || []) {
+  const z = -north;
+  for (let a = Math.round((east - hw) / 600); a <= Math.round((east + hw) / 600); a++)
+    for (let b = Math.round((z - hh) / 600); b <= Math.round((z + hh) / 600); b++) wet.add(a + ',' + b);
+}
 
 // ---- set-up ----
 let T = {},

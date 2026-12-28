@@ -21,6 +21,8 @@
 //      One draw call.
 //   3. 'corridor festoons' — the fluttering marigold garland strips on the festoon strings, vertex-fluttered by
 //      aPin/aPhase/aDir exactly like the prayer-flag pennants, moving() so the TAA leaves no trails. One draw call.
+//      WO-073: FLUTTER_FS below adds directional backlit translucency (low sun through the thin marigold
+//      cloth, golden warmth) plus a gentle warm inner glow from the festoon bulbs after dark.
 //   4. 'corridor pilgrims' (WO-066) — eight calm strolling pilgrims on the north & south pedestrian strips, one
 //      merged moving() mesh whose local-space vertices ride a per-walker uPos uniform (x, y, z, yaw) written
 //      each frame by stepWalkers(). One draw call.
@@ -210,12 +212,45 @@ void main() {
 }
 `;
 
+// WO-070: the walkway pavers gain distance-faded sandstone micro-relief, fine grain, slight joint
+// darkening and worn roughness — but walkerMaterial() shares this shader, so every paver effect is
+// guarded by isGround (low + up-facing fragments only) and the strolling pilgrims never catch paver
+// noise on their clothing or faces. Vertical props get a subtle ground-contact AO while the open paving
+// stays bright at ao ~ 0.92. All ns() reads sit at the top level of main() and everything is branchless
+// (the Windows ANGLE rule)
 const STATIC_FS = `
 varying vec3 vP, vN, vCol;
 varying vec2 vSpec;
 void main() {
-  vec3 N = normalize(vN);
-  vec3 o = lit(vCol, N, vP, vSpec.x, vSpec.y, 0.04, 0.9);
+  vec3 Ng = normalize(vN);
+  vec3 N = Ng;
+  // top-level noise reads (the walkers sample them too; isGround masks their effect out below)
+  vec4 n2 = ns(vP.xz * 0.65 + vP.y * 0.55); // fine sandstone grain
+  float sx = ns(vP.xz * 0.65 + vP.y * 0.55 + vec2(0.02, 0.0)).r - n2.r;
+  float sz = ns(vP.xz * 0.65 + vP.y * 0.55 + vec2(0.0, 0.02)).r - n2.r;
+  float sy = ns(vP.xz * 0.65 + (vP.y + 0.03) * 0.55).r - n2.r;
+  float nr = 1.0 - smoothstep(18.0, 95.0, length(uCam - vP));
+  // the ground guard: only low, up-facing fragments are walkway pavers
+  float isGround = (1.0 - smoothstep(0.07, 0.16, vP.y)) * smoothstep(0.7, 0.95, Ng.y);
+  // the paver joint grid, anchored on the walkway slab (x0 863, z0 225.2; tiles ~1.217 x 0.987 m)
+  vec2 cell = vec2((vP.x - 863.0) / 1.21667, (vP.z - 225.2) / 0.98667);
+  vec2 pe = min(fract(cell), 1.0 - fract(cell)) * vec2(1.21667, 0.98667); // metres to the nearest joint
+  float inWalk = smoothstep(862.6, 863.2, vP.x) * (1.0 - smoothstep(935.8, 936.4, vP.x)) *
+                 smoothstep(224.8, 225.4, vP.z) * (1.0 - smoothstep(239.8, 240.4, vP.z));
+  float joint = (1.0 - smoothstep(0.012, 0.042, min(pe.x, pe.y))) * inWalk;
+  vec2 toC = (0.5 - fract(cell)) * vec2(1.21667, 0.98667); // fragment -> paver centre (the joint bevel)
+  // paver micro-normal relief + joint bevel, distance-faded and strictly on the ground
+  N = normalize(N + (vec3(sx, sy, sz) * (0.15 * nr) + vec3(toC.x, 0.0, toC.y) * (joint * 0.05)) * isGround);
+  // roughness: per-vertex for props; on the pavers a 0.68..0.92 grain variation, worn smooth down the lane
+  float lane = smoothstep(228.6, 229.2, vP.z) * (1.0 - smoothstep(235.8, 236.4, vP.z));
+  float paverRo = clamp(0.80 + 0.24 * (n2.r - 0.5) - 0.09 * lane, 0.68, 0.92);
+  float ro = mix(vSpec.x, paverRo, isGround);
+  // albedo: fine grain + slight joint darkening, ground only
+  vec3 a = vCol * mix(1.0, 0.94 + 0.12 * n2.g, isGround);
+  a *= 1.0 - 0.15 * joint * isGround;
+  // contact AO: vertical props darken into their bases; the open paving stays bright
+  float ao = mix(mix(0.72, 1.0, smoothstep(0.0, 0.55, vP.y)), 0.92, isGround);
+  vec3 o = lit(a, N, vP, ro, vSpec.y, 0.04, ao);
   gl_FragColor = vec4(max(o, vec3(0.0)), 1.0);
 }
 `;
@@ -272,6 +307,12 @@ void main() {
 }
 `;
 
+// WO-073: the garland strips gain the same directional backlit translucency as the prayer flags — the low sun
+// shines through the thin marigold cloth (fwd when the sun stands directly behind a strip, backN on the
+// grazing back face), gated on the sun being up and on cloud cover, in a soft golden marigold warmth — plus a
+// gentle warm inner glow (uNight * 0.14) so the hanging strips feel softly illuminated from within by the
+// festoon bulbs beside them after dark. The flutter mesh carries only garland cloth (no ropes or poles), so
+// no opaque guard is needed. No texture2D/dFdx/dFdy in any branch or loop: the Windows gate stays clean.
 const FLUTTER_FS = `
 varying vec3 vP, vN, vCol;
 void main() {
@@ -279,6 +320,12 @@ void main() {
   N *= dot(N, uCam - vP) < 0. ? -1. : 1.;
   vec3 o = lit(vCol, N, vP, 0.85, 0.0, 0.03, 0.9);
   o += vCol * uNight * 0.3; // the garlands catch the lantern light after dark
+  vec3 V = normalize(uCam - vP);
+  float fwd = pow(max(dot(-V, uSun), 0.0), 2.8);
+  float backN = max(dot(-N, uSun), 0.0);
+  float sunVis = (uSun.y > 0.0) ? cloudSh(vP.xz) : 0.0;
+  o += vCol * vec3(1.18, 0.88, 0.42) * uSunCol * sunVis * (backN * 0.35 + fwd * 0.85) * 0.52;
+  o += vCol * vec3(1.18, 0.88, 0.42) * uNight * 0.14; // the warm inner glow of the bulbs beside them
   gl_FragColor = vec4(max(o, vec3(0.0)), 1.0);
 }
 `;

@@ -11,6 +11,9 @@ import * as THREE from 'three';
 import * as E from '../engine.js';
 import * as X from '../shade/post.js';
 import { hooks } from '../hooks.js';
+import { CITY } from '../city.js'; // WO-069: city.js imports nothing, so this cannot circle back to lens.js
+import { computeDriveMotionFactor } from '../extras/bodhgaya/minimap-data.js'; // WO-069: the pure home of the drive-blur curve — this module imports three.js, which plain node --test cannot resolve
+export { computeDriveMotionFactor }; // WO-069: re-exported so the lens module still hands the pure helper out
 
 export const presets = {
   film: { dof: 1, motion: 1, bloom: 1, halation: 1, streak: 1, grain: 1, vignette: 1, fringe: 1, soft: 1, grade: 1, adapt: 1 },
@@ -39,6 +42,21 @@ export function preset(name) {
   set(presets[name]);
 }
 export const focusOn = (metres) => set({ focus: metres });
+
+// ---- WO-069: the speed-gated, centre-protected drive motion blur ----
+// The rickshaw's own speed arrives from ui.js (setDriveSpeed, 0 outside Drive); the Settings drawer's
+// Motion blur checkbox and prefers-reduced-motion arrive through setMotionBlurEnabled. The pure curve
+// itself is computeDriveMotionFactor, imported from minimap-data.js above. finish() runs the MOTION_FS
+// pass on this amount even when the film shutter (settings.motion) is off — the default 'clean' look.
+let driveSpeedKmh = 0,
+  motionBlurEnabled = true;
+const calm = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+export function setDriveSpeed(kmh) {
+  driveSpeedKmh = Number.isFinite(kmh) ? kmh : 0;
+}
+export function setMotionBlurEnabled(on) {
+  motionBlurEnabled = !!on;
+}
 
 // ---- looks ----
 // ev: stops over the engine's exposure. con: contrast. pow: weight of the middle tones. sat, warm: saturation, and that of
@@ -185,6 +203,37 @@ export const LOOKS = {
   },
 };
 for (const k in LOOKS) LOOKS[k] = { ...NEUTRAL, ...LOOKS[k] };
+
+// WO-069: Bodh Gaya's own calibration — the default Haze weather must not read milky/washed-out, and the
+// sandstone/terracotta/saffron/marigold palette stays rich while the shadows keep their cool depth.
+// Guarded on CITY.id so every other city (Bangkok upstream) keeps the stock looks completely unchanged.
+if (CITY.id === 'bodh-gaya') {
+  Object.assign(LOOKS.haze, {
+    lift: [0.016, 0.018, 0.022],
+    con: 1.08,
+    sat: 1.08,
+    warm: 1.32,
+    bloom: 0.08,
+    wide: 0.62,
+    ev: 0.14,
+    shade: [0.92, 0.98, 1.07],
+    high: [1.03, 1.0, 0.95],
+  });
+  Object.assign(LOOKS.golden, {
+    lift: [0.012, 0.014, 0.022],
+    con: 1.22,
+    sat: 1.26,
+    warm: 1.42,
+    shade: [0.89, 0.97, 1.11],
+    high: [1.05, 1.0, 0.93],
+  });
+  Object.assign(LOOKS.blue, { lift: [0.008, 0.012, 0.022], warm: 1.55 });
+  Object.assign(LOOKS.rainDay, { lift: [0.016, 0.02, 0.026], con: 1.18, sat: 0.78 });
+  Object.assign(LOOKS.rainNight, { con: 1.3, bloom: 0.14, halo: 0.06 });
+  // the default 'clean' look grades harder and blooms a little less than stock, but dof/motion/halation/
+  // streak/grain/fringe/soft stay 0 so the arch signage remains razor sharp
+  Object.assign(presets.clean, { grade: 0.85, bloom: 0.45, vignette: 0.22 });
+}
 const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x)),
   step = (a, b, x) => {
     x = clamp((x - a) / (b - a));
@@ -278,7 +327,16 @@ function build() {
   T.m0 = E.rt(1, 1, near);
   T.m1 = E.rt(1, 1, near);
   P.meter = post(X.METER_FS, { tD: v(0), uNF: px(), tB: v(0), tP: v(0), uK: v(new V4()), uE: v(new V4()) });
-  P.motion = post(X.MOTION_FS, { tC: v(0), tD: v(0), uRe: v(new THREE.Matrix4()), uS: v(0), uFrame: G.uFrame, uAsp: v(1) });
+  P.motion = post(X.MOTION_FS, {
+    tC: v(0),
+    tD: v(0),
+    uRe: v(new THREE.Matrix4()),
+    uS: v(0),
+    uFrame: G.uFrame,
+    uAsp: v(1),
+    uProtect: v(0), // WO-069: 1 = full centre/near protection (drive blur), 0.35 = film shutter, 0 = none
+    uNF: px(), // WO-069: the near/far plane, so MOTION_FS can linearize the depth buffer
+  });
   P.coc = post(X.COC_FS, { tC: v(0), tD: v(0), tM: v(0), uNF: px(), uDof: v(new V3()), uPx: px() });
   P.reach = post(X.REACH_FS, { tC: v(0), uPx: px() });
   P.gather = post(X.GATHER_FS, {
@@ -379,12 +437,22 @@ function finish(ctx, cur) {
   u.uE.value.set(ex, look.key, 0.35 * s.adapt, 0.7);
   draw(P.meter, meter, ctx, 0);
 
-  if (s.motion > 0 && q > 0 && T.move.height === h && dt > 0 && !ctx.cut && ctx.moved > 1e-5) {
+  // WO-069: the drive blur runs on the rickshaw's own speed even when the film shutter (s.motion) is off —
+  // the default 'clean' look — and protects the cab, the centre and close signage through uProtect.
+  const driveMotion = computeDriveMotionFactor(driveSpeedKmh, { enabled: motionBlurEnabled, calm });
+  if ((s.motion > 0 || driveMotion > 0.001) && q > 0 && T.move.height === h && dt > 0 && !ctx.cut && ctx.moved > 1e-5) {
     u = P.motion.uniforms;
     u.tC.value = cur.texture;
     u.tD.value = D;
     u.uRe.value.copy(ctx.re);
-    u.uS.value = Math.min(1.5, 1 / 48 / dt) * s.motion; // a shutter open for half of a 24th of a second
+    if (s.motion > 0) {
+      u.uS.value = Math.min(1.5, 1 / 48 / dt) * s.motion; // a shutter open for half of a 24th of a second
+      u.uProtect.value = 0.35;
+    } else {
+      u.uS.value = Math.min(1.5, 1 / 48 / dt) * driveMotion;
+      u.uProtect.value = 1.0;
+    }
+    u.uNF.value.copy(nf);
     u.uAsp.value = asp;
     draw(P.motion, T.move, ctx, 18);
     cur = T.move;

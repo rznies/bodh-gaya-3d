@@ -43,8 +43,8 @@ void main() {
   vec3 r = at(uv + ex) - p, l = p - at(uv - ex), u = at(uv + ey) - p, b = p - at(uv - ey);
   vec3 N = normalize(cross(abs(r.z) < abs(l.z) ? r : l, abs(u.z) < abs(b.z) ? u : b));
   vec3 v = normalize(-p);
-  float R = clamp(2.5 + z * .055, 3., 60.);                   // metres
-  float sr = clamp(R / (z * uPr.y) * .5, uPx.y * 6., .22);  // the same, as a share of the picture height
+  float R = clamp(0.9 + z * .055, 1.1, 60.);                   // metres (WO-069: tight near-camera floor)
+  float sr = clamp(R / (z * uPr.y) * .5, uPx.y * 3.5, .22);  // the same, as a share of the picture height
   float fr = mod(uFrame, 16.);
   float n1 = ign(gl_FragCoord.xy + 5.588238 * fr), n2 = fract(ign(gl_FragCoord.yx + 17.3) + fr * .61803399);
   float open = 0.;
@@ -222,6 +222,8 @@ export const MOTION_FS =
 uniform sampler2D tC, tD;
 uniform mat4 uRe;
 uniform float uS, uFrame, uAsp;
+uniform float uProtect;  // WO-069: how strongly the centre/near protection scales the smear (0 = none)
+uniform vec2 uNF;        // WO-069: the near/far plane, to linearize the depth buffer
 const float N = 8.;
 vec2 vel(vec2 u, float z) {
   vec4 p = uRe * vec4(vec3(u, z) * 2. - 1., 1.);
@@ -232,6 +234,11 @@ void main() {
   vec3 c = ok(textureLod(tC, vUv, 0.).rgb);
   float z = textureLod(tD, vUv, 0.).r;
   vec2 v = vel(vUv, z);
+  // WO-069: centre- and near-protected blur — the smear scales with how far off-centre and how far away
+  // (linear depth) the pixel is, so the rickshaw cab, the centre focus and close signage stay crisp
+  // while the peripheral streets and ground convey speed. uProtect 0 leaves the film shutter untouched.
+  float linZ = uNF.x * uNF.y / (uNF.y - z * (uNF.y - uNF.x));
+  v *= mix(1.0, smoothstep(0.18, 0.52, length((vUv - 0.5) * vec2(uAsp, 1.0))) * smoothstep(7.0, 14.0, linZ), uProtect);
   vec2 q = v * vec2(textureSize(tC, 0));
   if (dot(q, q) > .5) {
     float j = ign(gl_FragCoord.xy + 5.588 * mod(uFrame, 16.)) - .5, w = 1.;

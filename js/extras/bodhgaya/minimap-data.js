@@ -16,6 +16,9 @@
 //   nextTurnHint(routePts, px, pz, headingDeg, opts)    WO-061: null | { dir, dist } for the next
 //                                       >=35° bend ahead, read against the player's heading
 //   distToRoute(routePts, px, pz)       WO-061: point-to-polyline distance (the deviation test)
+//   computeDriveMotionFactor(speedKmh, opts)  WO-069: the speed-gated drive motion-blur amount 0..0.85
+//                                       (pure; lens.js imports it from here because lens.js itself pulls
+//                                       in three.js, which plain node --test cannot resolve)
 
 // Decodes the flat road ribbons of one streamed cell into lightweight scene-space segments.
 //
@@ -153,12 +156,26 @@ export function createMinimapStore() {
 }
 
 // The three engine quality tiers offered in the Settings drawer (WO-050). `scale` is capped to the
-// device pixel ratio at apply time so High never renders above the screen's own pixels.
+// device pixel ratio at apply time so High never renders above the screen's own pixels. `tier` (WO-069)
+// is copied into the engine's Q.tier by game-hud.js's applyQuality — lens.js reads `settings.tier ??
+// E.Q.tier`, so the ladder drives AO, motion blur, DoF, streaks and the planar mirror cadence too.
 export const QUALITY_PRESETS = {
-  low: { label: 'Low (Fast)', scale: 0.75, shadow: 1024, mirror: false, taa: false, trees: 900 },
-  balanced: { label: 'Balanced', scale: 1.0, shadow: 2048, mirror: true, taa: true, trees: 2300 },
-  high: { label: 'High (Sharp)', scale: 1.5, shadow: 2048, mirror: true, taa: true, trees: 3200 },
+  low: { label: 'Low (Fast)', scale: 0.75, shadow: 1024, mirror: false, taa: false, trees: 900, tier: 0 },
+  balanced: { label: 'Balanced', scale: 1.0, shadow: 2048, mirror: true, taa: true, trees: 2300, tier: 1 },
+  high: { label: 'High (Sharp)', scale: 1.5, shadow: 2048, mirror: true, taa: true, trees: 3200, tier: 2 },
 };
+
+// WO-069: the speed-gated drive motion-blur amount, 0..0.85. Pure (no three.js, no DOM) and exported
+// from here so js/mod/lens.js can import it and node --test can reach it (lens.js itself imports
+// three.js, which Node cannot resolve). Returns 0 when the blur is disabled, when the visitor prefers
+// reduced motion, on a non-finite speed, and at or below 18 km/h; then smoothsteps from 18..45 km/h up
+// to 0.85 and clamps to [0, 0.85], so a parked or crawling rickshaw never blurs and top speed never
+// over-blurs.
+export function computeDriveMotionFactor(speedKmh, { enabled = true, calm = false } = {}) {
+  if (!enabled || calm || !Number.isFinite(speedKmh) || speedKmh <= 18) return 0;
+  const t = Math.min(1, (speedKmh - 18) / (45 - 18)), s = t * t * (3 - 2 * t);
+  return Math.min(0.85, Math.max(0, s * 0.85));
+}
 
 // A pure virtual-thumbstick clamp: a pointer offset (dx, dy) in px from the pad centre becomes a stick
 // vector { x, y } normalized to [-1, 1]. Deflection past maxR px clamps to magnitude 1 (diagonals included),

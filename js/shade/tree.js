@@ -1,6 +1,19 @@
 // Trees. Three weights of the same models (js/grow.js): full geometry near the eye, lighter geometry around it, and pictures of the full models
 // taken from sixteen sides for everything further out. All three share one light model, so they cross-fade without a visible step.
 // The blue code of a leaf texel: 0 to .2 wood, .25 to .6 leaf, .65 to 1 petal, dark to light.
+
+import { CITY } from '../city.js';
+
+// WO-073 (Principle 08): in Bodh Gaya the light transmitted through a leaf runs slightly warmer and the
+// low-sun grazing glow slightly stronger, so sunlit crowns feel warm and luminous at golden hour without
+// turning neon; anywhere else keeps the original coefficients byte for byte. Same guard pattern as
+// js/shade/low.js; js/city.js imports nothing, so this import cannot create a cycle.
+const BODHI = CITY.id === 'bodh-gaya',
+  THR_LEAF = BODHI ? 'vec3(1.32, 1.30, .46)' : 'vec3(1.25, 1.30, .50)',
+  THR_PETAL = BODHI ? '.80' : '.75',
+  K_BACK = BODHI ? '.60' : '.55',
+  K_FWD = BODHI ? '.95' : '.85';
+
 const WIND = `
 uniform float uRain, uTime;
 uniform sampler2D tNoise;
@@ -62,7 +75,7 @@ vec3 foliage(vec3 P, vec3 N, vec4 L, float code, float tone, float dry, int sl, 
   vec3 pc = mix(uFa[sl], uFb[sl], clamp((code - .65) / .35 * .85 + (tone - .5) * .4 + .05, 0., 1.));
   pc = mix(pc, dot(pc, vec3(.3, .5, .2)) * vec3(1.15, .95, .9), .4 * uNight) * mix(1., .6, uNight);  // colours sink after dark
   a = mix(a, pc, petal);
-  vec3 thr = mix(a * vec3(1.25, 1.30, .50), pc * .75, petal);  // colour of light that has come through a leaf
+  vec3 thr = mix(a * ${THR_LEAF}, pc * ${THR_PETAL}, petal);  // colour of light that has come through a leaf
   a = mix(a, uBk[sl], wood);
   float wet = uWet * mix(1., .75, wood);
   a *= mix(1., .60, wet);
@@ -77,7 +90,7 @@ vec3 foliage(vec3 P, vec3 N, vec4 L, float code, float tone, float dry, int sl, 
   vec3 c = lit(a, N, P, rough, 0., mix(.045, .03, wood), ao);
   float back = max(dot(-N, uSun), 0.), fw = max(dot(-V, uSun), 0.);
   fw *= fw;
-  float k = back * .55 + fw * fw * .85;
+  float k = back * ${K_BACK} + fw * fw * ${K_FWD};
   if (k > .02 && wood < .9) c += thr * uSunCol * gVis * shade1(P) * cloudSh(P.xz) * k * (1. - wood);
   c += thr * uSkyCol * (1. - wood) * .16 * ao;
   // inside and under a crown the light has bounced from leaf to leaf: green, and never quite dark

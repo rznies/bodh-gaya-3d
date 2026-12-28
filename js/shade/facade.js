@@ -1,8 +1,14 @@
 // The surface of every ordinary building: shared set-up, one branch per building kind, then the glass.
-import { LOW_FN, IN_TOWN, SHOPHOUSE, HOUSE, WAREHOUSE, HALL } from './low.js';
+import { CITY } from '../city.js';
+import { LOW_FN, IN_TOWN, SHOPHOUSE, HOUSE, WAREHOUSE, HALL, HOUSE_PAINT, SUNBAKE } from './low.js';
 import { HIGH_FN, CONDO, OFFICE, MALL, PLANT } from './high.js';
 import { ROOF_FN, ROOF } from './roof.js';
 import { WIN } from './common.js';
+
+// WO-075: on Windows (WIN) SLIM below is the only facade shader compiled, so Bihar's plaster and shutter work must live in
+// SLIM too, not only in low.js's FULL branches. city.js imports nothing, so this edge cannot cycle (shade/low.js and
+// shade/common.js already import it the same way).
+const BIHAR = CITY.id === 'bodh-gaya';
 const FULL = `
 uniform sampler2D tPhoto;
 uniform vec4 uPh;  // xy origin, 1/size, on
@@ -70,12 +76,15 @@ ${ROOF}
   float u = vU.x + L * 0. + (abs(vI.z - 1.5) > 1. ? 0. : 0.), v = vU.y, wl = (vI.z < 1.5) ? W : L;
   if (vI.z < 1.5 && vI.z >= 0.) {}
   vec2 fw = vec2(length(vec2(dFdx(u), dFdy(u))), length(vec2(dFdx(v), dFdy(v)))) + 1e-4;
+  vec2 gx = dFdx(vec2(u, v)), gy = dFdy(vec2(u, v));  // hoisted for low.js's shopfronts: no derivatives inside branches (X3595)
   vec3 T = normalize(vec3(N.z, 0., -N.x));
   vec3 dT = vec3(dot(-V, T), -V.y, dot(-V, -N));
   float fine = 1. - smoothstep(180., 420., dist);
   vec3 wall = pal(s2);
   wall = mix(wall, wall * rc / max(dot(rc, vec3(.333)), .05), .22);
   vec4 st = ns(vec2(u * .045 + s * 9., v * .011)), sg = ns(vec2(u * .23 + s, v * .19));
+  float nFar = ns(vec2(u, v) * .021 + s * 70.).r;  // hoisted: was read inside a branch below (X3595)
+  vec4 nGdA = ns(vec2(u, v) * .23 + s), nGdB = ns(vec2(u, v) * .05 + s);  // high.js OFFICE loggia, hoisted (X3595)
   float grime = smoothstep(.48, .78, st.r * .6 + st.g * .5 + .12 * smoothstep(H - 5., H, v));
   wall *= 1. - .42 * grime * (k > 2.5 && k < 4.5 ? .45 : 1.);
   wall *= .9 + .2 * sg.r;
@@ -109,7 +118,7 @@ ${PLANT}
   }
   if (k < 2.5 || k > 4.5) {  // windows smaller than a pixel: their average, uneven from place to place
     float av = smoothstep(.35, 1.1, max(fw.x / 3.4, fw.y / 3.2));
-    if (k < 5.5 || k > 6.5) litw = mix(litw, uLitP * .34 * smoothstep(.30, .75, ns(vec2(u, v) * .021 + s * 70.).r), av);
+    if (k < 5.5 || k > 6.5) litw = mix(litw, uLitP * .34 * smoothstep(.30, .75, nFar), av);
     lc = mix(lc, vec3(1., .78, .50), av * .6);
   } else {  // towers: far away the windows run together, yet here and there a floor or a flat still stands out
     float px = max(fw.x / 3.4, fw.y / 3.5), far = smoothstep(.45, 1.2, px);
@@ -144,6 +153,68 @@ ${PLANT}
 // The same buildings for Windows, whose compiler needs minutes for the ones above (see WIN in common.js): one grid of windows with
 // measures and colours after the kind of building, no rooms behind the glass, no goods in the shops, and the light worked out once.
 // Slopes and texture2D() stand at the top, outside every branch.
+// WO-075: in SLIM the wall colour comes from pal() alone (low.js's house_paint is only compiled into FULL), so Bihar's sun-baked
+// palette is mixed in here; anywhere else wall_paint is exactly pal and every other city renders as before.
+const SLIM_PAINT = BIHAR
+  ? `${HOUSE_PAINT}
+${SUNBAKE}
+vec3 wall_paint(float r) { return mix(pal(r), house_paint(r), .62); }`
+  : `vec3 wall_paint(float r) { return pal(r); }`;
+// WO-075 (Bihar only): plaster micro-grain and a derivative-free surface slope so raking golden-hour sun catches the unevenness.
+// Every fetch stands at the top of building(), outside all branches (X3595); the branches below only do arithmetic on them.
+const SLIM_GRAIN = BIHAR
+  ? `  float nearG = 1. - smoothstep(50., 220., dist);
+  float ge = .06;
+  vec4 gn0 = ns(vec2(u * 1.1 + s * 5., v * 1.1)), gr = ns(vec2(u * 3.7 + s * 11., v * 2.9 + s * 5.));
+  float gnX = ns(vec2((u + ge) * 1.1 + s * 5., v * 1.1)).g, gnY = ns(vec2(u * 1.1 + s * 5., (v + ge) * 1.1)).g;
+  vec2 gSlope = vec2(gnX - gn0.g, gnY - gn0.g) / ge;
+`
+  : ``;
+// WO-075 (Bihar only): the open shop as a recessed warm interior — the old flat 0.45 m checkerboard read as bright pixelated
+// blocks flush on the wall — plus crisply ribbed galvanised roller shutters with metallic roughness. Other cities keep the
+// original block byte for byte.
+const SLIM_SHOP = BIHAR
+  ? `      if (low) {  // the shop: open and lit, or behind a rolling shutter
+        float open_ = step(.38, own), door = pulse(c.x, .06, .94, w.x) * smoothstep(3.1 + fw.y, 3.1 - fw.y, v), band = smoothstep(3.1 - fw.y, 3.1 + fw.y, v);
+        vec3 sign_ = own < .3 ? vec3(.55, .06, .05) : own < .55 ? vec3(.70, .52, .10) : own < .75 ? vec3(.07, .20, .42) : vec3(.10, .34, .20);
+        float rib = pulse(v / .12, 0., .4, fw.y / .12);  // closed shutter: crisp horizontal ribs
+        vec3 shut = mix(vec3(.42, .44, .45), vec3(.30, .42, .50), step(.2, own)) * (1. - .32 * rib);
+        float up_ = clamp(v / 3.1, 0., 1.);
+        vec3 goods = mix(vec3(.055, .042, .030), vec3(.17, .125, .085), up_ * up_) * (.86 + .28 * st.r);  // floor-to-ceiling shade
+        float shelf = smoothstep(.55, .85, abs(fract(v / .62 + .21) - .5) * 2.) * (1. - smoothstep(.03, .10, fw.y));
+        goods *= 1. - .30 * shelf * smoothstep(.25, .9, v) * (1. - smoothstep(2.3, 3., v));  // soft shelf stripes
+        float lv = (v - 2.8) / .38, lamp = exp(-lv * lv) * (.55 + .45 * h11(floor(u / 1.9) + s * 7.));  // ceiling lamp at v 2.6..3.0
+        alb = mix(alb, mix(shut, goods, open_), door);
+        alb = mix(alb, sign_, band * .85);
+        emis = (goods * 2.2 * door * open_ * vec3(1., .78, .52) + vec3(1., .70, .38) * lamp * 1.7 * door * open_ + sign_ * band * open_ * .9) * uLitP * uNight * smoothstep(420., 160., dist);
+        emis = mix(emis, vec3(.20, .13, .07) * open_ * uLitP * uNight, smoothstep(160., 420., dist));
+        win = 0.;
+        float shutM = door * (1. - open_);
+        rough = mix(rough, mix(.42, .55, fract(own * 7.3)), shutM);
+        metal = mix(metal, mix(.25, .40, fract(own * 3.7)), shutM);
+        N = normalize(N + vec3(0., (fract(v / .12) - .5) * .45 * rib * shutM * nearG, 0.));  // ribs catch the raking sun
+      }`
+  : `      if (low) {  // the shop: open and lit, or behind a rolling shutter
+        float open_ = step(.38, own), door = pulse(c.x, .06, .94, w.x) * smoothstep(3.1 + fw.y, 3.1 - fw.y, v), band = smoothstep(3.1 - fw.y, 3.1 + fw.y, v);
+        vec3 sign_ = own < .3 ? vec3(.55, .06, .05) : own < .55 ? vec3(.70, .52, .10) : own < .75 ? vec3(.07, .20, .42) : vec3(.10, .34, .20);
+        vec3 shut = mix(vec3(.42, .44, .45), vec3(.30, .42, .50), step(.2, own)) * (1. - .25 * pulse(v / .12, 0., .4, fw.y / .12));
+        vec3 goods = mix(vec3(.16, .12, .09), vec3(.42, .30, .20), h21(floor(vec2(u / .45, v / .4)) + s * 9.));
+        alb = mix(alb, mix(shut, goods, open_), door);
+        alb = mix(alb, sign_, band * .85);
+        emis = (goods * 1.5 * door * open_ * vec3(1., .82, .58) + sign_ * band * open_ * .9) * uLitP * uNight * smoothstep(420., 160., dist);
+        emis = mix(emis, vec3(.20, .13, .07) * open_ * uLitP * uNight, smoothstep(160., 420., dist));
+        win = 0.;
+      }`;
+// WO-075 (Bihar only): road-dust wall foot and faint RCC slab bands (low.js's sunbake), monsoon-damp and bare-brick roughness,
+// plaster micro-grain and the raking-light normal perturbation — all branchless arithmetic on the top-level reads above.
+const SLIM_WALL_FINISH = BIHAR
+  ? `    if (shop || k < 1.5) alb = sunbake(alb, u, v, s, ground, max(bay.y, 2.5));
+    rough = mix(rough, .72, uWet * (1. - smoothstep(.3, 1.5, v)));          // damp monsoon wall base
+    rough = mix(rough, .94, smoothstep(.62, .82, st.b) * .6);                 // bare brick and slab showing through
+    alb *= 1. + (gn0.r - .5) * .14 * nearG + (gr.r - .5) * .10 * nearG;       // plaster micro-grain
+    N = normalize(N - (vec3(N.z, 0., -N.x) * gSlope.x + vec3(0., gSlope.y, 0.)) * .015 * nearG);
+`
+  : ``;
 const SLIM = `
 uniform sampler2D tPhoto;
 uniform vec4 uPh;
@@ -163,6 +234,7 @@ vec3 pal(float s) {
   return mix(c, vec3(.84, .83, .81), step(.80, s));
 }
 ${IN_TOWN}
+${SLIM_PAINT}
 vec3 building() {
   float k = vI.x, s = vI.y, L = vS.x, W = vS.y, H = vS.z;
   vec3 N = normalize(vN), P = vP, V = uCam - P;
@@ -175,11 +247,11 @@ vec3 building() {
   vec2 fw = vec2(length(vec2(dFdx(u), dFdy(u))), length(vec2(dFdx(v), dFdy(v)))) + 1e-4;
   vec4 nB = ns(P.xz * .11), st = ns(vec2(u * .045 + s * 9., v * .011)), sg = ns(vec2(u * .23 + s, v * .19));
   vec3 photo = pow(texture2D(tPhoto, (P.xz - uPh.xy) * uPh.z).rgb, vec3(2.2)) * 1.12;
-  vec3 wall = pal(s2);
+${SLIM_GRAIN}  vec3 wall = wall_paint(s2);
   wall = box && k > 1.5 && k < 4.5 ? rc : mix(wall, wall * rc / max(dot(rc, vec3(.333)), .05), .22);
   wall *= (1. - .40 * smoothstep(.48, .78, st.r * .6 + st.g * .5 + .12 * smoothstep(H - 5., H, v)) * (k > 2.5 && k < 4.5 ? .45 : 1.)) * (.9 + .2 * sg.r);
   vec3 alb = wall, lc = vec3(1., .80, .54), gc = vec3(.03, .045, .05), tint = vec3(1.), emis = vec3(0.);
-  float rough = .9, f0 = .04, ao = 1., gl = 0., on = 0., refl = .06, wr = .5, bright = .38;
+  float rough = .9, metal = 0., f0 = .04, ao = 1., gl = 0., on = 0., refl = .06, wr = .5, bright = .38;
   bool town = inTown(P.xz);
   bool shop = k < .5 || (k > 1.5 && k < 2.5 && (s < .5 || H < 19. || town)) || (k > .5 && k < 1.5 && town) || (k > 4.5 && k < 5.5 && H > 6. && (town || s < .5));
   if (roof) {
@@ -219,22 +291,12 @@ vec3 building() {
     float win = pulse(c.x, hole.x, hole.z, w.x) * pulse(c.y, hole.y, hole.w, w.y), top = smoothstep(H - .9, H - .7, v);
     win *= 1. - top;
     if (shop) {  // every house of a row has its own paint
-      vec3 own_ = pal(own);
+      vec3 own_ = wall_paint(own);
       alb = mix(alb, own_ * (.72 + .3 * st.r), .6);
       alb *= 1. - .30 * pulse(c.x + .03, 0., .06, w.x);
       float mull = pulse(c.x * 4., 0., .16, w.x * 4.);
       win *= 1. - mull;
-      if (low) {  // the shop: open and lit, or behind a rolling shutter
-        float open_ = step(.38, own), door = pulse(c.x, .06, .94, w.x) * smoothstep(3.1 + fw.y, 3.1 - fw.y, v), band = smoothstep(3.1 - fw.y, 3.1 + fw.y, v);
-        vec3 sign_ = own < .3 ? vec3(.55, .06, .05) : own < .55 ? vec3(.70, .52, .10) : own < .75 ? vec3(.07, .20, .42) : vec3(.10, .34, .20);
-        vec3 shut = mix(vec3(.42, .44, .45), vec3(.30, .42, .50), step(.2, own)) * (1. - .25 * pulse(v / .12, 0., .4, fw.y / .12));
-        vec3 goods = mix(vec3(.16, .12, .09), vec3(.42, .30, .20), h21(floor(vec2(u / .45, v / .4)) + s * 9.));
-        alb = mix(alb, mix(shut, goods, open_), door);
-        alb = mix(alb, sign_, band * .85);
-        emis = (goods * 1.5 * door * open_ * vec3(1., .82, .58) + sign_ * band * open_ * .9) * uLitP * uNight * smoothstep(420., 160., dist);
-        emis = mix(emis, vec3(.20, .13, .07) * open_ * uLitP * uNight, smoothstep(160., 420., dist));
-        win = 0.;
-      }
+${SLIM_SHOP}
     } else if (k > 1.5 && k < 3.5) {  // flats: a balcony with a parapet before a dark recess
       float bal = mod(i.x + floor(s3 * 2.), 2.) * step(.25, s), rail = pulse(c.y, .06, .38, w.y) * pulse(c.x, .05, .95, w.x);
       alb = mix(alb, wall * .34, win * bal);
@@ -265,11 +327,11 @@ vec3 building() {
     on = mix(on, uLitP * some * (.45 + 1.1 * h21(floor(c / 6.) + s * 31.)), far);
     lc = r2 < .6 ? vec3(1., .74, .42) : r2 < .88 ? vec3(1., .88, .68) : vec3(.78, .9, 1.);
     lc = mix(lc, vec3(1., .79, .52), far);
-    gl = win;
+${SLIM_WALL_FINISH}    gl = win;
     alb *= 1. - .30 * smoothstep(1.2, 0., v);
     ao = mix(.66, 1., smoothstep(0., 9., v));
   }
-  vec3 col = lit(alb, N, P, rough, 0., f0, ao) + emis;
+  vec3 col = lit(alb, N, P, rough, metal, f0, ao) + emis;
   if (gl > .002) {
     vec2 j = h22(vec2(wr * 311., s * 17.)) - .5;
     vec3 n2 = normalize(N + (vec3(N.z, 0., -N.x) * j.x + vec3(0., j.y, 0.)) * .02);

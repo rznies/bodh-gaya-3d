@@ -11,6 +11,7 @@ import {
   findRoadRoute,
   nextTurnHint,
   distToRoute,
+  computeDriveMotionFactor,
 } from './minimap-data.js';
 
 const approx = (actual, expected, eps = 1e-9) =>
@@ -254,6 +255,10 @@ test('QUALITY_PRESETS exposes the three labelled tiers', () => {
   assert.equal(QUALITY_PRESETS.high.trees, 3200);
   assert.equal(QUALITY_PRESETS.low.mirror, false);
   assert.equal(QUALITY_PRESETS.balanced.taa, true);
+  // WO-069: the ladder tiers feed the engine's Q.tier (lens AO, motion blur, DoF, streaks, mirror cadence)
+  assert.equal(QUALITY_PRESETS.low.tier, 0);
+  assert.equal(QUALITY_PRESETS.balanced.tier, 1);
+  assert.equal(QUALITY_PRESETS.high.tier, 2);
 });
 
 test('clampStick applies the deadzone, clamps to maxR and normalizes diagonals', () => {
@@ -414,4 +419,52 @@ test('WO-061: distToRoute measures the point-to-polyline distance for the deviat
   assert.equal(distToRoute([], 0, 0), Infinity);
   assert.equal(distToRoute(route, NaN, 0), Infinity);
   approx(distToRoute([[5, 5]], 5, 8), 3); // a single-point route: the point distance
+});
+
+// ---- WO-069: computeDriveMotionFactor — the speed-gated drive motion-blur curve. Pure and exported
+// ---- from minimap-data.js so node --test can reach it (js/mod/lens.js imports three.js, which Node
+// ---- cannot resolve); lens.js imports and re-exports this very function. ----
+
+test('WO-069: computeDriveMotionFactor is 0 when disabled, calm, non-finite or at/below 18 km/h', () => {
+  assert.equal(computeDriveMotionFactor(30, { enabled: false }), 0);
+  assert.equal(computeDriveMotionFactor(30, { calm: true }), 0);
+  assert.equal(computeDriveMotionFactor(30, { enabled: false, calm: true }), 0);
+  assert.equal(computeDriveMotionFactor(NaN), 0);
+  assert.equal(computeDriveMotionFactor(Infinity), 0);
+  assert.equal(computeDriveMotionFactor(-Infinity), 0);
+  assert.equal(computeDriveMotionFactor(-5), 0);
+  assert.equal(computeDriveMotionFactor(0), 0);
+  assert.equal(computeDriveMotionFactor(17.9), 0);
+  assert.equal(computeDriveMotionFactor(18), 0); // the gate is inclusive
+});
+
+test('WO-069: computeDriveMotionFactor smoothsteps 18..45 km/h up to 0.85 and clamps there', () => {
+  // the midpoint 31.5 km/h: t = 0.5, smoothstep = 0.5 -> 0.425
+  approx(computeDriveMotionFactor(31.5), 0.425);
+  // a crawl just above the gate barely blurs
+  assert.ok(computeDriveMotionFactor(18.001) > 0);
+  assert.ok(computeDriveMotionFactor(18.001) < 0.001);
+  // the quarter point follows the smoothstep, not a linear ramp: t = 0.25 -> 0.15625
+  approx(computeDriveMotionFactor(24.75), 0.15625 * 0.85);
+  // monotonic non-decreasing across the whole ramp
+  let prev = 0;
+  for (let v = 18; v <= 45; v += 0.5) {
+    const f = computeDriveMotionFactor(v);
+    assert.ok(f >= prev, `monotonic at ${v} km/h`);
+    prev = f;
+  }
+  // full blur at and above 45 km/h, clamped to [0, 0.85] everywhere
+  approx(computeDriveMotionFactor(45), 0.85);
+  approx(computeDriveMotionFactor(80), 0.85);
+  approx(computeDriveMotionFactor(200), 0.85);
+  for (let v = 0; v <= 200; v += 1) {
+    const f = computeDriveMotionFactor(v);
+    assert.ok(f >= 0 && f <= 0.85, `clamped at ${v} km/h`);
+  }
+});
+
+test('WO-069: computeDriveMotionFactor defaults to enabled and not calm', () => {
+  assert.ok(computeDriveMotionFactor(40) > 0);
+  assert.equal(computeDriveMotionFactor(40, {}), computeDriveMotionFactor(40));
+  assert.equal(computeDriveMotionFactor(10), 0); // below the gate even when enabled
 });

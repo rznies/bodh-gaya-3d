@@ -234,7 +234,7 @@ void main() {
 `;
 
 // depth-only sun-shadow casters (the mahabodhi-complex WO-046 pattern; world-baked geometry, mesh at origin)
-const DEPTH_FS = 'void main(){gl_FragColor=vec4(1.;)}';
+const DEPTH_FS = 'void main(){gl_FragColor=vec4(1.);}';
 const SHADOW_VS = 'void main(){gl_Position=projectionMatrix*viewMatrix*vec4(position,1.);}';
 let depthMat = null;
 const depthMaterial = () => (depthMat ??= mat(SHADOW_VS, DEPTH_FS, {}, { side: 2 }));
@@ -541,7 +541,7 @@ const buildTreeParts = () => {
     colFn: leafCol(b.col ?? LEAF_COLS[i % LEAF_COLS.length]),
   }));
   sphere.dispose();
-  return { barkParts: bark, blobParts };
+  return { barkParts: bark.map((geo) => ({ geo })), blobParts };
 };
 
 // ---- the floating numeral: 7-segment digits 1..7, merged boxes in the XY plane facing +Z ----

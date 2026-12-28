@@ -884,7 +884,39 @@ export function initGameHud({
     mods.sound?.volume?.(v);
   });
   sGroup.append(sRange, sLabel);
-  settingsDrawer.append(sHead, qGroup, tGroup, sGroup);
+
+  // WO-069: the Motion blur checkbox — the speed-gated drive blur of js/mod/lens.js, persisted in
+  // localStorage 'bodhgaya-motion-blur' (default '1') and wired through optional chaining only. Under
+  // prefers-reduced-motion: reduce it is forced off and disabled, and the saved value is left untouched.
+  const mGroup = el('div', 'setGroup');
+  mGroup.append(el('h3', null, null, 'Motion blur'));
+  const mCheck = el('input', 'motionBlurCheck'),
+    mText = el('span', 'motionBlurLabel'),
+    mRow = el('label', 'motionBlurRow');
+  mCheck.type = 'checkbox';
+  mCheck.setAttribute('aria-label', 'Motion blur while driving');
+  // inline styling: style.css is outside this ticket's allowed files
+  mRow.style.cssText = 'display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;';
+  mCheck.style.cssText = 'accent-color:#d9136e;cursor:pointer;';
+  mRow.append(mCheck, mText);
+  mGroup.append(mRow);
+  const reduceMotion = !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  let motionBlurOn = true;
+  try {
+    motionBlurOn = localStorage.getItem('bodhgaya-motion-blur') !== '0'; // default '1'
+  } catch {}
+  if (reduceMotion) motionBlurOn = false; // reduced motion always wins, without rewriting the saved value
+  mCheck.checked = motionBlurOn;
+  mCheck.disabled = reduceMotion;
+  mText.textContent = reduceMotion ? 'Off — reduced motion' : 'Speed-gated while driving';
+  mCheck.addEventListener('change', () => {
+    const on = mCheck.checked && !reduceMotion;
+    try {
+      localStorage.setItem('bodhgaya-motion-blur', on ? '1' : '0');
+    } catch {}
+    mods.lens?.setMotionBlurEnabled?.(on);
+  });
+  settingsDrawer.append(sHead, qGroup, tGroup, sGroup, mGroup);
   body.append(settingsDrawer);
 
   // WO-056: a saved volume applies on boot too, once
@@ -897,6 +929,9 @@ export function initGameHud({
       mods.sound?.volume?.(v);
     }
   } catch {}
+
+  // WO-069: the saved motion-blur preference applies on boot too, once (off under reduced motion)
+  mods.lens?.setMotionBlurEnabled?.(motionBlurOn);
 
   let settingsOpen = false;
   const openSettings = () => {
@@ -955,6 +990,7 @@ export function initGameHud({
       Q.mirror = preset.mirror;
       Q.taa = preset.taa;
       Q.trees = preset.trees;
+      if (preset.tier !== undefined) Q.tier = preset.tier; // WO-069: the ladder also drives lens AO, motion blur, DoF, streaks & mirror cadence
       resize(window.innerWidth, window.innerHeight);
       try {
         localStorage.setItem('bodhgaya-quality', key);

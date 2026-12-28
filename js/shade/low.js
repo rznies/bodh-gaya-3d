@@ -127,10 +127,11 @@ vec3 neonSpill(vec3 P, vec3 N) {
     }
     run += l;
   }
-  float n = ns(vec2(along * .013, .37)).r, m = ns(vec2(along * .031, .71 + P.y * .004)).g;
+  float pd = length(uCam - P) * .0009;  // metres per pixel: explicit LOD keeps these reads D3D-safe in branches (X3595)
+  float n = textureLod(tNoise, vec2(along * .013, .37), WLOD(pd, .013)).r, m = textureLod(tNoise, vec2(along * .031, .71 + P.y * .004), WLOD(pd, .031)).g;
   vec3 c = mix(vec3(1., .10, .05), vec3(1., .56, .12), smoothstep(.38, .62, n));
   c = mix(c, vec3(.12, .95, .42), smoothstep(.60, .72, m) * .7);
-  float face = .15 + .85 * max(dot(N.xz, to), 0.), patch_ = .35 + 1.3 * smoothstep(.40, .66, ns(vec2(along * .055, P.y * .02)).b);
+  float face = .15 + .85 * max(dot(N.xz, to), 0.), patch_ = .35 + 1.3 * smoothstep(.40, .66, textureLod(tNoise, vec2(along * .055, P.y * .02), WLOD(pd, .055)).b);
   return c * face * patch_ * uNight * .22 * exp(-max(best - 9., 0.) / 5.) * (.35 + exp(-pow((P.y - 8.) / 6., 2.)));
 }`
   : `bool onYaowarat(vec2 p, vec2 n) { return false; }
@@ -138,7 +139,7 @@ vec3 neonSpill(vec3 P, vec3 N) { return vec3(0.); }`;
 export const IN_TOWN = `bool inTown(vec2 p) { return length(p - vec2(${f(TOWN[0])}, ${f(-TOWN[1])})) < ${f(TOWN[2])}; }`;
 // the plaster palette as the GLSL ternary chain house_paint() walks: Bihar's sun-baked ochre, cream, terracotta and
 // faded blue instead of the original mix (WO-015)
-const HOUSE_PAINT = BIHAR
+export const HOUSE_PAINT = BIHAR
   ? `vec3 house_paint(float r) {
   r *= 13.;
   return r < 2.    ? vec3(.80, .73, .58)
@@ -171,7 +172,7 @@ const HOUSE_PAINT = BIHAR
 }`;
 // road dust splashed up the wall foot (0..1.4 m) and a weathered band along each floor slab, on plaster walls only
 // (WO-015). Pure arithmetic — h21, no texture fetch, no derivatives — so it is safe inside any branch; a no-op elsewhere.
-const SUNBAKE = BIHAR
+export const SUNBAKE = BIHAR
   ? `vec3 sunbake(vec3 a, float u, float v, float s, float g0, float fh) {
   float n = h21(vec2(floor(u * 2.9), floor(u * .37)) + s * 17.);
   float foot = 1. - smoothstep(.10, 1.4, v + (n - .5) * .6);
@@ -183,6 +184,9 @@ const SUNBAKE = BIHAR
   : `vec3 sunbake(vec3 a, float u, float v, float s, float g0, float fh) { return a; }`;
 export const LOW_FN = `
 uniform sampler2D tShop, tBoard;  // shop interiors and shop signs, drawn on canvases by js/mod/signs.js
+// X3595-safe noise read for wall detail inside branches: an explicit LOD from the pixel footprint px (metres per pixel),
+// so distant walls keep the blur implicit sampling would have chosen. f is the noise's cycles-per-metre scale.
+vec4 nsW(vec2 p, float f, float px) { return textureLod(tNoise, p, WLOD(px, f)); }
 uint uh(uint x) {
   x ^= x >> 16;
   x *= 0x7feb352dU;
@@ -338,12 +342,12 @@ vec3 mirror_(vec3 inner, vec3 n, vec3 V, vec3 P, float f0, float dark) {
   float F = mix(f0, 1., pow(1. - max(dot(n, V), .02), 4.));
   vec3 R = reflect(-V, n), rf = envMap(R, .05);
   float low = smoothstep(.50, .02, R.y);  // near the ground a window mirrors the houses opposite, not the sky
-  rf = mix(rf, (uSkyCol * .16 + uSunCol * .02) * (.5 + ns(vec2(atan(R.x, R.z) * 2.5, R.y * 1.6)).r) + neonSpill(P, n) * .35, low * .85);
+  rf = mix(rf, (uSkyCol * .16 + uSunCol * .02) * (.5 + textureLod(tNoise, vec2(atan(R.x, R.z) * 2.5, R.y * 1.6), WLOD(length(uCam - P) * .0009, 2.5)).r) + neonSpill(P, n) * .35, low * .85);
   return inner * (1. - F) + rf * F + uSunCol * pow(max(dot(n, normalize(V + uSun)), 0.), 600.) * 9. * F * (1. - dark);
 }
 // soot, black mould and rust. returns the wall colour after sixty monsoons
-vec3 weather(vec3 a, float u, float v, float H, float s, float ledge, float amount) {
-  vec4 run = ns(vec2(u * .31 + s * 7., v * .018)), big = ns(vec2(u * .021 + s * 3., v * .031 + s)), g = ns(vec2(u * .37, v * .41 + s));
+vec3 weather(vec3 a, float u, float v, float H, float s, float ledge, float amount, float px) {
+  vec4 run = textureLod(tNoise, vec2(u * .31 + s * 7., v * .018), WLOD(px, .31)), big = textureLod(tNoise, vec2(u * .021 + s * 3., v * .031 + s), WLOD(px, .031)), g = textureLod(tNoise, vec2(u * .37, v * .41 + s), WLOD(px, .41));
   float mould = smoothstep(.40, .74, run.r * .55 + big.g * .35 + .30 * smoothstep(H - 3.2, H + .4, v) + .14 * ledge);
   a *= 1. - .56 * amount * mould;
   a *= mix(vec3(1.), vec3(.86, .80, .70), smoothstep(.45, .75, big.r) * amount * .7);
@@ -353,10 +357,10 @@ vec3 weather(vec3 a, float u, float v, float H, float s, float ledge, float amou
 }
 
 vec3 shopWall(vec3 P, vec3 N, vec3 V, vec3 T, vec3 dT, float u, float v, float wl, float H, vec2 w, float dist, float s, float k,
-              bool front, float face) {
+              bool front, float face, vec2 gx, vec2 gy) {
   Wall o = bare(N);
-  vec2 gx = dFdx(vec2(u, v)), gy = dFdy(vec2(u, v));
   w = max(w, vec2(1e-3));
+  float wpx = max(w.x, w.y);  // metres per pixel: the explicit LODs below stay D3D-safe inside branches (X3595)
   bool town = inTown(P.xz);
   vec4 L = lay(wl, H);
   float bw = L.y, cx = (u / wl + .5) * L.x, i = clamp(floor(cx), 0., L.x - 1.), X = (cx - i) * bw;
@@ -378,7 +382,7 @@ vec3 shopWall(vec3 P, vec3 N, vec3 V, vec3 T, vec3 dT, float u, float v, float w
   if (!front || H < 2.8) {
     // ---- blank party wall: render, brick showing through, drain pipes, the odd window, a faded painted advert ----
     vec3 a = mix(house_paint(h11(s * 47. + 1.)), vec3(.47, .45, .42), .62);
-    float br = smoothstep(.60, .67, ns(vec2(u * .035 + s * 5., v * .05)).b * .8 + ns(vec2(u * .21, v * .23)).g * .2);
+    float br = smoothstep(.60, .67, nsW(vec2(u * .035 + s * 5., v * .05), .05, wpx).b * .8 + nsW(vec2(u * .21, v * .23), .23, wpx).g * .2);
     float row = floor(v / .085), jt = max(pulse(v / .085, 0., .16, w.y / .085), pulse(u / .23 + .5 * mod(row, 2.), 0., .07, w.x / .23));
     vec3 brick = mix(vec3(.38, .17, .10), vec3(.46, .25, .15), h21(vec2(floor(u / .23 + .5 * mod(row, 2.)), row)));
     brick = mix(brick, vec3(.40, .37, .33), jt * .8);
@@ -389,9 +393,9 @@ vec3 shopWall(vec3 P, vec3 N, vec3 V, vec3 T, vec3 dT, float u, float v, float w
       vec4 r = vec4(-wl * .5 + 1., H - 1.2 - (wl - 2.) * .25, wl * .5 - 1., H - 1.2);
       vec2 q = (vec2(u, v) - r.xy) / (r.zw - r.xy);
       if (q.x > 0. && q.x < 1. && q.y > 0. && q.y < 1.)
-        a = mix(a, signCell(floor(h11(s * 7.) * 48.), q, gx / (r.zw - r.xy), gy / (r.zw - r.xy)).rgb * .8, .72 * smoothstep(.62, .42, ns(vec2(u, v) * .12).r));
+        a = mix(a, signCell(floor(h11(s * 7.) * 48.), q, gx / (r.zw - r.xy), gy / (r.zw - r.xy)).rgb * .8, .72 * smoothstep(.62, .42, nsW(vec2(u, v) * .12, .12, wpx).r));
     }
-    a = weather(a, u, v, H, s, 0., 1.15);
+    a = weather(a, u, v, H, s, 0., 1.15, wpx);
     a = sunbake(a, u, v, s, g0, fh);
     vec2 c = vec2((u + wl * .5) / 3.7, (v - 1.) / fh), ci = floor(c), cf = fract(c) * vec2(3.7, fh);
     float cr = h21(ci + s * 37.);
@@ -402,7 +406,7 @@ vec3 shopWall(vec3 P, vec3 N, vec3 V, vec3 T, vec3 dT, float u, float v, float w
       o.gl = win - fr;
       o.pane = mirror_(inn, N, V, P, .07, 0.);
       a = mix(a, vec3(.42, .42, .40), fr);
-      a *= 1. - .5 * span(cf.x, r.x, r.z, .1) * smoothstep(1.4, 0., r.y - cf.y) * step(cf.y, r.y) * ns(vec2(u * 1.3, v * .1)).r;
+      a *= 1. - .5 * span(cf.x, r.x, r.z, .1) * smoothstep(1.4, 0., r.y - cf.y) * step(cf.y, r.y) * nsW(vec2(u * 1.3, v * .1), 1.3, wpx).r;
     }
     for (int q = 0; q < 2; q++) {
       float px = (h11(s * 71. + float(q) * 3.7) - .5) * wl * .9, pw = q == 0 ? .055 : .035, x = (u - px) / pw;
@@ -431,7 +435,7 @@ vec3 shopWall(vec3 P, vec3 N, vec3 V, vec3 T, vec3 dT, float u, float v, float w
     o.f0 = .05;
   }
   float ledge = up ? smoothstep(fh * .62, fh * .95, Y) + smoothstep(1.2, .7, Y) * .6 : 0.;
-  wall = weather(wall, u, v, H, s, ledge, uf(key, 6U) * .75 + .35);
+  wall = weather(wall, u, v, H, s, ledge, uf(key, 6U) * .75 + .35, wpx);
   wall = sunbake(wall, u, v, s, g0, fh);
   o.alb = wall;
   o.ao = mix(.62, 1., smoothstep(0., 5., v));
@@ -485,7 +489,7 @@ vec3 shopWall(vec3 P, vec3 N, vec3 V, vec3 T, vec3 dT, float u, float v, float w
         // sill, and the streak of dirt under it
         float sl = span(q.y, O.y - .09, O.y, w.y) * span(q.x, O.x - .08, O.z + .08, w.x);
         a = mix(a, paint * 1.05, sl * (1. - in_));
-        a *= 1. - .38 * step(q.y, O.y - .09) * span(q.x, O.x, O.z, .15) * ns(vec2(u * 1.7, v * .07)).g * 1.3;
+        a *= 1. - .38 * step(q.y, O.y - .09) * span(q.x, O.x, O.z, .15) * nsW(vec2(u * 1.7, v * .07), 1.7, wpx).g * 1.3;
         if (style == 6 && q.y < O.y - .09) a = mix(a, vec3(.40, .47, .52) * (.8 + .4 * r1), .55);
       } else if (style == 1) {
         // a real balcony: parapet or steel railing in front, a door and a window in the back wall
@@ -562,7 +566,7 @@ vec3 shopWall(vec3 P, vec3 N, vec3 V, vec3 T, vec3 dT, float u, float v, float w
         float cw = bz.x / 2.;
         float ci = floor((q.x - B.x) / cw), x = (q.x - B.x) - (ci + .5) * cw;
         float ow = .56, y0 = .30, y1 = 2.18, r2 = h21(vec2(ci, j) + r1 * 17.);
-        vec3 wd = wood_paint(same ? h11(s * 23.) : uf(key, 16U)) * (.75 + .5 * ns(vec2(u * .9, v * .06)).r);
+        vec3 wd = wood_paint(same ? h11(s * 23.) : uf(key, 16U)) * (.75 + .5 * nsW(vec2(u * .9, v * .06), .9, wpx).r);
         float arch = town && h11(s * 5.3) < .5 ? sqrt(max(ow * ow - x * x, 0.)) * .8 : .34;
         float in_ = span(x, -ow, ow, w.x) * span(q.y, y0, y1 + .05 + arch, w.y);
         float frm = span(x, -ow - .10, ow + .10, w.x) * span(q.y, y0 - .10, y1 + .15 + arch, w.y);
@@ -593,7 +597,7 @@ vec3 shopWall(vec3 P, vec3 N, vec3 V, vec3 T, vec3 dT, float u, float v, float w
           vec2 c = vec2((q.x - B.x) / bz.x * 3., v / 1.1);
           a = cc * (.9 + .16 * h21(floor(c) + s)) * (1. - .55 * max(lines(c.x, .008, w.x * 3. / bz.x), lines(c.y, .008, w.y / 1.1)));
         }
-        a = weather(a, u, v, H, s + .3, 0., .55);
+        a = weather(a, u, v, H, s + .3, 0., .55, wpx);
         if (uf(key, 27U) < .7 && mod(j, 2.) > .5) {  // the shop's name again, large, on the sheeting
           vec4 R = vec4(.28, fh * .32, bw - .28, fh * .32 + (bw - .56) * .27);
           float m = rect(q, R, w), kd = floor(uf(key, 22U) * 16.);
@@ -611,7 +615,7 @@ vec3 shopWall(vec3 P, vec3 N, vec3 V, vec3 T, vec3 dT, float u, float v, float w
         float bar = max(pulse(p.x / .115, 0., .13, w.x / .115), pulse((p.y + .02) / .46, 0., .045, w.y / .46)) * span(q.y, y0, B.w, w.y);
         if (uf(key, 19U) < .4) bar = max(bar, pulse((p.x + p.y) / .32, 0., .05, (w.x + w.y) / .32) * span(q.y, y0, B.w, w.y));
         vec3 bc = uf(key, 19U) < .3 ? vec3(.55, .55, .53) : uf(key, 19U) < .6 ? vec3(.07, .07, .07) : vec3(.12, .22, .17);
-        bc = mix(bc, vec3(.26, .12, .05), smoothstep(.5, .7, ns(vec2(u * .8, v * .6)).r) * .7);
+        bc = mix(bc, vec3(.26, .12, .05), smoothstep(.5, .7, nsW(vec2(u * .8, v * .6), .8, wpx).r) * .7);
         a = mix(a, bc, bar);
         gl *= 1. - bar;
         emis *= 1. - bar;
@@ -619,7 +623,7 @@ vec3 shopWall(vec3 P, vec3 N, vec3 V, vec3 T, vec3 dT, float u, float v, float w
       }
     }
     // fins and slab edge, with drips down their faces
-    vec3 fc = paint * (.86 + .3 * ns(vec2(u * .5, v * .03 + s)).r) * (1. - .45 * smoothstep(.45, .7, ns(vec2(u * 1.1, v * .05)).g));
+    vec3 fc = paint * (.86 + .3 * nsW(vec2(u * .5, v * .03 + s), .5, wpx).r) * (1. - .45 * smoothstep(.45, .7, nsW(vec2(u * 1.1, v * .05), 1.1, wpx).g));
     o.alb = mix(fc, a, inB);
     o.N = inB > .5 ? n : N;
     o.gl = gl * inB;
@@ -652,12 +656,13 @@ vec3 shopWall(vec3 P, vec3 N, vec3 V, vec3 T, vec3 dT, float u, float v, float w
       vec3 sc = hs < .34 || jt < .35 ? vec3(.40, .41, .42) : jt < .55 ? vec3(.14, .25, .40) : jt < .72 ? vec3(.15, .30, .24) : jt < .86 ? vec3(.52, .47, .38) : vec3(.44, .16, .12);
       float sl = q.y / .085, f_ = fract(sl), keep = 1. - smoothstep(.02, .07, w.y);
       sc *= mix(.86, .62 + .5 * smoothstep(0., .8, f_), keep);
-      sc *= .72 + .5 * ns(vec2(u * .33, v * .5 + s)).r;
-      sc = mix(sc, vec3(.24, .12, .06), smoothstep(.56, .74, ns(vec2(u * .13 + uf(key, 29U), v * .06 + s)).g * .75 + ns(vec2(u * .57, v * .31)).r * .2 + .22 * smoothstep(.8, 0., q.y)) * .7);
+      sc *= .72 + .5 * nsW(vec2(u * .33, v * .5 + s), .5, wpx).r;
+      sc = mix(sc, vec3(.24, .12, .06), smoothstep(.56, .74, nsW(vec2(u * .13 + uf(key, 29U), v * .06 + s), .13, wpx).g * .75 + nsW(vec2(u * .57, v * .31), .57, wpx).r * .2 + .22 * smoothstep(.8, 0., q.y)) * .7);
       sc *= 1. - .5 * span(q.y, edge - .05, edge + .05, w.y);
       a = mix(a, sc, in_);
-      o.rough = mix(o.rough, .5, in_);
+      o.rough = mix(o.rough, ${BIHAR ? 'mix(.42, .55, hs)' : '.5'}, in_);
       o.f0 = mix(.04, .16, in_);
+      ${BIHAR ? 'o.metal = mix(o.metal, mix(.25, .40, jt), in_);  // WO-075: galvanised roller shutters, parity with SLIM' : ''}
     } else {
       vec3 rm = vec3(O.z - O.x, top, mix(3.6, 7.5, h11(jt * 7.)));
       vec3 sp = shopIn(vec2(q.x - O.x, max(q.y, 0.)), rm, d, ty, h11(jt * 13. + .2), gx, gy);
@@ -700,7 +705,7 @@ vec3 shopWall(vec3 P, vec3 N, vec3 V, vec3 T, vec3 dT, float u, float v, float w
       vec2 q = (vec2(X, v) - R.xy) / (R.zw - R.xy);
       vec3 t = signCell(ty * 3. + floor(uf(key, 25U) * 3.), q, gx / (R.zw - R.xy), gy / (R.zw - R.xy)).rgb;
       float on = step(sr, .60) * step(hs, .25 + uLitP * .75);
-      vec3 fade = mix(t, vec3(dot(t, vec3(.33))) * 1.1 + .04, .35 * uf(key, 26U)) * (.75 + .35 * ns(vec2(u * .4, v * .4)).r);
+      vec3 fade = mix(t, vec3(dot(t, vec3(.33))) * 1.1 + .04, .35 * uf(key, 26U)) * (.75 + .35 * nsW(vec2(u * .4, v * .4), .4, wpx).r);
       float rim = 1. - rect(vec2(X, v), R + vec4(.045, .045, -.045, -.045), w);
       o.alb = mix(o.alb, mix(fade * .82, vec3(.34), rim), m);
       o.N = mix(o.N, N, m);
@@ -723,6 +728,7 @@ vec3 shopWall(vec3 P, vec3 N, vec3 V, vec3 T, vec3 dT, float u, float v, float w
 vec3 houseWall(vec3 P, vec3 N, vec3 V, vec3 T, vec3 dT, float u, float v, float wl, float H, vec2 w, float dist, float s, float face) {
   Wall o = bare(N);
   w = max(w, vec2(1e-3));
+  float wpx = max(w.x, w.y);
   float n = max(1., floor(wl / 3.5 + .5)), bw = wl / n, m = max(1., floor(H / 3.05 + .35)), fh = H / m;
   float cx = (u / wl + .5) * n, i = clamp(floor(cx), 0., n - 1.), j = min(floor(v / fh), m - 1.), X = (cx - i) * bw, Y = v - j * fh;
   uint key = unitKey(s, wl, face, i + 16. * j);
@@ -735,12 +741,12 @@ vec3 houseWall(vec3 P, vec3 N, vec3 V, vec3 T, vec3 dT, float u, float v, float 
   bool wood = old > .5 && (j > .5 || m < 1.5);
   if (wood) {  // teak boards, silvered by the weather
     float b = v / .19, id = floor(b);
-    a = mix(vec3(.24, .13, .07), vec3(.34, .26, .19), h11(s * 91.)) * (.75 + .5 * h11(id + s * 17.)) * (.8 + .4 * ns(vec2(u * .12 + id * .37, v * 1.9)).r);
+    a = mix(vec3(.24, .13, .07), vec3(.34, .26, .19), h11(s * 91.)) * (.75 + .5 * h11(id + s * 17.)) * (.8 + .4 * nsW(vec2(u * .12 + id * .37, v * 1.9), 1.9, wpx).r);
     a *= 1. - .5 * pulse(b, 0., .12, w.y / .19) * mix(.3, 1., fine);
   } else if (hs > .55 && j < .5) {
     a = mix(a, vec3(.42, .34, .27) * (.8 + .4 * h21(floor(vec2(u / .3 + .5 * mod(floor(v / .1), 2.), v / .1)))), step(v, 1.) * .8);
   }
-  a = weather(a, u, v, H, s, smoothstep(fh * .75, fh, Y), .55);
+  a = weather(a, u, v, H, s, smoothstep(fh * .75, fh, Y), .55, wpx);
   a = sunbake(a, u, v, s, 0., fh);
   a = mix(a, vec3(.62, .60, .56), span(Y, -.02, .10, w.y) * step(.5, j) * .6);
   float kind = uf(key, 1U), r = uf(key, 2U);
@@ -767,7 +773,7 @@ vec3 houseWall(vec3 P, vec3 N, vec3 V, vec3 T, vec3 dT, float u, float v, float 
       a = mix(a, mix(vec3(.55), vec3(.08), step(.5, r)), bar);
       o.gl *= 1. - bar;
     }
-    a *= 1. - .30 * span(X, O.x, O.z, .15) * smoothstep(1.2, 0., O.y - Y) * step(Y, O.y - .08) * ns(vec2(u * 1.5, v * .08)).g * 1.4;
+    a *= 1. - .30 * span(X, O.x, O.z, .15) * smoothstep(1.2, 0., O.y - Y) * step(Y, O.y - .08) * nsW(vec2(u * 1.5, v * .08), 1.5, wpx).g * 1.4;
     o.dark = in_ * max(dark, rv && z.y > O.w ? 1. : 0.);
     o.ao = mix(1., .75, in_);
   }
@@ -898,10 +904,10 @@ void lowRoof(vec3 P, vec2 q, float k, float s, vec4 dim, float face, bool pitche
 }
 
 // ---- sheds and factories: ribbed steel over a block plinth, roller doors, a louvred clerestory ----
-vec3 shedWall(vec3 P, vec3 N, vec3 V, vec3 T, vec3 dT, float u, float v, float wl, float H, vec2 w, float dist, float s, float face, vec3 roofc) {
+vec3 shedWall(vec3 P, vec3 N, vec3 V, vec3 T, vec3 dT, float u, float v, float wl, float H, vec2 w, float dist, float s, float face, vec3 roofc, vec2 gx, vec2 gy) {
   Wall o = bare(N);
   w = max(w, vec2(1e-3));
-  vec2 gx = dFdx(vec2(u, v)), gy = dFdy(vec2(u, v));
+  float wpx = max(w.x, w.y);
   float n = max(1., floor(wl / 5.5 + .5)), bw = wl / n, cx = (u / wl + .5) * n, i = clamp(floor(cx), 0., n - 1.), X = (cx - i) * bw;
   uint key = unitKey(s, wl, face, i);
   float fine = 1. - smoothstep(120., 320., dist), hs = h11(s * 57.);
@@ -910,8 +916,8 @@ vec3 shedWall(vec3 P, vec3 N, vec3 V, vec3 T, vec3 dT, float u, float v, float w
   col = mix(col, roofc, .18);
   float x = u / .2, keep = 1. - smoothstep(.04, .13, w.x), sh = floor(u / .8), row = floor(v / 2.4 + h11(sh) * .3);
   vec3 a = col * mix(.96, .80 + .36 * abs(fract(x) - .5) * 2., keep) * (.86 + .22 * h21(vec2(sh, row) + s * 9.));
-  float rust = smoothstep(.50, .78, ns(vec2(u * .19 + s, v * .07)).g * .6 + h21(vec2(sh, row) + s) * .28 + .16 * smoothstep(1.6, 0., v - 1.1));
-  a = mix(a, vec3(.27, .12, .06) * (.7 + .8 * ns(vec2(u, v) * .6).b), rust * .85);
+  float rust = smoothstep(.50, .78, nsW(vec2(u * .19 + s, v * .07), .19, wpx).g * .6 + h21(vec2(sh, row) + s) * .28 + .16 * smoothstep(1.6, 0., v - 1.1));
+  a = mix(a, vec3(.27, .12, .06) * (.7 + .8 * nsW(vec2(u, v) * .6, .6, wpx).b), rust * .85);
   o.N = normalize(N + T * (fract(x) - .5) * .45 * keep);
   o.rough = .5;
   o.f0 = .09;
@@ -922,7 +928,7 @@ vec3 shedWall(vec3 P, vec3 N, vec3 V, vec3 T, vec3 dT, float u, float v, float w
     o.rough = .9;
     o.f0 = .04;
   }
-  a = weather(a, u, v, H, s, 0., .6);
+  a = weather(a, u, v, H, s, 0., .6, wpx);
   float dr = uf(key, 1U);
   if (dr < .42 && H > 4.) {
     vec4 O = vec4(bw * .5 - 1.9, 0., bw * .5 + 1.9, min(4.1, H - 1.));
@@ -930,7 +936,7 @@ vec3 shedWall(vec3 P, vec3 N, vec3 V, vec3 T, vec3 dT, float u, float v, float w
     float in_ = rect(p, O, w), opn = clamp((mix(.55, .30, uNight) - uf(key, 2U)) * 8., 0., 1.), edge = O.w - .3;
     edge = opn > .98 ? edge : edge * opn;
     if (q.y > edge || q.x < O.x || q.x > O.z) {
-      vec3 sc = mix(vec3(.38, .39, .40), vec3(.16, .26, .40), step(.6, uf(key, 3U))) * (.75 + .4 * ns(vec2(u, v) * .3).r);
+      vec3 sc = mix(vec3(.38, .39, .40), vec3(.16, .26, .40), step(.6, uf(key, 3U))) * (.75 + .4 * nsW(vec2(u, v) * .3, .3, wpx).r);
       sc *= mix(.9, .65 + .5 * fract(v / .1), 1. - smoothstep(.02, .08, w.y));
       a = mix(a, sc, in_);
     } else {
@@ -959,12 +965,13 @@ vec3 shedWall(vec3 P, vec3 N, vec3 V, vec3 T, vec3 dT, float u, float v, float w
 vec3 hallWall(vec3 P, vec3 N, vec3 V, vec3 T, vec3 dT, float u, float v, float wl, float H, vec2 w, float dist, float s, float face) {
   Wall o = bare(N);
   w = max(w, vec2(1e-3));
+  float wpx = max(w.x, w.y);
   float n = max(1., floor(wl / 3.4 + .5)), bw = wl / n, cx = (u / wl + .5) * n, i = clamp(floor(cx), 0., n - 1.), X = (cx - i) * bw;
   float fine = 1. - smoothstep(180., 420., dist), base = min(1.1, H * .2), cap = H - .55;
   vec2 d = dT.xy / max(dT.z, .09) * fine, p = vec2(X, v);
   vec3 S = vec3(dot(uSun, T), uSun.y, dot(uSun, N)), gold = vec3(.80, .52, .13), white = vec3(.82, .80, .74);
   vec2 sd = S.z > .02 ? S.xy / S.z : vec2(0., 40.);
-  white = weather(white, u, v, H, s, 0., .35);
+  white = weather(white, u, v, H, s, 0., .35, wpx);
   vec4 O = vec4(.32, base, bw - .32, cap);
   float in_ = rect(p, O, w), dp = 1.5;
   vec3 a = white;
@@ -989,7 +996,7 @@ vec3 hallWall(vec3 P, vec3 N, vec3 V, vec3 T, vec3 dT, float u, float v, float w
     vec3 lac = vec3(.33, .035, .02);
     float dia = pulse((z.x + z.y) / .22, 0., .2, (w.x + w.y) / .22) + pulse((z.x - z.y) / .22, 0., .2, (w.x + w.y) / .22);
     lac = mix(lac, gold, clamp(dia, 0., 1.) * .6 * mix(.5, 1., fine));
-    b = mix(b, gold * (.75 + .5 * ns(z * 1.3).r), max(frame, ped));
+    b = mix(b, gold * (.75 + .5 * nsW(z * 1.3, 1.3, wpx).r), max(frame, ped));
     b = mix(b, lac, leaf);
     b = mix(b, vec3(.05), leaf * span(x, -1., .012, w.x));
     b = mix(b, vec3(.40, .09, .05), step(y, .5) * (1. - frame) * .8);
@@ -1006,13 +1013,13 @@ vec3 hallWall(vec3 P, vec3 N, vec3 V, vec3 T, vec3 dT, float u, float v, float w
 `;
 
 export const SHOPHOUSE = `
-    return shopWall(P, N, V, T, dT, u, v, wl, H, fw, dist, s, k, isFront(!(L == 14. && vI.z < .5), vI.z, L, W) || yao, vI.z);
+    return shopWall(P, N, V, T, dT, u, v, wl, H, fw, dist, s, k, isFront(!(L == 14. && vI.z < .5), vI.z, L, W) || yao, vI.z, gx, gy);
 `;
 export const HOUSE = `
     return houseWall(P, N, V, T, dT, u, v, wl, H, fw, dist, s, vI.z);
 `;
 export const WAREHOUSE = `
-    return shedWall(P, N, V, T, dT, u, v, wl, H, fw, dist, s, vI.z, rc);
+    return shedWall(P, N, V, T, dT, u, v, wl, H, fw, dist, s, vI.z, rc, gx, gy);
 `;
 export const HALL = `
     return hallWall(P, N, V, T, dT, u, v, wl, H, fw, dist, s, vI.z);

@@ -74,7 +74,9 @@ void main() {
   vec3 a = uColor * mix(vec3(1.), tex, uHasMap);
   float ro = clamp(uRoughVal * mix(1., rghOrm.g, uHasRough), 0.12, 0.95);
   float me = clamp(uMetalVal * mix(1., metOrm.b, uHasMetal), 0.0, 1.0);
-  float ao = mix(0.65, 1.0, smoothstep(0.0, 10.0, vP.y));
+  // WO-072: height grounding (floor deepened 0.65 -> 0.60, falloff 10 m -> 12 m) times an upward-facing cavity
+  // factor: downward faces (overhanging niches, cornice undersides) keep 0.84, upward faces stay 1.0
+  float ao = mix(0.60, 1.0, smoothstep(0.0, 12.0, vP.y)) * mix(0.84, 1.0, clamp(Ng.y * 0.5 + 0.5, 0.0, 1.0));
   // a warm-gold gleam on high-metalness texels only (the finial); stone and brick below 0.35 stay untouched
   a = mix(a, a * vec3(1.55, 1.25, 0.58) + vec3(0.18, 0.12, 0.02), smoothstep(0.35, 0.72, me));
   vec3 o = lit(a, N, vP, ro, me, 0.04, ao);

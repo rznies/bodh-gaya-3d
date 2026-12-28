@@ -30,6 +30,9 @@
 //   isCorridorOrSacred(x, z, ponds?)                          WO-059: the drive-spawn rejection test (pure)
 //   isRaining(weatherNow)                                     WO-059: the rain > 0.15 test on mods.weather.now (pure)
 //   dustColorForWeather(weatherNow)                           WO-059: { colorHex, isWet } puff tint for the weather (pure)
+//   dustColorForSurface({ x, z, rain, surface })             WO-074: { colorHex, opacity, isWet } puff tint for one
+//                                                             ground point — rain spray first, then the Falgu sandbar
+//                                                             x-range, else pale road dust; baked per-particle (pure)
 //   clampOutOfWater(x, z, ponds)                              a scene point pushed out of a pond to its bank (pure)
 //   pickSafeExit(x, z, yaw, phys, opts)                       WO-049: a safe step-out beside the parked rickshaw
 //                                                             — driver side first, then left/behind/wider (pure)
@@ -96,6 +99,22 @@
 //
 // All positions are Scene Points (GLOSSARY.md): x = east, y = up, z = -north, metres from CITY.origin.
 // The frame order follows the physics.js gotcha exactly: syncCarpet(px, pz) -> step(dt) -> raycastDown(...).
+//
+// WO-074 (action-tied particles): dustColorForSurface() tints every puff by the ground under its EMIT point
+// — heavy/light rain spray, the warm Falgu sandbar (scene x 1250..2600, tested by x range because
+// footsteps.surfaceAt() reads 'dirt' on paved town roads too), or pale Bihar road dust — baked into
+// per-particle aCol (vec3) / aOp (float) attributes, so puffs already in the air NEVER retroactively
+// recolour when crossing onto the sandbar. The shared pool grew 40 -> 80 (still one draw call, zero
+// textures) and now also serves tiny walk footstep puffs at the stride zero-crossing (skipped on Low tier,
+// ctx.E.Q?.tier === 0) and 4-6-puff bright traffic-bump contact bursts at the exact impact side; wheel
+// puffs gain a speed-scaled directional push behind the rear wheels plus an extra burst when braking hard
+// or steering sharply, and the flat disc edge became a soft wispy radial breakup from procedural polar
+// lobes in the fragment shader (no texture2D). The headlight ground fan gained pow(1-t, 1.8) longitudinal
+// AND smoothstep lateral feathering (zero hard triangle edges), a soft uNight + uRain + uWet activation
+// and a very subtle angled low haze skirt for the rear chase cam. Finally stepDrive() feeds the WO-069
+// lens motion blur through modsRef?.lens?.setDriveSpeed?.(state.speed * 3.6), and leave() / enterWalk() /
+// dropBody() call setDriveSpeed?.(0) so motion blur never leaks into Walk, Map or Fly — every call
+// optional-chained so a missing mock or module never throws.
 import { createLazyPhysics } from './physics.js';
 
 // ---- tuning (metres, seconds, kilograms) ----
@@ -427,13 +446,29 @@ export function isRaining(weatherNow) {
 
 // WO-059: the rear-wheel puff tint for the live weather — warm ochre dust (0xc29e74) when dry, a cool misty
 // rain spray (0xc8d4df) once rain > 0.15, and a lighter wet-spray tint (0xd7e0e8) in heavy rain (rain > 0.4).
-// Returns { colorHex, isWet }; isWet also lowers the spray's rise, shortens its life and fades its opacity in
-// stepDust()/emitDust(), so wheels never throw tan dry-dust clouds during rain. Pure: node --test runs it.
+// Returns { colorHex, isWet }; WO-074's per-particle bake (dustColorForSurface / spawnPuff) carries the
+// same behavior forward — wet spray rises lower, lives shorter and fades fainter — so wheels never throw
+// tan dry-dust clouds during rain. Pure: node --test runs it.
 export function dustColorForWeather(weatherNow) {
   const rain = +weatherNow?.rain || 0;
   if (rain > 0.4) return { colorHex: 0xd7e0e8, isWet: true };
   if (rain > 0.15) return { colorHex: 0xc8d4df, isWet: true };
   return { colorHex: 0xc29e74, isWet: false };
+}
+
+// WO-074: the puff tint for one ground point — heavy rain spray (rain > 0.4), light rain spray (rain >
+// 0.15), the warm golden Falgu sandbar, or pale Bihar road dust. The sandbar is tested by its scene x range
+// (1250..2600, the same range stepDrive() uses for wet-sand grip) and NOT by footsteps.surfaceAt(), which
+// reads 'dirt' on paved town roads too; `surface` is therefore accepted for caller context but deliberately
+// never consulted, and `z` rides along for the same reason. Returns { colorHex, opacity, isWet }; the
+// opacity is baked into each particle's own aOp attribute at emit time. Pure: node --test runs it.
+export function dustColorForSurface(o = {}) {
+  const { x, z, rain, surface } = o || {}; // null-safe, like dustColorForWeather/isRaining
+  const r = +rain || 0;
+  if (r > 0.4) return { colorHex: 0xd7e0e8, opacity: 0.22, isWet: true };
+  if (r > 0.15) return { colorHex: 0xc8d4df, opacity: 0.2, isWet: true };
+  if (+x > 1250 && +x < 2600) return { colorHex: 0xd4a668, opacity: 0.34, isWet: false };
+  return { colorHex: 0xb99e7c, opacity: 0.28, isWet: false };
 }
 
 // WO-061: the seated passenger's palette, matched loosely to the fare-world.js pickup-stand attire —
@@ -558,9 +593,11 @@ let ctx = null,
   brakeMat = null, // WO-032: the shared tail-light material; stepDrive() raises its uBrake uniform while braking
   engine = null, // WO-032: the 2-stroke purr's audio graph { osc, filter, gain }, only while driving
   engineTried = false, // WO-032: one start attempt per drive session, so blocked autoplay never spams contexts
-  dust = null, // WO-032: the pooled rear-wheel dust puffs, built lazily on the first drive frame
+  dust = null, // WO-032/074: the pooled dust puffs (wheel spray, walk footsteps, bump bursts), built lazily on first use
   dustAcc = 0, // WO-032: seconds since the last dust puff was emitted
   dustSide = 0, // WO-032: which rear wheel puffs next — 0 left, 1 right; they alternate
+  burstAcc = 0, // WO-074: seconds since the last hard-braking / sharp-steering wheel burst
+  scratchCol = null, // WO-074: lazy browser-only THREE.Color scratch for hexRgb() (node --test never calls it)
   simRef = null, // WO-038: the traffic sim module (cars + setPlayerObstacle), dynamically imported in initStreetMode
   bumpRef = null, // WO-038: resolveTrafficBump from traffic-bump.js
   fares = null, // WO-038: the pilgrim fare shift instance from fares.js
@@ -753,6 +790,7 @@ export async function enterWalk(opts = {}) {
     await ensureReady(); // the one-time ~4 MB WASM load (ADR-009): map and fly never pay it
     if (myGen !== gen || !ctx) return getMode(); // superseded while loading: abort without spawning or touching C.pilot
     resetInputState(); // WO-059: no stale keys, drag, touch feed, speed or steering carries into the new mode
+    modsRef?.lens?.setDriveSpeed?.(0); // WO-074: stepping out on foot kills the drive motion blur instantly
     const { C } = ctx,
       at = opts.at && Number.isFinite(opts.at.x) && Number.isFinite(opts.at.z) ? opts.at : null;
     if (modsRef?.bird?.flying?.()) modsRef.bird.leave(); // the bird yields the camera (the ui does this too)
@@ -901,6 +939,7 @@ function dropBody() {
   steerVis = 0;
   stopEngine();
   restoreFov();
+  modsRef?.lens?.setDriveSpeed?.(0); // WO-074: the drive motion blur never leaks into Walk, Map or Fly
   hideDust();
   simRef?.setPlayerObstacle?.(null); // WO-038: off the street, the AI traffic resumes normally
   stepPhase = 0;
@@ -916,6 +955,7 @@ export function leave() {
   setMobileInput(null); // WO-049: leaving the street clears the WO-050 touch feed, so no stale touch drives the next session
   stopEngine(); // WO-032: even a half-entered drive never leaks its hum or FOV pull into map/fly
   restoreFov();
+  modsRef?.lens?.setDriveSpeed?.(0); // WO-074: ...and never leaks its motion blur either
   if (contactBlob) contactBlob.visible = false; // WO-045: leaving Walk/Drive never leaves a stray shadow blob on the road
   simRef?.setPlayerObstacle?.(null); // WO-038: back on the map or flying, the AI traffic resumes normally
   if (state.mode === 'off' || !ctx) return getMode();
@@ -995,10 +1035,21 @@ function stepWalk(dt) {
   const stride = Math.sin(state.bob * 2),
     crossed = stepPhase !== 0 && stride !== 0 && (stepPhase < 0) !== (stride < 0);
   stepPhase = stride;
-  if (crossed && speed > 0.4 && footsteps && footstepsMod)
-    footsteps.play(footstepsMod.surfaceAt(t.x, t.z, footstepsMod.BODHGAYA_SURFACES), {
-      sprinting: move.sprinting,
-    });
+  let footPuff = false;
+  if (crossed && speed > 0.4) {
+    if (footsteps && footstepsMod)
+      footsteps.play(footstepsMod.surfaceAt(t.x, t.z, footstepsMod.BODHGAYA_SURFACES), {
+        sprinting: move.sprinting,
+      });
+    // WO-074: a tiny soft low dust puff at the striding foot, tinted for the ground under it — skipped on
+    // Low quality (ctx.E.Q?.tier === 0) so the light tier stays light
+    if (ctx.E.Q?.tier !== 0) {
+      emitFootPuff(t, stride > 0 ? 1 : -1);
+      footPuff = true;
+    }
+  }
+  // WO-074: age the shared puff pool in Walk too — footstep puffs live ~0.5 s after the stride that made them
+  if (footPuff || dust) stepPuffs(dt);
   const bob = speed > 0.1 ? Math.sin(state.bob * 2) * 0.03 * Math.min(1, speed / WALK) : 0;
   // the eye rides 1.65 m above the feet — capsule centre + 0.75 — plus the bob
   const eyeY = t.y + EYE + bob,
@@ -1033,6 +1084,7 @@ function stepDrive(dt) {
     res = stepChassis(phys, body, rig, input, dt, wetSand ? { grip: CHASSIS.grip * 0.78 } : {});
   state.speed = Math.abs(res.speed);
   state.braking = throttle < 0; // WO-032: braking or reversing — the tail lights and the HUD read this
+  modsRef?.lens?.setDriveSpeed?.(state.speed * 3.6); // WO-074: the WO-069 lens motion blur follows the rickshaw's own speed (km/h)
   // WO-045: spin all three wheels by the signed speed (tire radius 0.26 m; local -Z is forward, so positive
   // speed rolls forward through a negative X rotation) and steer the front fork pivot smoothly
   wheelAngle -= (res.speed * dt) / 0.26;
@@ -1067,6 +1119,9 @@ function stepDrive(dt) {
       if (hit.normalSpeed > 1.1 || contact) playBumpThud(Math.max(hit.normalSpeed, 0.8));
       shakeT = 0.25; // a quick micro camera shake
       shakeAmp = Math.min(0.3, 0.1 + hit.normalSpeed * 0.04);
+      // WO-074: a quick bright dusty/spark burst at the exact impact side — the contact normal points from
+      // the car toward the player, so the impact sits on the opposite side of the chassis
+      emitBumpBurst(bt.x - hit.nx * 1.15, bt.y - 0.35, bt.z - hit.nz * 1.15, hit);
     }
   }
   // WO-061: off-road buffeting — fast over the bumpy Falgu sandbar (the surface classifier's 'sand'):
@@ -1117,7 +1172,7 @@ function stepDrive(dt) {
       engine.gain.gain.setTargetAtTime(audible ? 0.02 + Math.min(state.speed / 11, 1) * 0.01 : 0, now, 0.15);
     } catch {}
   }
-  stepDust(dt, t, q);
+  stepDust(dt, t, q, input);
   // the dynamic FOV pull: baseFov when stopped, opening smoothly to baseFov + 7 at ~11 m/s; the projection
   // matrix is refreshed only when the FOV actually moved more than 0.05 degrees. restoreFov() puts baseFov
   // back on leave(), so Map and Fly never keep the pull.
@@ -1337,59 +1392,74 @@ function restoreFov() {
   baseFov = null; // unsaved again: the next enterDrive() ??= captures a fresh base
 }
 
-// ---- WO-032: the pooled rear-wheel dust puffs ----
+// ---- WO-032/074: the pooled dust puffs — wheel spray, Walk footsteps and traffic-bump bursts ----
 
-// 40 translucent sprites in one THREE.Points, emitted alternately behind the two rear wheels while driving
-// past 2.2 m/s, drifting gently upward, expanding and fading over ~0.9 s. One draw call, zero THREE.Lights,
-// zero textures: each sprite is a smoothstep disc in the fragment shader, so there is no texture2D anywhere
-// (the Windows shader gate). Built lazily on the first drive frame, hidden and emptied by hideDust() whenever
+// 80 translucent sprites in one THREE.Points. WO-032 emitted them alternately behind the two rear wheels
+// while driving past 2.2 m/s, drifting gently upward, expanding and fading over ~0.9 s; WO-074 grew the
+// shared pool 40 -> 80 (still one draw call, zero textures) so it also serves the tiny Walk footstep puffs
+// at the stride zero-crossing and the 4-6-puff traffic-bump contact bursts. Every puff carries its own
+// aCol (vec3) / aOp (float) attributes, baked at EMIT time from dustColorForSurface({ x, z, rain }) — the
+// ground under the emit point — so puffs already in the air never retroactively recolour when the rickshaw
+// crosses onto the Falgu sandbar. One draw call, zero THREE.Lights, zero textures: each sprite is a soft
+// wispy radial breakup from procedural polar lobes in the fragment shader, so there is no texture2D
+// anywhere (the Windows shader gate). Built lazily on first use, hidden and emptied by hideDust() whenever
 // the drive ends. Not wrapped in moving(): that helper forces alpha .98, which would override the fade.
-// WO-059: the puff tint follows the live weather through dustColorForWeather() — warm ochre dust (0xc29e74)
-// when dry, a cool misty rain spray (0xc8d4df, lighter 0xd7e0e8 in heavy rain) that rises gently, lives
-// shorter and fades fainter, so wheels never throw tan dry-dust clouds during rain.
-const DUST_N = 40,
-  DUST_LIFE = 0.9, // seconds a puff lives (jittered per puff)
-  DUST_RATE = 0.055; // seconds between puffs while the wheels spin
+const DUST_N = 80,
+  DUST_LIFE = 0.9, // seconds a wheel puff lives (jittered per puff)
+  DUST_RATE = 0.055, // seconds between wheel puffs while the wheels spin
+  BURST_RATE = 0.09; // WO-074: seconds between the extra wheel bursts while braking hard / steering sharply
 
 function dustPuffs() {
   if (dust) return dust;
   const pos = new Float32Array(DUST_N * 3),
     age = new Float32Array(DUST_N).fill(1), // 1 = dead: fully faded, zero size
     size = new Float32Array(DUST_N),
+    col = new Float32Array(DUST_N * 3), // WO-074: per-particle tint, baked at emit time
+    op = new Float32Array(DUST_N), // WO-074: per-particle opacity, baked at emit time
     geo = new THREE.BufferGeometry(),
     VS = `
 attribute float aAge;
 attribute float aSize;
+attribute vec3 aCol;
+attribute float aOp;
 uniform float uScale;
 varying float vFade;
+varying vec3 vCol;
+varying float vOp;
 void main() {
   vFade = 1.0 - aAge;
+  vCol = aCol;
+  vOp = aOp;
   vec4 mv = modelViewMatrix * vec4(position, 1.);
   gl_PointSize = min(aSize * uScale / max(-mv.z, 0.5) * (0.55 + 0.45 * aAge), 140.0);
   gl_Position = projectionMatrix * mv;
 }
 `,
     FS = `
-uniform vec3 uColor;
-uniform float uOpacity;
 varying float vFade;
+varying vec3 vCol;
+varying float vOp;
 void main() {
-  float d = length(gl_PointCoord - vec2(0.5));
-  float a = smoothstep(0.5, 0.1, d) * vFade * uOpacity;
+  vec2 pc = gl_PointCoord - vec2(0.5);
+  float d = length(pc);
+  // the +1e-5 keeps atan(0, 0) defined at the exact centre pixel; the angle bias is negligible elsewhere
+  float ang = atan(pc.y, pc.x + 1e-5);
+  // WO-074: a soft wispy radial breakup — two crossed polar lobe trains wobble the disc radius per angle,
+  // so no puff ever shows a hard circular edge. Pure procedure: zero texture2D, zero derivatives.
+  float lobes = sin(ang * 3.0 + 1.7) * sin(ang * 5.0 - 0.6);
+  float edge = 0.34 + 0.16 * lobes; // 0.18..0.50: the wispy radius at this angle
+  float a = (1.0 - smoothstep(edge * 0.2, edge, d)) * vFade * vOp;
   if (a < 0.004) discard;
-  gl_FragColor = vec4(uColor, a);
+  gl_FragColor = vec4(vCol, a);
 }
 `,
-    material = ctx.E.mat(
-      VS,
-      FS,
-      { uColor: { value: new THREE.Color(0xc29e74) }, uOpacity: { value: 0.32 }, uScale: { value: 800 } },
-      { transparent: true, depthWrite: false },
-    ),
+    material = ctx.E.mat(VS, FS, { uScale: { value: 800 } }, { transparent: true, depthWrite: false }),
     points = new THREE.Points(geo, material);
   geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   geo.setAttribute('aAge', new THREE.BufferAttribute(age, 1));
   geo.setAttribute('aSize', new THREE.BufferAttribute(size, 1));
+  geo.setAttribute('aCol', new THREE.BufferAttribute(col, 3));
+  geo.setAttribute('aOp', new THREE.BufferAttribute(op, 1));
   points.name = 'street rickshaw dust';
   points.frustumCulled = false; // the pool's bounding sphere never reflects the live puffs
   points.visible = false;
@@ -1401,57 +1471,158 @@ void main() {
     pos,
     age,
     size,
-    parts: Array.from({ length: DUST_N }, () => ({ t: 0, life: 0, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, s0: 0, s1: 0 })),
+    col,
+    op,
+    parts: Array.from({ length: DUST_N }, () => ({
+      t: 0,
+      life: 0,
+      x: 0,
+      y: 0,
+      z: 0,
+      vx: 0,
+      vy: 0,
+      vz: 0,
+      s0: 0,
+      s1: 0,
+      buoy: 0.22, // WO-059: dry dust stays buoyant; wet spray is baked 0.05 at emit time
+    })),
     cursor: 0,
-    colorHex: 0xc29e74, // WO-059: the tint currently applied to uColor, so stepDust only re-uploads on change
   };
   return dust;
 }
 
-// One puff behind a rear wheel: the chassis-local offset ([±0.62, -0.58, 0.95], the rear wheels' ground
-// contact) turned into world space by the body's rotation, with a gentle upward-outward drift and a jittered
-// size and lifetime. The pool is round-robin, so a busy road just recycles the oldest puff. WO-059: in rain
-// (wet) the spray rises gentler and lives shorter; heavy rain (heavy) shortens it further.
-function emitDust(t, q, side, wet = false, heavy = false) {
-  const d = dust,
-    p = d.parts[d.cursor],
-    w = rotateBy(q, side ? 0.62 : -0.62, -0.58, 0.95),
-    r = Math.random;
-  d.cursor = (d.cursor + 1) % DUST_N;
-  p.t = 0;
-  p.life = DUST_LIFE * (0.75 + r() * 0.5) * (heavy ? 0.55 : wet ? 0.8 : 1);
-  p.x = t.x + w.x + (r() - 0.5) * 0.12;
-  p.y = t.y + w.y + r() * 0.08;
-  p.z = t.z + w.z + (r() - 0.5) * 0.12;
-  p.vx = w.x * 0.4 + (r() - 0.5) * 0.5; // a little of the wheel's outward push
-  p.vy = wet ? 0.12 + r() * 0.18 : 0.35 + r() * 0.45; // WO-059: rain spray stays low; dry dust drifts up
-  p.vz = w.z * 0.4 + (r() - 0.5) * 0.5;
-  p.s0 = 0.14 + r() * 0.08; // world diameter at birth
-  p.s1 = p.s0 + 0.3 + r() * 0.25; // ...and fully expanded
+// WO-074: a hex tint -> [r, g, b] 0..1 through one lazy THREE.Color scratch — the same conversion
+// new THREE.Color(hex) applies, so the baked aCol matches the old uColor uniform exactly. Browser-only:
+// node --test never reaches this (every emitter needs the live ctx).
+function hexRgb(hex) {
+  scratchCol ||= new THREE.Color();
+  scratchCol.setHex(hex);
+  return [scratchCol.r, scratchCol.g, scratchCol.b];
 }
 
-// Per drive frame: emit new puffs alternately behind the two rear wheels while the ground speed is past
-// 2.2 m/s, then age every live puff, integrate its drift and write the pool attributes. Existing puffs finish
-// their life even after the rickshaw slows below the emission threshold.
-function stepDust(dt, t, q) {
-  const d = dustPuffs();
-  d.points.visible = true;
-  // WO-059: the live weather recolours the puffs — warm ochre dust when dry, a cool low wet spray in rain
-  // (heavy rain lightens the tint further); the uniforms are re-uploaded only when the tint actually changes
-  const weatherNow = modsRef?.weather?.now,
-    spray = dustColorForWeather(weatherNow),
-    heavy = (+weatherNow?.rain || 0) > 0.4;
-  if (d.colorHex !== spray.colorHex) {
-    d.material.uniforms.uColor.value.setHex(spray.colorHex);
-    d.material.uniforms.uOpacity.value = spray.isWet ? 0.2 : 0.32; // wet spray fades fainter
-    d.colorHex = spray.colorHex;
+// WO-074: one shared spawn for every puff kind — writes the slot's position/age/size attributes immediately
+// (so a puff born this frame renders at its own spot even before the next ageing pass) and bakes the
+// per-particle aCol / aOp tint from the ground under the EMIT point via dustColorForSurface(). The pool is
+// round-robin, so a busy road just recycles the oldest puff. `opMul` brightens a puff into a spark.
+function spawnPuff(o) {
+  const d = dustPuffs(),
+    i = d.cursor,
+    p = d.parts[i];
+  d.cursor = (d.cursor + 1) % DUST_N;
+  p.t = 0;
+  p.life = o.life;
+  p.x = o.x;
+  p.y = o.y;
+  p.z = o.z;
+  p.vx = o.vx;
+  p.vy = o.vy;
+  p.vz = o.vz;
+  p.s0 = o.s0;
+  p.s1 = o.s1;
+  p.buoy = o.rain > 0.15 ? 0.05 : 0.22; // WO-059: wet spray barely rises; dry dust stays buoyant
+  const tint = dustColorForSurface({ x: o.x, z: o.z, rain: o.rain }),
+    rgb = hexRgb(tint.colorHex);
+  d.col[i * 3] = rgb[0];
+  d.col[i * 3 + 1] = rgb[1];
+  d.col[i * 3 + 2] = rgb[2];
+  d.op[i] = Math.min(1, tint.opacity * (o.opMul || 1));
+  d.pos[i * 3] = o.x;
+  d.pos[i * 3 + 1] = o.y;
+  d.pos[i * 3 + 2] = o.z;
+  d.age[i] = 0;
+  d.size[i] = o.s0;
+  d.geo.attributes.position.needsUpdate = true;
+  d.geo.attributes.aAge.needsUpdate = true;
+  d.geo.attributes.aSize.needsUpdate = true;
+  d.geo.attributes.aCol.needsUpdate = true;
+  d.geo.attributes.aOp.needsUpdate = true;
+}
+
+// One puff behind a rear wheel: the chassis-local offset ([±0.62, -0.58, 0.95], the rear wheels' ground
+// contact) turned into world space by the body's rotation, with a gentle upward-outward drift, a
+// speed-scaled directional kickback along -forward (WO-074: the faster the rickshaw, the further behind
+// it the cloud is thrown) and a jittered size and lifetime. WO-059: in rain the spray rises gentler and
+// lives shorter; heavy rain shortens it further.
+function emitDust(t, q, side, rain = 0, kick = 0) {
+  const w = rotateBy(q, side ? 0.62 : -0.62, -0.58, 0.95),
+    f = rotateBy(q, 0, 0, -1), // the chassis forward (local -Z): the kickback throws puffs out behind
+    r = Math.random,
+    wet = rain > 0.15,
+    heavy = rain > 0.4,
+    s0 = 0.14 + r() * 0.08; // world diameter at birth
+  spawnPuff({
+    x: t.x + w.x + (r() - 0.5) * 0.12,
+    y: t.y + w.y + r() * 0.08,
+    z: t.z + w.z + (r() - 0.5) * 0.12,
+    vx: w.x * 0.4 - f.x * kick + (r() - 0.5) * 0.5, // the wheel's outward push + the directional kickback
+    vy: wet ? 0.12 + r() * 0.18 : 0.35 + r() * 0.45, // WO-059: rain spray stays low; dry dust drifts up
+    vz: w.z * 0.4 - f.z * kick + (r() - 0.5) * 0.5,
+    s0,
+    s1: s0 + 0.3 + r() * 0.25, // ...and fully expanded
+    life: DUST_LIFE * (0.75 + r() * 0.5) * (heavy ? 0.55 : wet ? 0.8 : 1),
+    rain,
+  });
+}
+
+// WO-074: a tiny soft low puff at the striding foot during Walk — emitted at the stride zero-crossing in
+// stepWalk(), alternating sides with the bob phase. The foot lands 0.9 m below the capsule centre; the
+// side offset rides the walk yaw's right vector (cos yaw, 0, -sin yaw).
+function emitFootPuff(t, side) {
+  const r = Math.random,
+    rain = +modsRef?.weather?.now?.rain || 0,
+    rx = Math.cos(state.yaw),
+    rz = -Math.sin(state.yaw),
+    s0 = 0.07 + r() * 0.04;
+  spawnPuff({
+    x: t.x + rx * side * 0.16 + (r() - 0.5) * 0.1,
+    y: t.y - 0.85 + r() * 0.06,
+    z: t.z + rz * side * 0.16 + (r() - 0.5) * 0.1,
+    vx: rx * side * 0.18 + (r() - 0.5) * 0.2,
+    vy: 0.1 + r() * 0.12,
+    vz: rz * side * 0.18 + (r() - 0.5) * 0.2,
+    s0,
+    s1: s0 + 0.12 + r() * 0.1,
+    life: 0.45 + r() * 0.2, // footstep puffs live ~0.5 s after the stride that made them
+    rain,
+  });
+}
+
+// WO-074: the traffic-bump contact burst — 4-6 quick dusty/spark puffs at the exact impact point stepDrive()
+// computed (the chassis side facing the car), thrown out along the contact push direction (hit.pushX /
+// hit.pushZ, normalised — the way the chassis is shoved) with a short bright life, so the hit reads
+// instantly. Every second puff is brightened into a spark via opMul.
+function emitBumpBurst(x, y, z, hit) {
+  const r = Math.random,
+    rain = +modsRef?.weather?.now?.rain || 0,
+    pl = Math.hypot(hit?.pushX || 0, hit?.pushZ || 0) || 1,
+    px = (hit?.pushX || 0) / pl,
+    pz = (hit?.pushZ || 0) / pl,
+    n = 4 + Math.floor(r() * 3); // 4..6 puffs
+  for (let k = 0; k < n; k++) {
+    const s0 = 0.05 + r() * 0.05,
+      sp = 0.8 + r() * 1.6;
+    spawnPuff({
+      x: x + (r() - 0.5) * 0.3,
+      y: y + (r() - 0.5) * 0.2,
+      z: z + (r() - 0.5) * 0.3,
+      vx: px * sp + (r() - 0.5) * 0.8,
+      vy: 0.5 + r() * 0.9, // the sparks jump up
+      vz: pz * sp + (r() - 0.5) * 0.8,
+      s0,
+      s1: s0 + 0.1 + r() * 0.12,
+      life: 0.25 + r() * 0.2, // quick
+      rain,
+      opMul: k % 2 ? 1 : 1.8, // alternating dusty and bright spark puffs
+    });
   }
-  if (state.speed > 2.2 && (dustAcc += dt) >= DUST_RATE) {
-    dustAcc = 0;
-    emitDust(t, q, dustSide, spray.isWet, heavy);
-    dustSide = 1 - dustSide; // alternate wheels
-  }
-  const el = ctx.E.renderer?.domElement;
+}
+
+// WO-074: age every live puff, integrate its drift and write the pool attributes — shared by stepDust()
+// (drive) and stepWalk() (footstep puffs live on after the stride that made them). Existing puffs finish
+// their life even after the emitter stops; the Points hides itself once the last puff dies.
+function stepPuffs(dt) {
+  const d = dustPuffs(),
+    el = ctx.E.renderer?.domElement;
   if (el) d.material.uniforms.uScale.value = el.height / (2 * Math.tan((ctx.E.camera.fov * Math.PI) / 360));
   let live = false,
     died = false;
@@ -1469,7 +1640,7 @@ function stepDust(dt, t, q) {
     live = true;
     const a = p.t / p.life, // 0..1 age fraction
       drag = Math.exp(-dt * 1.6);
-    p.vy += (spray.isWet ? 0.05 : 0.22) * dt; // WO-059: wet spray barely rises; dry dust stays buoyant
+    p.vy += p.buoy * dt; // WO-059: wet spray barely rises; dry dust stays buoyant (baked per puff)
     p.vx *= drag;
     p.vz *= drag;
     p.x += p.vx * dt;
@@ -1481,11 +1652,38 @@ function stepDust(dt, t, q) {
     d.age[i] = a;
     d.size[i] = p.s0 + (p.s1 - p.s0) * a; // expanding as it fades
   }
+  d.points.visible = live;
   if (live || died) {
     d.geo.attributes.position.needsUpdate = true;
     d.geo.attributes.aAge.needsUpdate = true;
     d.geo.attributes.aSize.needsUpdate = true;
   }
+}
+
+// Per drive frame: emit new puffs alternately behind the two rear wheels while the ground speed is past
+// 2.2 m/s — each with a speed-scaled directional kickback (WO-074) — plus an extra two-wheel burst every
+// BURST_RATE seconds while braking hard (input.brake, falling back to throttle < 0) or steering sharply at
+// speed, then age the whole pool through stepPuffs().
+function stepDust(dt, t, q, input) {
+  const rain = +modsRef?.weather?.now?.rain || 0;
+  if (state.speed > 2.2 && (dustAcc += dt) >= DUST_RATE) {
+    dustAcc = 0;
+    emitDust(t, q, dustSide, rain, Math.min(state.speed * 0.12, 1.2));
+    dustSide = 1 - dustSide; // alternate wheels
+  }
+  // WO-074: the extra burst — braking hard or steering sharply at speed throws a visibly denser cloud
+  const throttle = input?.throttle ?? 0,
+    braking = input?.brake ?? (throttle < 0),
+    sharp = Math.abs(input?.steer ?? 0) > 0.65;
+  if (state.speed > 3 && (braking || sharp)) {
+    if ((burstAcc += dt) >= BURST_RATE) {
+      burstAcc = 0;
+      const kick = Math.min(state.speed * 0.2, 2);
+      emitDust(t, q, dustSide, rain, kick);
+      emitDust(t, q, 1 - dustSide, rain, kick);
+    }
+  } else burstAcc = 0;
+  stepPuffs(dt);
 }
 
 // WO-032: leaving the drive hides the pool and kills every live puff, so no dust hangs in the air.
@@ -1500,6 +1698,7 @@ function hideDust() {
   dust.geo.attributes.aAge.needsUpdate = true;
   dust.geo.attributes.aSize.needsUpdate = true;
   dustAcc = 0;
+  burstAcc = 0; // WO-074: no half-wound burst timer survives the drive
 }
 
 // ---- the auto-rickshaw visual ----
@@ -1587,10 +1786,12 @@ void main() {
   gl_FragColor = vec4(max(o, vec3(0.0)), 1.0);
 }
 `;
-  // WO-045: the soft ground-hugging headlight beam fan. Additive and invisible by day (uNight === 0); the
+  // WO-045/074: the soft ground-hugging headlight beam fan. Additive and invisible on a dry day; the
   // aBeam attribute carries (lateral -1..1, axial 0..1) so the fragment shader needs zero texture2D and
-  // zero dFdx/dFdy (the Windows ANGLE rule). Deliberately NOT wrapped in moving(): moving() forces alpha
-  // .98, which would break the translucent additive fade.
+  // zero dFdx/dFdy (the Windows ANGLE rule). WO-074 moved the feathering into the fragment shader (smooth
+  // longitudinal pow(1-t, 1.8) AND lateral smoothstep over the densely tessellated fan) and made the
+  // activation follow uNight / uRain / uWet softly. Deliberately NOT wrapped in moving(): moving() forces
+  // alpha .98, which would break the translucent additive fade.
   const BEAM_VS = `
 attribute vec2 aBeam;
 varying vec2 vBeam;
@@ -1599,14 +1800,36 @@ void main() {
   gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
 }
 `;
+  // WO-074: smooth longitudinal pow(1 - t, 1.8) AND lateral smoothstep feathering, evaluated per fragment
+  // over the densely tessellated fan (beamGrid below) — ZERO hard triangle edges on the road. Active
+  // softly with uNight / uRain / uWet: invisible on a dry day, a faint shimmer in daytime rain, the full
+  // warm cone after dark (strongest on a wet road).
   const BEAM_FS = `
 varying vec2 vBeam;
 void main() {
-  float lat = 1.0 - abs(vBeam.x); // 1 on the centre line -> 0 at the fan edges
-  float axial = vBeam.y; // 0 at the nose -> 1 at the far end
-  float fade = smoothstep(0.0, 0.1, axial) * (1.0 - smoothstep(0.35, 1.0, axial));
-  float a = lat * lat * fade * uNight * 0.28;
+  float t = clamp(vBeam.y, 0.0, 1.0); // 0 at the nose -> 1 at the far end
+  float lat = abs(vBeam.x); // 0 on the centre line -> 1 at the fan edges
+  float longitudinal = pow(1.0 - t, 1.8) * smoothstep(0.0, 0.08, t);
+  float lateral = 1.0 - smoothstep(0.15, 1.0, lat);
+  lateral *= lateral;
+  float beamOn = clamp(uNight + uRain * 0.35 + uWet * 0.2, 0.0, 1.0);
+  float a = longitudinal * lateral * beamOn * 0.3;
   gl_FragColor = vec4(vec3(1.0, 0.86, 0.6), a);
+}
+`;
+  // WO-074: the very subtle angled low haze skirt over the fan — the same aBeam feathering at a fraction
+  // of the alpha, on a plane that rises towards the far end so the rear chase cam sees a soft volume of
+  // lit haze at dusk and in rain
+  const SKIRT_FS = `
+varying vec2 vBeam;
+void main() {
+  float t = clamp(vBeam.y, 0.0, 1.0);
+  float lat = abs(vBeam.x);
+  float longitudinal = pow(1.0 - t, 1.5) * smoothstep(0.0, 0.25, t);
+  float lateral = 1.0 - smoothstep(0.1, 1.0, lat);
+  float beamOn = clamp(uNight * 0.8 + uRain * 0.5 + uWet * 0.25, 0.0, 1.0);
+  float a = longitudinal * lateral * lateral * beamOn * 0.05;
+  gl_FragColor = vec4(vec3(1.0, 0.88, 0.66), a);
 }
 `;
   // WO-045: the soft elliptical ground contact shadow under the chassis — a plain uv radial smoothstep,
@@ -1813,29 +2036,61 @@ void main() {
   wheel(0, 0, frontPivot); // the front wheel, steering inside the pivot (world z = -1.0)
   wheel(-0.62, 0.85);
   wheel(0.62, 0.85); // one front, two rear
-  // ---- WO-045: the soft ground-hugging headlight beam fan, attached to the chassis right in front of the
-  // nose (z = -1.35 out to -10.5, y = -0.82 just above the ground, width fanning 0.5 m -> 4.2 m). Additive
-  // and driven purely by uNight: invisible by day, a crisp warm golden cone at dusk and night ----
-  const beamGeo = new THREE.BufferGeometry();
-  beamGeo.setAttribute(
-    'position',
-    new THREE.Float32BufferAttribute(
-      [-0.25, -0.82, -1.35, 0.25, -0.82, -1.35, 2.1, -0.82, -10.5, -0.25, -0.82, -1.35, 2.1, -0.82, -10.5, -2.1, -0.82, -10.5],
-      3,
-    ),
-  );
-  beamGeo.setAttribute('aBeam', new THREE.Float32BufferAttribute([-1, 0, 1, 0, 1, 1, -1, 0, 1, 1, -1, 1], 2));
+  // ---- WO-045/074: the soft ground-hugging headlight beam fan, attached to the chassis right in front of
+  // the nose (z = -1.35 out to -10.5, y = -0.82 just above the ground, width fanning 0.5 m -> 4.2 m), plus
+  // WO-074's very subtle angled low haze skirt over it. Both are densely tessellated grids, NOT two big
+  // triangles: the perspective-correct interpolation of aBeam stays smooth across the small triangles, so
+  // the fragment feathering leaves ZERO hard triangle edges on the road. Additive, driven softly by
+  // uNight / uRain / uWet: invisible by day, a warm golden cone at dusk and night ----
+  const beamGrid = (z0, z1, y0, y1, hw0, hw1, nx, nz) => {
+    const pos = [],
+      ab = [],
+      idx = [];
+    for (let iz = 0; iz <= nz; iz++) {
+      const t = iz / nz,
+        z = z0 + (z1 - z0) * t,
+        y = y0 + (y1 - y0) * t,
+        hw = hw0 + (hw1 - hw0) * t;
+      for (let ix = 0; ix <= nx; ix++) {
+        const s = (ix / nx) * 2 - 1; // -1..1 lateral
+        pos.push(s * hw, y, z);
+        ab.push(s, t); // aBeam: (lateral -1..1, axial 0..1)
+      }
+    }
+    for (let iz = 0; iz < nz; iz++)
+      for (let ix = 0; ix < nx; ix++) {
+        const a = iz * (nx + 1) + ix,
+          b = a + 1,
+          c = a + nx + 1,
+          d = c + 1;
+        idx.push(a, c, b, b, c, d);
+      }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('aBeam', new THREE.Float32BufferAttribute(ab, 2));
+    geo.setIndex(idx);
+    return geo;
+  };
+  const beamOpts = {
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+  };
   const beam = new THREE.Mesh(
-    beamGeo,
-    ctx.E.mat(BEAM_VS, COMMON + BEAM_FS, {}, {
-      transparent: true,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-      side: THREE.DoubleSide,
-    }),
+    beamGrid(-1.35, -10.5, -0.82, -0.82, 0.25, 2.1, 8, 12),
+    ctx.E.mat(BEAM_VS, COMMON + BEAM_FS, {}, beamOpts),
   );
   beam.name = 'street headlight beam';
   g.add(beam);
+  // WO-074: the haze skirt — the same fan width, but rising from y = -0.8 at z = -2.0 to y = 0.15 at the
+  // far end, so the plane angles up into the rear chase cam's view at dusk and in rain
+  const skirt = new THREE.Mesh(
+    beamGrid(-2.0, -10.5, -0.8, 0.15, 0.3, 2.0, 8, 12),
+    ctx.E.mat(BEAM_VS, COMMON + SKIRT_FS, {}, beamOpts),
+  );
+  skirt.name = 'street headlight haze skirt';
+  g.add(skirt);
   // ---- WO-045: the soft ground contact-shadow blob — a SEPARATE flat mesh on scene (never shadowScene,
   // never a child of g), so it hugs the ground under the chassis while the body pitches on its springs.
   // stepDrive() positions it every frame; dropBody()/leave() hide it ----

@@ -496,23 +496,43 @@ void main() {
 
 // warm weathered Chunar sandstone: fine procedural grain plus faint horizontal coursing bands, all
 // branchless top-level noise reads (the Windows ANGLE rule), under lit() with a soft warm dusk uplight
-// driven by uNight that fades in from the head (y 25) down to the pedestal (max ~0.35)
+// driven by uNight that fades in from the head (y 25) down to the pedestal (max ~0.35).
+// WO-070: a distance-faded micro-normal from offset grain reads gives the pedestal, lotus petals, robe
+// folds and disciples tactile sandstone relief, but it is calmed right down over the face zone
+// (faceCalm, y ~19.8..22.2) so the serene eyes, brows, nose and lips stay smooth and sculptural; varied
+// roughness, analytic cavity/height AO and a very subtle matte warm terminator wrap complete the stone
 const STONE_FS = `
 varying vec3 vP, vN, vCol;
 void main() {
   vec3 N = normalize(vN);
   N *= dot(N, uCam - vP) < 0. ? -1. : 1.;
-  float grain = ns(vP.xz * 0.42 + vP.y * 0.13).g;
-  float band = ns(vec2(vP.y * 0.7, (vP.x - vP.z) * 0.03)).r;
+  vec4 n1 = ns(vP.xz * 0.42 + vP.y * 0.13); // fine Chunar sandstone grain
+  vec4 n2 = ns(vec2(vP.y * 0.7, (vP.x - vP.z) * 0.03)); // the horizontal coursing bands
+  float grain = n1.g;
+  float band = n2.r;
+  // offset reads of the grain field: a branchless micro-normal, faded with distance and calmed over the face
+  float sx = ns(vP.xz * 0.42 + vP.y * 0.13 + vec2(0.02, 0.0)).g - grain;
+  float sz = ns(vP.xz * 0.42 + vP.y * 0.13 + vec2(0.0, 0.02)).g - grain;
+  float sy = ns(vP.xz * 0.42 + (vP.y + 0.15) * 0.13).g - grain;
+  float nr = 1.0 - smoothstep(18.0, 95.0, length(uCam - vP));
+  float faceCalm = 1.0 - smoothstep(18.8, 19.8, vP.y) * (1.0 - smoothstep(22.2, 23.0, vP.y));
+  N = normalize(N + vec3(sx, sy, sz) * (0.15 * nr * faceCalm));
+  float ro = clamp(0.80 + 0.14 * grain - 0.08 * smoothstep(0.5, 0.85, band), 0.68, 0.95);
+  float ao = mix(0.62, 1.0, smoothstep(0.0, 2.8, vP.y)) * mix(0.76, 1.0, clamp(N.y * 0.5 + 0.5, 0.0, 1.0));
   vec3 a = vCol * (0.9 + 0.2 * grain);
   a *= 0.95 + 0.07 * sin(vP.y * 2.6 + band * 3.0);
-  vec3 o = lit(a, N, vP, 0.9, 0.0, 0.03, 0.88);
+  vec3 o = lit(a, N, vP, ro, 0.0, 0.03, ao);
+  // a very subtle matte warm terminator wrap — never waxy: it peaks at the terminator and dies in full sun
+  float wrap = smoothstep(-0.28, 0.30, dot(N, uSun)) * (1.0 - max(dot(N, uSun), 0.0));
+  o += a * uSunCol * 0.038 * wrap;
   o += a * vec3(1.0, 0.62, 0.32) * uNight * 0.35 * smoothstep(25.0, 4.5, vP.y);
   gl_FragColor = vec4(max(o, vec3(0.0)), 1.0);
 }
 `;
 
-// the dark hair cap and ushnisha: two crossed noise octaves read as tight snail-shell curl bumps
+// the dark hair cap and ushnisha: two crossed noise octaves read as tight snail-shell curl bumps.
+// WO-070: offset reads of the curl field add a subtle distance-faded snail-curl normal bump (top level of
+// main(), the Windows ANGLE rule) and the roughness varies with the curls
 const HAIR_FS = `
 varying vec3 vP, vN, vCol;
 void main() {
@@ -520,8 +540,16 @@ void main() {
   N *= dot(N, uCam - vP) < 0. ? -1. : 1.;
   float c1 = ns(vP.xz * 2.6 + vP.y * 1.9).r;
   float c2 = ns(vec2(vP.y * 2.2 + vP.z * 1.3, vP.x * 1.7 - vP.z * 0.9)).g;
+  // offset reads of the curl field: the snail-shell bump, faded out with distance so the tight curls
+  // never alias into sparkle far away
+  float sx = ns(vP.xz * 2.6 + vP.y * 1.9 + vec2(0.03, 0.0)).r - c1;
+  float sz = ns(vP.xz * 2.6 + vP.y * 1.9 + vec2(0.0, 0.03)).r - c1;
+  float sy = ns(vP.xz * 2.6 + (vP.y + 0.016) * 1.9).r - c1;
+  float nr = 1.0 - smoothstep(18.0, 95.0, length(uCam - vP));
+  N = normalize(N + vec3(sx, sy, sz) * (0.18 * nr));
+  float ro = clamp(0.84 + 0.12 * c1, 0.78, 0.96);
   vec3 a = vCol * (0.72 + 0.55 * c1 * c2 + 0.2 * c2);
-  vec3 o = lit(a, N, vP, 0.95, 0.0, 0.02, 0.9);
+  vec3 o = lit(a, N, vP, ro, 0.0, 0.02, 0.9);
   o += a * vec3(1.0, 0.62, 0.32) * uNight * 0.3 * smoothstep(25.0, 4.5, vP.y);
   gl_FragColor = vec4(max(o, vec3(0.0)), 1.0);
 }

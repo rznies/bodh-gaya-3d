@@ -33,11 +33,14 @@ void main() {
   vec3 a;
   vec4 n = ns(vP.xz * .021), m = ns(vP.xz * .17), q = ns(vP.xz * .9);
   float nr = 1. - smoothstep(900., 4000., d);
+  // X3595: both ground reads stand at the top, outside the branch; the branch only chooses between them
+  vec2 j = (m.rg - .5) * 9. * uGr.zw * nr;
+  vec3 phCol = pow(texture2D(tPhoto, (vP.xz - uPh.xy) * uPh.z).rgb, vec3(2.2)) * 1.12,
+       grCol = pow(texture2D(tGround, clamp(u + j, .0002, .9998)).rgb, vec3(2.2)) * 1.25;
   if (uPh.w > .5)
-    a = pow(texture2D(tPhoto, (vP.xz - uPh.xy) * uPh.z).rgb, vec3(2.2)) * 1.12;
+    a = phCol;
   else {
-    vec2 j = (m.rg - .5) * 9. * uGr.zw * nr;
-    a = pow(texture2D(tGround, clamp(u + j, .0002, .9998)).rgb, vec3(2.2)) * 1.25;
+    a = grCol;
     float g = smoothstep(.0, .05, a.g - max(a.r, a.b) * .98);
     a *= mix(1., .62 + .45 * n.r + .32 * m.g, nr);
     a = mix(a, a * vec3(.8, 1.05, .62), g * .5);
@@ -168,6 +171,12 @@ void main() {
   vec4 n = ns(P.xz * .019), m = ns(P.xz * .11), q = ns(P.xz * .71);
   float close = 1. - smoothstep(.01, .06, px);
   vec4 o = ns(P.xz * .043 + .31);
+  // X3595: the noise reads the kind branches below need stand here at the top, outside every branch
+  vec4 hL = ns(P.xz * .37);
+  float hK = ns(vec2(g.x * .02, g.y * .31)).g;
+  vec2 hW = P.xz * .22 + uTime * vec2(.011, .017);
+  vec4 hW0 = ns(hW), hW1 = ns(hW * 1.3 - uTime * .013), hW2 = ns(hW * 1.9);
+  vec4 hB0 = ns(vec2(dot(P.xz, uGrid), P.y * .4) * .22), hB1 = ns(vec2(dot(P.xz, uGrid) * .9, P.y * .06));
   float dirt = smoothstep(.38, .86, m.g * .45 + o.r * .35 + q.g * .20) * .8, stain = smoothstep(.58, .92, n.b * .6 + m.b * .4) * .8;
   vec3 a = vec3(.2);
   float ro = .9, f0 = .04, wear = 1.;
@@ -247,7 +256,7 @@ void main() {
     N = normalize(N + vec3(q.r - .5, 0., q.b - .5) * .7 * close);
     f0 = .02;
   } else if (k == 13) {  // planting beds, dense and dark
-    vec4 l = ns(P.xz * .37);
+    vec4 l = hL;
     float s = h21(floor(g / 2.6));
     a = mix(vec3(.018, .045, .010), vec3(.085, .150, .030), smoothstep(.30, .72, l.g * .5 + q.g * .5));
     a = mix(a, a * vec3(1.9, 1.35, .7), step(.72, s) * .7);
@@ -256,7 +265,7 @@ void main() {
     f0 = .02;
   } else if (k == 14) {  // building plot: laterite, puddles, wheel ruts
     a = mix(vec3(.155, .092, .052), vec3(.27, .185, .115), n.r) * (.6 + .5 * m.r + .4 * (q.a - .3));
-    a *= 1. - .35 * smoothstep(.62, .72, ns(vec2(g.x * .02, g.y * .31)).g) - .3 * dirt;
+    a *= 1. - .35 * smoothstep(.62, .72, hK) - .3 * dirt;
   } else if (k == 15 || k == 16) {
     a = (k == 15 ? vec3(.045, .16, .075) : vec3(.05, .12, .24)) * (.8 + .35 * n.r) * (1. - .2 * dirt);
     ro = .7;
@@ -268,10 +277,9 @@ void main() {
     a = mix(vec3(.25, .155, .115), vec3(.33, .23, .17), r) * (.75 + .45 * n.r) * (1. - .45 * j) * (1. - .35 * dirt);
   } else if (k == 19) {  // pool
     float j = joint(g, vec2(.15), 0., .012, id);
-    vec2 w = P.xz * .22 + uTime * vec2(.011, .017);
-    float c = abs(ns(w).g - ns(w * 1.3 - uTime * .013).r);
+    float c = abs(hW0.g - hW1.r);
     a = vec3(.035, .30, .36) * (1. - .2 * j) + vec3(.10, .22, .22) * smoothstep(.10, .0, c);
-    N = normalize(vec3(ns(w * 1.9).r - .5, 9., ns(w * 1.9).b - .5));
+    N = normalize(vec3(hW2.r - .5, 9., hW2.b - .5));
     ro = .05;
   } else if (k == 20 || k == 21) {  // kerbs, painted or bare; vS = metres along, paint
     float len = k == 21 ? 2. : 1., j = pulse(vS.x / len, 0., .015, px / len);
@@ -286,8 +294,7 @@ void main() {
     a *= mix(.62, 1., smoothstep(.0, .10, P.y + step(.5, N.y)));  // road dirt splashed on the face
     ro = .75;
   } else {  // concrete walls of bridges and banks
-    vec4 w = ns(vec2(dot(P.xz, uGrid), P.y * .4) * .22);
-    a = vec3(.40, .39, .365) * (.66 + .5 * w.r) * (1. - .40 * smoothstep(.50, .75, ns(vec2(dot(P.xz, uGrid) * .9, P.y * .06)).g));
+    a = vec3(.40, .39, .365) * (.66 + .5 * hB0.r) * (1. - .40 * smoothstep(.50, .75, hB1.g));
   }
   vec4 L = lamplight(P.xz);
   L.rgb *= 1. + smoothstep(450., 1400., d) * (k == 0 ? 4.5 : k < 4 ? 2. : .5);  // from the air the avenues are lines of light
@@ -438,6 +445,9 @@ void main() {
   float hw = vM.z, al = 1., ro = .7, u = vR.x, s = vR.y;
   int k = int(vM.x + .5);
   vec4 n = ns(vP.xz * .13), q = ns(vP.xz * .83);
+  // X3595: every texture read and derivative the kind branches below need stands here at the top, outside all branches
+  vec4 tMk = texture2D(tMark, vR.xy);
+  vec2 vRw = max(vec2(length(vec2(dFdx(vR.x), dFdy(vR.x))), length(vec2(dFdx(vR.y), dFdy(vR.y)))), vec2(1e-5));
   vec3 a = vec3(.66, .655, .63);
   float wear = mix(1., smoothstep(.76, .52, n.g * .55 + q.g * .45), .85);  // paint rubbed away by tyres
   if (hw > 0.) al = clamp((hw - abs(u)) / px + .5, 0., 1.) * min(1., 2. * hw / px);
@@ -447,7 +457,7 @@ void main() {
     a = vec3(.62, .40, .03);
     al *= wear;
   } else if (k == 4) al *= pulse(s / 1., .0, .5, px) * mix(wear, 1., .35);
-  else if (k == 6 || k == 7) al = texture2D(tMark, vR.xy).r * wear;
+  else if (k == 6 || k == 7) al = tMk.r * wear;
   else if (k == 8) {
     a = vec3(.64, .42, .03);
     vec2 h = vec2(vP.x + vP.z, vP.x - vP.z) * .70711 / 2.1;
@@ -467,14 +477,14 @@ void main() {
     a = vec3(0.);
     ro = .25;
   } else if (k == 12) {  // a trench cut and filled again; vM.y = tone
-    vec2 e = min(vR.xy, vec2(1.) - vR.xy) / max(vec2(length(vec2(dFdx(vR.x), dFdy(vR.x))), length(vec2(dFdx(vR.y), dFdy(vR.y)))), vec2(1e-5));
+    vec2 e = min(vR.xy, vec2(1.) - vR.xy) / vRw;
     float in_ = clamp(min(e.x, e.y), 0., 1.);
     float tar = 1. - smoothstep(0., .07, min(min(vR.x, 1. - vR.x) * fract(vM.y) * 100., min(vR.y, 1. - vR.y) * 2.5));
     a = mix(vec3(.040, .040, .043), vec3(.115, .112, .106), floor(vM.y) / 8.) * (.7 + .6 * q.a);
     a = mix(a, vec3(.022), tar * .8);
     al = in_ * .92;
   } else if (k == 13) {  // iron covers and drain grates
-    vec4 t = texture2D(tMark, vR.xy);
+    vec4 t = tMk;
     al = t.r;
     a = mix(vec3(.030, .029, .028), vec3(.19, .18, .165), t.g) * (.7 + .5 * n.r);
     ro = .5;
@@ -497,12 +507,12 @@ void main() {
   }
   al = clamp(al, 0., 1.);
   if (al < .004) discard;
+  vec4 L = lamplight(vP.xz);  // top level (X3595): was called inside the lighting branch below
   vec3 c = vec3(0.);
   if (k == 11) {  // the tracks are polished: they are what catches the lamps
     vec3 g = nightGround(a, vP, vec3(0., 1., 0.), ro, vec4(0.));
     c = g * 1.6;
   } else if (max(a.r, a.g) > 0.) {
-    vec4 L = lamplight(vP.xz);
     gGlow = .22;
   gLoc = .3;
     c = lit(a, vec3(0., 1., 0.), vP, ro, 0., .04, L.a) + nightGround(a, vP, vec3(0., 1., 0.), ro, L);

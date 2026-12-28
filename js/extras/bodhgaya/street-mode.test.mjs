@@ -11,7 +11,9 @@
 // leave() touch-feed tests. WO-059 (Sprint 1, issue #58) added the safeDriveSpawn corridor/courtyard/pond
 // rejection tests (road-mouth nudge facing west, pond-bank push-out, walk-only ghat yaw stripped), the
 // isCorridorOrSacred flag tests, the Muchalinda north-bank ghat nudge + yawOverride test, the isRaining /
-// dustColorForWeather rain-spray tint tests and the softened-grip stepChassis opt test. Run with:
+// dustColorForWeather rain-spray tint tests and the softened-grip stepChassis opt test. WO-074 added the
+// dustColorForSurface per-emit-point tint tests (heavy/light rain spray first, the Falgu sandbar x-range
+// winning over the surface label, missing/garbage args). Run with:
 //   node --test js/extras/bodhgaya/street-mode.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -41,6 +43,7 @@ import {
   isCorridorOrSacred,
   isRaining,
   dustColorForWeather,
+  dustColorForSurface,
   passengerPaletteFor,
   isOffRoad,
 } from './street-mode.js';
@@ -639,4 +642,54 @@ test('WO-061: isOffRoad flags bumpy ground only beyond the speed threshold', () 
   assert.equal(isOffRoad('sand', 30, { surfaces: ['sand'] }), true);
   assert.equal(isOffRoad(undefined, 30), false); // garbage surface: not off-road
   assert.equal(isOffRoad('sand', NaN), false); // garbage speed: not off-road
+});
+
+// ---- WO-074: dustColorForSurface — the per-emit-point puff tint baked into each particle's aCol/aOp ----
+// ---- (rain spray first, then the Falgu sandbar scene x-range, else pale Bihar road dust) ----
+
+test('WO-074: dustColorForSurface returns heavy and light rain spray before any ground tint', () => {
+  assert.deepEqual(dustColorForSurface({ x: 800, z: 0, rain: 0.55 }), { colorHex: 0xd7e0e8, opacity: 0.22, isWet: true });
+  assert.deepEqual(dustColorForSurface({ x: 800, z: 0, rain: 1 }), { colorHex: 0xd7e0e8, opacity: 0.22, isWet: true });
+  // heavy rain wins even on the sandbar: the spray tint comes first
+  assert.deepEqual(dustColorForSurface({ x: 1500, z: 0, rain: 0.55 }), { colorHex: 0xd7e0e8, opacity: 0.22, isWet: true });
+  assert.deepEqual(dustColorForSurface({ x: 800, z: 0, rain: 0.2 }), { colorHex: 0xc8d4df, opacity: 0.2, isWet: true });
+  assert.deepEqual(dustColorForSurface({ x: 800, z: 0, rain: 0.4 }), { colorHex: 0xc8d4df, opacity: 0.2, isWet: true }); // at 0.4: still misty
+  // exactly at 0.15 the rain is not enough: dry ground tint applies
+  assert.deepEqual(dustColorForSurface({ x: 800, z: 0, rain: 0.15 }), { colorHex: 0xb99e7c, opacity: 0.28, isWet: false });
+});
+
+test('WO-074: dustColorForSurface reads the Falgu sandbar by scene x range, never by the surface label', () => {
+  // x = 1500 (the sandbar) even when the classifier says 'road'
+  assert.deepEqual(dustColorForSurface({ x: 1500, z: 0, rain: 0, surface: 'road' }), {
+    colorHex: 0xd4a668,
+    opacity: 0.34,
+    isWet: false,
+  });
+  // x = 800 (town) even when the classifier says 'dirt'
+  assert.deepEqual(dustColorForSurface({ x: 800, z: 0, rain: 0, surface: 'dirt' }), {
+    colorHex: 0xb99e7c,
+    opacity: 0.28,
+    isWet: false,
+  });
+  // the range edges are strict: 1250 and 2600 themselves are town dust, just inside is sandbar
+  assert.equal(dustColorForSurface({ x: 1250, z: 0, rain: 0 }).colorHex, 0xb99e7c);
+  assert.equal(dustColorForSurface({ x: 2600, z: 0, rain: 0 }).colorHex, 0xb99e7c);
+  assert.equal(dustColorForSurface({ x: 1251, z: 0, rain: 0 }).colorHex, 0xd4a668);
+  assert.equal(dustColorForSurface({ x: 2599, z: 0, rain: 0 }).colorHex, 0xd4a668);
+  // z rides along but never decides anything
+  assert.equal(dustColorForSurface({ x: 1500, z: -999, rain: 0 }).colorHex, 0xd4a668);
+  assert.equal(dustColorForSurface({ x: 800, z: 1500, rain: 0 }).colorHex, 0xb99e7c);
+});
+
+test('WO-074: dustColorForSurface treats missing and garbage args as dry town road dust', () => {
+  const town = { colorHex: 0xb99e7c, opacity: 0.28, isWet: false };
+  assert.deepEqual(dustColorForSurface(), town);
+  assert.deepEqual(dustColorForSurface(undefined), town);
+  assert.deepEqual(dustColorForSurface(null), town);
+  assert.deepEqual(dustColorForSurface({}), town);
+  assert.deepEqual(dustColorForSurface({ x: NaN, z: 'garbage', rain: NaN, surface: 42 }), town);
+  assert.deepEqual(dustColorForSurface({ x: undefined, rain: 'abc' }), town);
+  // numeric strings coerce, like the other pure helpers in this module
+  assert.deepEqual(dustColorForSurface({ x: '1500', rain: '0' }), { colorHex: 0xd4a668, opacity: 0.34, isWet: false });
+  assert.deepEqual(dustColorForSurface({ x: '800', rain: '0.5' }), { colorHex: 0xd7e0e8, opacity: 0.22, isWet: true });
 });

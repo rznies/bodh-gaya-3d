@@ -1293,27 +1293,51 @@ void main() {
 }
 `;
 
-// opaque stone / brick / foliage: the vertex colour under lit(), with a subtle branchless per-cell hash so the
-// large flat walls read as weathered masonry instead of flat paint (no texture2D, no derivatives)
+// opaque stone / brick / foliage: the vertex colour under lit(), with branchless multi-octave world-space
+// ns() sandstone/brick weathering (WO-070): macro stains, fine grain and faint masonry coursing replace the
+// old blocky per-cell hash, a distance-faded micro-normal from offset noise reads lets raking sun catch the
+// carved relief, and varied roughness plus analytic height/contact AO ground the shrine plinths on the
+// courtyard. Every ns() sample sits at the top level of main() — no texture2D in any branch or loop
 const STONE_FS = `
 varying vec3 vP, vN, vCol;
 void main() {
   vec3 N = normalize(vN);
   N *= dot(N, uCam - vP) < 0. ? -1. : 1.;
-  float h = fract(sin(dot(floor(vP * 1.7), vec3(12.9898, 78.233, 37.719))) * 43758.5453);
-  vec3 o = lit(vCol * (0.93 + 0.14 * h), N, vP, 0.88, 0.0, 0.04, 0.9);
+  vec4 n1 = ns(vP.xz * 0.09 + vP.y * 0.07); // macro weathering
+  vec4 n2 = ns(vP.xz * 0.65 + vP.y * 0.55); // fine grain
+  float course = sin(vP.y * 8.5 + n1.r * 1.6); // faint horizontal masonry coursing
+  // offset reads of the fine-grain field: a branchless micro-normal, faded out with distance so far
+  // walls never alias into noise
+  float sx = ns(vP.xz * 0.65 + vP.y * 0.55 + vec2(0.02, 0.0)).r - n2.r;
+  float sz = ns(vP.xz * 0.65 + vP.y * 0.55 + vec2(0.0, 0.02)).r - n2.r;
+  float sy = ns(vP.xz * 0.65 + (vP.y + 0.03) * 0.55).r - n2.r;
+  float nr = 1.0 - smoothstep(18.0, 95.0, length(uCam - vP));
+  N = normalize(N + vec3(sx, sy, sz) * (0.18 * nr));
+  float ro = clamp(0.76 + 0.16 * n2.r - 0.10 * smoothstep(0.55, 0.85, n1.g), 0.62, 0.94);
+  float ao = mix(0.68, 1.0, smoothstep(0.0, 1.8, vP.y)) * mix(0.84, 1.0, clamp(N.y * 0.5 + 0.5, 0.0, 1.0));
+  vec3 a = vCol * (0.92 + 0.08 * n1.g + 0.06 * n2.r + 0.03 * course);
+  vec3 o = lit(a, N, vP, ro, 0.0, 0.04, ao);
   gl_FragColor = vec4(max(o, vec3(0.0)), 1.0);
 }
 `;
 
 // gilt brass, gold finials and the golden-bronze Buddha / Naga: lit() with a high metal share so the albedo
-// tints the specular, the lotuses.js gold recipe
+// tints the specular, the lotuses.js gold recipe. WO-070: a hammered-gilt micro-normal from offset ns()
+// reads (distance-faded, top level of main()) and varied roughness, so the metal glints richly under sky
+// and sun
 const GOLD_FS = `
 varying vec3 vP, vN, vCol;
 void main() {
   vec3 N = normalize(vN);
   N *= dot(N, uCam - vP) < 0. ? -1. : 1.;
-  vec3 o = lit(vCol, N, vP, 0.34, 0.82, 0.5, 0.9);
+  vec4 n2 = ns(vP.xz * 0.9 + vP.y * 0.7); // the hammered-gilt grain
+  float sx = ns(vP.xz * 0.9 + vP.y * 0.7 + vec2(0.02, 0.0)).g - n2.g;
+  float sz = ns(vP.xz * 0.9 + vP.y * 0.7 + vec2(0.0, 0.02)).g - n2.g;
+  float sy = ns(vP.xz * 0.9 + (vP.y + 0.025) * 0.7).g - n2.g;
+  float nr = 1.0 - smoothstep(18.0, 95.0, length(uCam - vP));
+  N = normalize(N + vec3(sx, sy, sz) * (0.08 * nr));
+  float ro = clamp(0.24 + 0.18 * n2.g, 0.18, 0.44);
+  vec3 o = lit(vCol, N, vP, ro, 0.82, 0.5, 0.9);
   gl_FragColor = vec4(max(o, vec3(0.0)), 1.0);
 }
 `;

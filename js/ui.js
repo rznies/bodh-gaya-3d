@@ -13,6 +13,9 @@ const $ = (i) => document.getElementById(i),
   body = document.body.classList;
 export function ui(C, opts = {}) {
   const { bird, weather, lens, sound } = mods;
+  // WO-069: prefers-reduced-motion always wins over the speed-gated drive motion blur (the Settings
+  // drawer's Motion blur checkbox respects it too); the default 'clean' preset selection is untouched
+  if (calm) lens?.setMotionBlurEnabled?.(false);
   // Bodh Gaya's Walk/Drive street modes (js/extras/bodhgaya/street-mode.js), when this city's extras register them
   const street = mods.streetMode,
     streetOn = () => !!street?.getMode && street.getMode() !== 'off';
@@ -948,6 +951,9 @@ export function ui(C, opts = {}) {
       }
     }
     if (!streetLevel() && (up ? named : names) && (up || !resting)) labels(); // WO-060: never at street level
+    // WO-069: the lens's speed-gated drive motion blur follows the rickshaw's own speed (0 outside Drive)
+    const tel = streetLevel() ? street?.getTelemetry?.() : null;
+    lens?.setDriveSpeed?.(tel?.mode === 'drive' ? tel.speedKmh : 0);
     hud?.update(); // WO-033: the game HUD refreshes itself, throttled to ~15 Hz
     etiquette?.tick(); // WO-062: the sacred-zone quiet notices ride the same frame loop
   };

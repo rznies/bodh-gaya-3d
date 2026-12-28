@@ -5,6 +5,9 @@
 // their stride, and a graphics process that hangs that long is shut down. Shaders have a slim version for it, under #ifdef WIN.
 // Phones and tablets get it too, for their compilers are slow and their memory is short, and so does a machine where the full city has
 // failed before (LIGHT). ?win=1 and ?win=0 choose by hand.
+// city.js imports nothing, so this edge cannot cycle (the same import already lives in shade/low.js, sky.js, water.js)
+import { CITY } from '../city.js';
+
 export const LIGHT = (() => {
   try {
     return +sessionStorage.getItem('city-light') || 0; // how often it has failed since this tab was opened
@@ -150,6 +153,17 @@ vec4 lampMap(vec2 p) {
 }
 `;
 
+// WO-072: Bodh Gaya's envMap() ground bounce — warm sunlit sandstone/ochre while the sun is up, blending to a cool
+// blue ambient below the horizon at night. Follows the shade/low.js pattern: any other city gets the original
+// line byte for byte. Pure arithmetic (no texture fetch, no derivatives), so Direct3D-safe inside any branch.
+const BIHAR_ENV =
+  CITY.id === 'bodh-gaya'
+    ? `  vec3 gnd = uGndCol * .75;
+  gnd *= mix(vec3(1.), vec3(1.16, .96, .74), (1. - uNight) * smoothstep(0., .45, uSun.y));
+  gnd = mix(gnd, gnd * vec3(.68, .82, 1.22), uNight * .7);
+  return mix(s, gnd, g);`
+    : `  return mix(s, uGndCol * .75, g);`;
+
 export const COMMON = `
 ${WIN ? '#define WIN 1' : ''}
 precision highp float;
@@ -229,7 +243,7 @@ vec3 envMap(vec3 d, float r) {
   float g = smoothstep(.02, -.10, d.y);
   u.y = max(d.y, .012);
   vec3 s = textureLod(tSky, skyUv(normalize(u)), r * 7.).rgb;
-  return mix(s, uGndCol * .75, g);
+${BIHAR_ENV}
 }
 ${WET}
 const vec3 FLASH = vec3(.66, .76, 1.);

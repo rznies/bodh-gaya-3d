@@ -53,7 +53,9 @@ const f = new V3(),
 // where map i ought to be now
 const want = { r: 0, st: 0, key: '' };
 function aim(i, focus, dist) {
-  const base = Math.max(70, Math.min(dist * 0.62, 1500)),
+  // WO-072: street level (Walk/Drive hold dist at 60) drops the cascade-0 floor from 70 m to 40 m, so a 2048 map
+  // gives ~3.9 cm/texel instead of ~6.8 — sharper stairs, railings and tyre contact shadows at zero GPU cost
+  const base = dist <= 65 ? Math.max(40, dist * 0.65) : Math.max(70, Math.min(dist * 0.62, 1500)),
     r = i === 0 ? base : i === 1 ? base * 4.2 : Math.min(base * 17, 15000),
     st = r * (i ? 0.22 : 0.1);
   dir.subVectors(focus, camera.position);
@@ -90,7 +92,8 @@ function show(m, i) {
   G['uSM' + i].value.copy(BIASM).multiply(m.cam.projectionMatrix).multiply(m.cam.matrixWorldInverse);
   G.uTx.value[a] = tx;
   G.uBias.value[a] = (tx * 1.2) / (2 * m.L);
-  G.uPx3.value[a] = (i === 0 ? 2.4 : 1.6) / Q.shadow;
+  // WO-072: penumbra differentiated per cascade — the tightened cascade 0 a touch crisper, the wide ones distinct
+  G.uPx3.value[a] = (i === 0 ? 2.2 : i === 1 ? 1.8 : 1.4) / Q.shadow;
 }
 // everything that can throw a shadow into map m and is large enough to show there: [mesh, instances or -1, triangles]
 function casters(m, i) {

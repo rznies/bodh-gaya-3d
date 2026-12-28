@@ -61,7 +61,9 @@ void main() {
   float edge = in_ > .5 ? smoothstep(.98, .55, textureLod(tMask, mu, 1.6).r) : 0.;
   // the lakes of a park lie still and green among their trees
   bool park = ${within(CITY.lakes)};
+  bool pond = ${within(CITY.ponds)};
   if (park) open = min(open, .17);
+  if (pond) open = min(open, .10);  // a sheltered still pond
   // wind chop, in patches where gusts touch down
   float gust = smoothstep(.36, .70, ns(p * .0031 + t * vec2(.0011, .0007)).b * .7 + ns(p * .011 - t * .002).r * .3);
 ${CITY.water ? '' : SEA}  float sA = mix(.012, .060, open) * (.62 + .75 * gust) * (1. + 1.0 * uRain) * (1. - .5 * edge),
@@ -70,6 +72,7 @@ ${CITY.water ? '' : SEA}  float sA = mix(.012, .060, open) * (.62 + .75 * gust) 
   sA *= still;
   sB *= still;
   if (park) sA *= .45, sB *= .62;
+  if (pond) sA *= .28, sB *= .32;  // calm glassy surface: the 7-hooded Naga Buddha mirrors cleanly
   const mat2 M1 = mat2(.8192, .5736, -.5736, .8192), M2 = mat2(.2588, -.9659, .9659, .2588);
   vec2 s = texture2D(tWave, p / 48.).rg + texture2D(tWave, M1 * p / 31.3 + .37).rg * M1;
   vec2 u = texture2D(tWave, p / 7.3).ba + texture2D(tWave, M2 * p / 4.1 + .11).ba * M2;
@@ -85,18 +88,18 @@ ${CITY.water ? '' : SEA}  float sA = mix(.012, .060, open) * (.62 + .75 * gust) 
     vec2 q = p - b.xy, h = vec2(cos(b.z), -sin(b.z)), e = vec2(-h.y, h.x);
     float a = -dot(q, h), w = dot(q, e), aw = abs(w), L = b.w * 34.;
     if (a < -8. || a > L || aw > a * .42 + 9.) continue;
-    float x = max(a, 0.), fade = exp(-x / (L * .30)) * smoothstep(L, L * .7, a), n = ns(p * .11 + b.w).g, big = min(b.w * .13, 1.);
+    float x = max(a, 0.), fade = exp(-x / (L * .30)) * smoothstep(L, L * .7, a), n = textureLod(tNoise, p * .11 + b.w, 0.).g, big = min(b.w * .13, 1.);
     // older parts of the V have been pushed about by the current and have gaps
-    vec4 o = ns(p * .019 + b.w);
+    vec4 o = textureLod(tNoise, p * .019 + b.w, 0.);
     aw = max(0., aw + (o.r - .5) * min(x * .22, 16.));
-    float arm = (aw - x * .335 - 1.) / (.9 + x * .045), ea = exp(-arm * arm) * mix(1., smoothstep(.36, .62, ns(p * .043).b), smoothstep(6., 50., x) * .8);
+    float arm = (aw - x * .335 - 1.) / (.9 + x * .045), ea = exp(-arm * arm) * mix(1., smoothstep(.36, .62, textureLod(tNoise, p * .043, 0.).b), smoothstep(6., 50., x) * .8);
     float lam = clamp(b.w * b.w * .16, 1.4, 8.);
     vec2 ed = normalize(e * sign(w) + h * .62);
     g += ed * sin(6.2832 * (aw * 1.0 - x * .30) / lam * .9) * ea * fade * .24 * big;
     // the slow waves across the V belong to heavy boats; a fast one skims over the water
     g -= h * sin(6.2832 * x / clamp(b.w * b.w * .64, 3., 40.)) * smoothstep(x * .33 + 2., 0., aw) * fade * .035 * big * smoothstep(9., 5., b.w);
     float tr = exp(-w * w / (1.4 + x * .10)) * step(0., a);
-    foam += (tr * exp(-x / (b.w * 4.)) * 1.5 + ea * exp(-x / (b.w * 3.2)) * .8 + exp(-a * a * .12 - w * w * .5) * .8) * smoothstep(.34, .86, n * .75 + .45 * ns(p * .43).a) * big;
+    foam += (tr * exp(-x / (b.w * 4.)) * 1.5 + ea * exp(-x / (b.w * 3.2)) * .8 + exp(-a * a * .12 - w * w * .5) * .8) * smoothstep(.34, .86, n * .75 + .45 * textureLod(tNoise, p * .43, 0.).a) * big;
     calm = max(calm, tr * fade);
   }
   g *= 1. - .55 * calm;
@@ -114,7 +117,7 @@ ${CITY.water ? '' : SEA}  float sA = mix(.012, .060, open) * (.62 + .75 * gust) 
   float sg = sqrt(lost), st = sqrt(sA * sA + sB * sB + lost), ny = max(V.y, .001);
   // reflectance of a rough sea seen at a low angle (the waves that show lean toward the eye)
   float nv = max(dot(N, V), .015), F = .02 + .98 * pow(1. - nv, 5. * exp(-2.69 * st)) / (1. + 22.7 * pow(st, 1.5) * mix(1., .2, smoothstep(1200., 5000., d)));  // far off, a silver ribbon
-  if (${within(CITY.ponds)}) scum *= .12;  // a clear pond
+  if (pond) scum *= .12;  // a clear pond
   F *= 1. - .55 * scum;
   float lean = dot(N.xz, -vh), side = dot(N.xz, sd);
   vec3 Nl = normalize(vec3(N.xz - vh * sg * .8 * (1. - ny), N.y).xzy);
@@ -133,7 +136,7 @@ ${CITY.water ? '' : SEA}  float sA = mix(.012, .060, open) * (.62 + .75 * gust) 
     for (int i = 0; i < 6; i++) {
       float x = (float(i) + j) / 6. * 2. - 1.;
       x = x * (.75 + .85 * x * x);
-      vec2 o = vec2(side * V.y * 1.6 + x * sg * .10, -(lean + sg * (x + .55))) * up;
+      vec2 o = vec2(side * V.y * 1.6 + x * sg * .10, -(lean + sg * (x + .55))) * up * (pond ? .25 : 1.);
       vec2 w = uv + o;
       float ok = step(.002, w.y) * step(abs(w.x - .5), .498);
       vec4 m = textureLod(tRefl, vec2(clamp(w.x, .002, .998), clamp(w.y, .002, .998)), 0.);
@@ -176,7 +179,7 @@ ${CITY.water ? '' : SEA}  float sA = mix(.012, .060, open) * (.62 + .75 * gust) 
     float rr = dot(g - gw, vh);
     c *= clamp(1. + 1.7 * rr, .65, 1.5);
     // a hand's breadth of splash where each drop lands, gone the next moment; further off they run together into a pale veil that drives past in sheets
-    float size = exp2(floor(log2(clamp(.14 / wide, 1.5, 12.)) * 3.) / 3.) * 2.6, sheet = smoothstep(.34, .72, ns(p * .0042 + t * vec2(.016, .011)).r);
+    float size = exp2(floor(log2(clamp(.14 / wide, 1.5, 12.)) * 3.) / 3.) * 2.6, sheet = smoothstep(.34, .72, textureLod(tNoise, p * .0042 + t * vec2(.016, .011), 0.).r);
     vec2 q = gl_FragCoord.xy / size + floor(t * 16.) * vec2(3.71, 9.13);
     vec3 grey = mix(uSkyCol, vec3(dot(uSkyCol, vec3(.3, .5, .2))), .6);
     c = mix(c, grey * .30 + uNight * vec3(.016, .013, .011), uRain * (.08 + .20 * sheet) * smoothstep(8., 140., d));
@@ -186,21 +189,24 @@ ${CITY.water ? '' : SEA}  float sA = mix(.012, .060, open) * (.62 + .75 * gust) 
     c += (1. - .6 * near) * (grey * .42 + uNight * vec3(.05, .042, .036)) * step(1. - .20 * uRain, h21(floor(q) + 3.)) * smoothstep(1., .3, length(o * vec2(1., .8)) / clamp(1.25 / size, .13, .32)) *
          (.45 + .75 * sheet) * mix(1., .4, smoothstep(40., 200., d)) * (1. - smoothstep(500., 2200., d));
   }
-${dryBox ? `  // the Falgu sandbar (WO-067): three readable strata inside the dry-season bed — high golden dry
+${dryBox ? `  // the Falgu sandbar (WO-067, micro-relief WO-071): three readable strata inside the dry-season bed — high golden dry
   // bars, damp ochre-sienna wet margins framing the channel, and a thin glistening blue-grey trickle
-  float dry = ((${within(CITY.dryRiver)}) && !(${within(CITY.ponds)})) ? 1. : 0.;
-  vec4 sandN = ns(p * .0017 + 11.7), sandM = ns(p * .0121 - 5.3), sandQ = ns(p * .45 + 2.9), chN = ns(p * .0012 + 4.7);
+  float dry = ((${within(CITY.dryRiver)}) && !pond) ? 1. : 0.;
+  // every noise tap sits at top level with an explicit footprint LOD (WLOD): branchless, Direct3D/ANGLE-safe
+  // (no implicit gradients), and mip-filtered with distance so the far sand never shimmers
+  vec4 sandN = textureLod(tNoise, p * .0017 + 11.7, WLOD(foot, .0017)), sandM = textureLod(tNoise, p * .0121 - 5.3, WLOD(foot, .0121)),
+       sandQ = textureLod(tNoise, p * .45 + 2.9, WLOD(foot, .45)), chN = textureLod(tNoise, p * .0012 + 4.7, WLOD(foot, .0012));
   // braided sandbars: multi-octave noise elongated along the river flow, no periodic zebra ridges
-  vec4 barA = ns(vec2(p.x * .0085, p.y * .0022) + 3.1), barB = ns(vec2(p.x * .032, p.y * .009) - 1.7);
+  vec2 buv = vec2(p.x * .032, p.y * .009) - 1.7;
+  vec4 barA = textureLod(tNoise, vec2(p.x * .0085, p.y * .0022) + 3.1, WLOD(foot, .0085)), barB = textureLod(tNoise, buv, WLOD(foot, .032));
   float braid = clamp(barA.r * .55 + barB.g * .30 + sandN.r * .15, 0., 1.);
   // stratum 1, the high dry bars: warm pale Bihar gold-buff with subtle wind-ripple micro-striations
-  vec4 rip = ns(vec2(p.x * .055, p.y * .42) + 7.3);
+  vec2 ruv = vec2(p.x * .055, p.y * .42) + 7.3;
+  vec4 rip = textureLod(tNoise, ruv, WLOD(foot, .42));
   vec3 sand = mix(vec3(.50, .40, .25), vec3(.66, .54, .35), smoothstep(.25, .75, braid)) * (.93 + .14 * sandQ.r);
   // mild relief shading only, 0.88..1.14: no harsh contrast banding
   sand *= .88 + .26 * clamp(sandM.g * .6 + sandQ.r * .4, 0., 1.);
   sand *= .95 + .10 * rip.g;
-  vec3 Es = uSunCol * max(uSun.y, 0.) * mix(.45, 1., sh) + uSkyCol;
-  vec3 sandCol = sand * Es;
   // the trickle meanders down the Falgu bed near east = 1430 m, widening a little in the rain
   float chC = 1430. + sin(p.y * .0024 + chN.r * 2.5) * 90. + sin(p.y * .0073 + chN.g * 6.2831) * 16.;
   float chW = 68. * (1. + .30 * smoothstep(.2, .7, uWet));
@@ -211,7 +217,30 @@ ${dryBox ? `  // the Falgu sandbar (WO-067): three readable strata inside the dr
   // stratum 3, the trickle: a thin glistening blue-grey sky-reflective ribbon, slightly wider when raining
   float ribW = 1. + .35 * smoothstep(.2, .7, uWet);
   float rib = (1. - smoothstep(.16 * ribW, .42 * ribW, chD)) * smoothstep(.20, .55, open);
-  sandCol = mix(sandCol, vec3(.27, .18, .10) * Es, clamp(margin - rib, 0., 1.) * .85);
+  float damp = clamp(margin - rib, 0., 1.);
+  // micro-normal: offset taps of the ripple and braid fields give a gentle analytic wind-ripple + bar-grain slope,
+  // distance-faded (sandNear) so far sand never shimmers, scaled subtly on dry bars and smoothed to flat in the trickle
+  vec4 ripX = textureLod(tNoise, ruv + vec2(.18, 0.), WLOD(foot, .42)), ripZ = textureLod(tNoise, ruv + vec2(0., .12), WLOD(foot, .42));
+  vec4 barX = textureLod(tNoise, buv + vec2(.18, 0.), WLOD(foot, .032)), barZ = textureLod(tNoise, buv + vec2(0., .12), WLOD(foot, .032));
+  float sandNear = 1. - smoothstep(140., 900., d);
+  float relief = .35 * sandNear * (1. - rib) * (1. - .55 * damp);
+  float slopeX = ((ripX.g - rip.g) * .12 + (barX.g - barB.g) * .07) * relief;
+  float slopeZ = ((ripZ.g - rip.g) * 1.3 + (barZ.g - barB.g) * .03) * relief;
+  vec3 sandNrm = normalize(vec3(slopeX, 1., slopeZ));
+  // stratum 1 lighting: matte high-roughness sand — the micro-facets modulate the sun diffuse; zero plastic shine
+  vec3 Es = uSunCol * max(dot(sandNrm, uSun), 0.) * mix(.45, 1., sh) + uSkyCol;
+  vec3 sandCol = sand * Es;
+  // rare warm quartz sparkle on ripple crests, only with the sun above the horizon
+  float crest = smoothstep(.52, .84, rip.g * .6 + sandQ.r * .4);
+  sandCol += uSunCol * vec3(1., .82, .55) * (step(.82, sandQ.a) * crest * smoothstep(.02, .10, uSun.y) * sandNear * sh * .25);
+  // stratum 2 lighting: damp sand is smoother — a grazing sky sheen and a tight low-sun glint catching the horizon
+  vec3 wetN = normalize(mix(sandNrm, vec3(0., 1., 0.), damp * .8));
+  float sunUp = smoothstep(-.01, .02, uSun.y), lowSun = smoothstep(.30, .04, uSun.y) * sunUp;
+  float wfres = .04 + .96 * pow(1. - max(dot(wetN, V), 0.), 5.);
+  float wglint = pow(max(dot(wetN, H), 0.), 84.) * sunUp * (1. + 2. * lowSun);
+  sandCol = mix(sandCol, vec3(.27, .18, .10) * Es, damp * .85);
+  sandCol += (uSkyCol * wfres * .30 + uSunCol * wglint * .45) * damp * sh;
+  // stratum 3: the crisp sky-reflective trickle keeps its slight sun glint; its flat normal breeds no periodic ripples
   vec3 trickle = mix(c, uSkyCol * vec3(.80, .87, .96), .40) + uSunCol * pow(max(H.y, 0.), 24.) * .16 * max(uSun.y, 0.) * sh;
   sandCol = mix(sandCol, trickle, rib * .80);
   sandCol += sand * uNight * vec3(.45, .36, .28) * .08;
