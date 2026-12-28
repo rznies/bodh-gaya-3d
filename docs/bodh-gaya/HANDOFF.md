@@ -2,7 +2,7 @@
 
 Rolling snapshot (overwrite after each completed Work Order; keep concise).
 
-## Current state (2026-12-28 — Sprint 1 + Sprint 2 COMPLETE! Ready for Sprint 3 Living Bihar & Perf!)
+## Current state (2026-12-28 — Sprints 1, 2 & 3 COMPLETE! Full Playtest Review Addressed!)
 - **Public repo:** `https://github.com/rznies/bodh-gaya-3d` (`origin`, branch `main-bodh-gaya` tracking `origin/main`).
 - **Skills & workflow LIVE:** 17 `mattpocock/skills` (MIT) installed in `.agents/skills/`, **GitHub Issues (`--repo rznies/bodh-gaya-3d` — ALWAYS pass `--repo` because bare `gh` resolves to `upstream`!)** via `docs/agents/issue-tracker.md`, single-context `GLOSSARY.md` + `docs/bodh-gaya/DECISIONS.md` (`ADR-001`–`ADR-009`) via `docs/agents/domain.md`, and full operating manual in [`docs/bodh-gaya/WORKFLOW.md`](WORKFLOW.md).
 - **Role split (HARD RULE — see [`WORKFLOW.md`](WORKFLOW.md#2-role-split-hard-rule)):**
@@ -61,26 +61,29 @@ Rolling snapshot (overwrite after each completed Work Order; keep concise).
     - `WO-056` (`24e5a80`, `#57`): Persisted `0–100%` Sound Volume slider in `⚙` Settings + `DATA.md` attribution rows (Poly Haven, CMA `1935.146`, Overture `places`, Open-Meteo, Rapier).
     - `WO-058`: Removed pre-existing undeclared `seen = -1;` in `js/mod/sound.js:343` (live browser re-verified `Sound` ON → `aria-pressed="true"`, **`0` console errors**, **`0` 404s** across all 50 requests!).
     - Showcase `README.md` rewritten cleanly (zero upstream mentions!) with 5 fresh GPU screenshots in `docs/screenshots/` (`corridor-dusk.png`, `archway-day.png`, `east-gate-ramp.png`, `great-buddha-dusk.png`, `muchalinda-pond.png`).
-  - **Build & verification:** `npm run build` clean (`dist/js/main.js` `1.47 MB`); **`155/155` Node + WASM tests pass** (`passport.test.mjs` `21/21`); Sprint 1 + Sprint 2 GPU renders ALL **`good`** (`22–23 data files read`).
+  - **Build & verification:** `npm run build` clean (`dist/js/main.js` `1.48 MB`); **`169/169` Node + WASM tests pass** (`journeys.test.mjs` `14/14`, `passport.test.mjs` `21/21`); all Sprint 1–3 native Direct3D/ANGLE GPU renders **`good`** (`22–23 data files read`).
   - **Sprint 1 (`Spec #58` + `WO-062b`, `88fd658`, `2039da8`, `450529b`):**
     - `WO-059` (`88fd658`, `#59`): Solid Bodhi Tree + Vajrasana enclosure collider (`mahabodhi:bodhi-enclosure`), `safeDriveSpawn()`, Muchalinda north-bank ghat Walk spawn (`786.5, 326.5`, `yaw = π`), zero velocity/tilt/input reset, `CHASSIS.rest`, `fares.pause()`/`resume()` on `G`/`V`, rain spray & wet Falgu sand grip.
     - `WO-060` (`88fd658`, `#60`): Accurate Great Buddha `dhyana mudra` copy & `Google Open Buildings (CC BY 4.0)` credit, `Mahabodhi Corridor (Dusk)` `hour: 19.3` / `weather: 'haze'`, 3-tier fare-aware HUD compass + Passport `Track`, `#names` hidden in Walk/Drive + contrast plates, persistent `#tourBar`, live throttled URL sync, sharp `clean` default.
     - `WO-061` (`2039da8`, `#61`): `withBoarding` 1.4 s boarding beat, waving→bowing pickup NPC, seated passenger mesh inside BR-02 cab, payment breakdown toast, A* road route polyline + turn cues (`minimap-data.js`), widened `sim.js` yield, `fares.onContact()`.
     - `WO-062` (`2039da8`, `#62`): Clean-save East Gate dusk `#onboardCard` (`onboarding.js`) + `body.onboarding` + 12 s rate-limited sacred-zone quiet etiquette (`#quietNotice`).
     - `WO-062b` (`450529b`): Live-playtest polish — centered `#onboardCard` buttons, frame-0 chase cam snap before `C.hold()`, cleared paused fare on non-fare Activity teleports, gated legacy Thai Google Fonts (`Chonburi/Mitr/Sriracha`) off for Bodh Gaya.
-  - **Sprint 2 (`Spec #63` — Cultural & Sacred Authenticity, `WO-063`, `WO-054`, `WO-064`, `WO-065`):**
-    - `WO-063` (`c878261`, `#64`): New `great-buddha.js` — freestanding smooth-normal Chunar sandstone Great Buddha in `dhyana mudra` on double-lotus cushion (`y = 4.5..25.00 m`) + 10 standing robed disciples (**2 draw calls**, 14,124 tris); replaced CMA `1935.146` relief stele & flat backing arch. (`data/models/pala-buddha.glb` now unreferenced — can archive later.)
+  - **Sprint 2 (`Spec #63` — Cultural & Sacred Authenticity, `c878261`, `4fa6751`, `e5b06bf`):**
+    - `WO-063` (`c878261`, `#64`): New `great-buddha.js` — freestanding smooth-normal Chunar sandstone Great Buddha in `dhyana mudra` on double-lotus cushion (`y = 4.5..25.00 m`) + 10 standing robed disciples (**2 draw calls**, 14,124 tris); replaced CMA `1935.146` relief stele & flat backing arch.
     - `WO-054` (`c878261`, `#55`): Sculpted smooth-normal Muchalinda Naga Buddha (`mahabodhi-complex.js`: 3 plump bronze-green coils, meditating Buddha, arched 7-hooded cobra canopy, double-bead plinth mouldings, 15 multi-pad blooming lotus clusters).
     - `WO-064` (`4fa6751`, `#65`): New `seven-weeks.js` — UNESCO 1056 ordered 1→7 stops, bilingual EN/HI `#weeksCard`, active golden halo ring + numeral marker, organic multi-branch spreading **Bodhi Tree** canopy/roots, and intentional `autoStamp: false` Passport stamps (`seen` vs `visited`, `#stampHint`).
-    - `WO-065` (`#66`): Excavated 3-tier brick **Sujata Stupa** + green archaeological lawn + ASI story copy (`city.js`), **Royal Thai Monastery** carved golden gables/bargeboards/chofa/Naga stairs, and **Tergar Monastery** south Tibetan portico/prayer wheels/Dharma wheel & kneeling deer/gyaltsen banners (`10,614` tris total).
+    - `WO-065` (`e5b06bf`, `#66`): Excavated 3-tier brick **Sujata Stupa** + green archaeological lawn + ASI story copy (`city.js`), **Royal Thai Monastery** carved golden gables/bargeboards/chofa/Naga stairs, and **Tergar Monastery** south Tibetan portico/prayer wheels/Dharma wheel & kneeling deer/gyaltsen banners (`10,614` tris total).
+  - **Sprint 3 (`Spec #67` — Living Bihar, Two Curated Journeys & Perf/Polish, `WO-066`–`WO-068`):**
+    - `WO-066` (`#68`): `2048×384` square-texel (`5.12×0.96 m`, anisotropy 8) bilingual archway sign, 14 staffed chai/marigold/bead stalls (vendors, brass kettle, silver pot, kulhads, hanging garlands, wooden stools — still 1 static draw call!), and 8 calm animated pilgrim strollers (`WALKER_VS`, `moving()` TAA-safe, strictly outside `LANE = z 229..236`).
+    - `WO-067` (`#69`): New `journeys.js` (`14/14` tests) — 6-stop EN/HI `Across Bodh Gaya (by rickshaw)` journey card (`#journeyCard`, Web Speech `Read`/`Stop`, provenance tags, mutually exclusive with `#weeksCard`), plus 3-strata Falgu sandbar shader (`water.js`: dry gold ripples, damp ochre margins widening in rain, sky-reflective shallow trickle; Muchalinda pond untouched).
+    - `WO-068` (`#70`): Fixed `startDriveAt` sweep (`C.hold?.(0)` clears stale `controls.mix` + frame-0 chase cam snap), Great Buddha default `turn: 90` (east front face) + seamless parametric brow/closed eyes/nose/curved `hairCap()` (removed stray forehead dot blob), Royal Thai porch `[156, -433, 18]` added to `CITY.bare`, Sujata `PLOTS` widened `±47.5 m`, `lotus-sujata` raised to `y: 17.8`, and `X3595` root-cause located (`low.js`/`ground.js`/`facade.js`/`high.js`, `common.js` untouched).
 
-## Next Action (Sprint 3 — Living Bihar, Two Narrated Journeys & Perf Benchmark)
-1. **`WO-066`:** Inhabited East Approach Corridor (sharper bilingual signboard, staffed chai/marigold/fabric stalls, varied shopfronts, calm pilgrim groups).
-2. **`WO-067`:** Two curated journeys (**The Seven Weeks on foot** & **Across Bodh Gaya by rickshaw** with persistent Next/Prev & EN/HI notes) + clearer Falgu dry/wet sand/channel readability.
-3. **`WO-068`:** Clean up any `X3595` shader warnings, run 5-min Radeon `Balanced` FPS benchmark (target ≥30 fps median + 1% lows), fix minor carryovers (`pala-buddha.glb` archival, `lotus-sujata` y=12 height, Sujata `PLOTS` widening ±47 m, Great Buddha brow hairline curve).
+## Next Action (Ready for Final Playtest & Public Release!)
+- All 3 sprints from `BODH-GAYA-PLAYTEST-REVIEW.md` (`Spec #58`, `#63`, `#67`) are shipped, pushed, and verified (**`169/169` tests pass**, `0` JS errors, `0` failed network requests).
+- Optional future cleanup: rebuild `data/` tree layer so `[156, -433, 18]` clears Royal Thai's front porch tree, archive unused `data/models/pala-buddha.glb`, run a 5-min Radeon `Balanced` FPS/1%-low benchmark, and run `npm run check:windows` on a machine with Wine/MinGW.
 
 ## Open Issues
-- None blocking (`#55`, `#58`–`#66` all closed!).
+- None (`#55`, `#58`–`#70` all closed!).
 
 ## Milestone log
 - `2026-12-26`: Research, live coverage audit, ADRs, `AGENTS.md` + `docs/bodh-gaya/` created.

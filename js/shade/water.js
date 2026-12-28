@@ -186,24 +186,34 @@ ${CITY.water ? '' : SEA}  float sA = mix(.012, .060, open) * (.62 + .75 * gust) 
     c += (1. - .6 * near) * (grey * .42 + uNight * vec3(.05, .042, .036)) * step(1. - .20 * uRain, h21(floor(q) + 3.)) * smoothstep(1., .3, length(o * vec2(1., .8)) / clamp(1.25 / size, .13, .32)) *
          (.45 + .75 * sheet) * mix(1., .4, smoothstep(40., 200., d)) * (1. - smoothstep(500., 2200., d));
   }
-${dryBox ? `  // the Falgu sandbar: in the dry season the Lilajan is a wide bed of golden sand, with a thin trickle down its middle
+${dryBox ? `  // the Falgu sandbar (WO-067): three readable strata inside the dry-season bed — high golden dry
+  // bars, damp ochre-sienna wet margins framing the channel, and a thin glistening blue-grey trickle
   float dry = ((${within(CITY.dryRiver)}) && !(${within(CITY.ponds)})) ? 1. : 0.;
   vec4 sandN = ns(p * .0017 + 11.7), sandM = ns(p * .0121 - 5.3), sandQ = ns(p * .45 + 2.9), chN = ns(p * .0012 + 4.7);
   // braided sandbars: multi-octave noise elongated along the river flow, no periodic zebra ridges
   vec4 barA = ns(vec2(p.x * .0085, p.y * .0022) + 3.1), barB = ns(vec2(p.x * .032, p.y * .009) - 1.7);
   float braid = clamp(barA.r * .55 + barB.g * .30 + sandN.r * .15, 0., 1.);
-  vec3 sand = mix(vec3(.33, .25, .15), vec3(.48, .38, .24), smoothstep(.25, .75, braid)) * (.93 + .14 * sandQ.r);
-  // mild relief shading only, 0.86..1.16: no harsh contrast banding
-  sand *= .86 + .30 * clamp(sandM.g * .6 + sandQ.r * .4, 0., 1.);
+  // stratum 1, the high dry bars: warm pale Bihar gold-buff with subtle wind-ripple micro-striations
+  vec4 rip = ns(vec2(p.x * .055, p.y * .42) + 7.3);
+  vec3 sand = mix(vec3(.50, .40, .25), vec3(.66, .54, .35), smoothstep(.25, .75, braid)) * (.93 + .14 * sandQ.r);
+  // mild relief shading only, 0.88..1.14: no harsh contrast banding
+  sand *= .88 + .26 * clamp(sandM.g * .6 + sandQ.r * .4, 0., 1.);
+  sand *= .95 + .10 * rip.g;
   vec3 Es = uSunCol * max(uSun.y, 0.) * mix(.45, 1., sh) + uSkyCol;
   vec3 sandCol = sand * Es;
-  // a thin trickle meanders down the Falgu bed at east = 1430 m: damp dark margins, a thin reflective ribbon between them
-  float chC = 1430. + sin(p.y * .0024 + chN.r * 2.5) * 90.;
-  float chD = abs(p.x - chC) / 68.;
-  float chan = (1. - smoothstep(.50, 1.05, chD)) * smoothstep(.20, .55, open);
-  float rib = (1. - smoothstep(.18, .44, chD)) * smoothstep(.20, .55, open);
-  sandCol = mix(sandCol, vec3(.24, .18, .11) * Es + uSunCol * pow(max(H.y, 0.), 18.) * .10 * max(uSun.y, 0.) * sh, clamp(chan - rib, 0., 1.) * .7);
-  sandCol = mix(sandCol, c, rib * .55);
+  // the trickle meanders down the Falgu bed near east = 1430 m, widening a little in the rain
+  float chC = 1430. + sin(p.y * .0024 + chN.r * 2.5) * 90. + sin(p.y * .0073 + chN.g * 6.2831) * 16.;
+  float chW = 68. * (1. + .30 * smoothstep(.2, .7, uWet));
+  float chD = abs(p.x - chC) / chW;
+  // stratum 2, the damp margins: richer darker ochre-sienna framing the shallow channel, widening when uWet > 0.2
+  float wetWide = 1. + .45 * smoothstep(.2, .6, uWet);
+  float margin = (1. - smoothstep(.55 * wetWide, 1.30 * wetWide, chD)) * smoothstep(.20, .55, open);
+  // stratum 3, the trickle: a thin glistening blue-grey sky-reflective ribbon, slightly wider when raining
+  float ribW = 1. + .35 * smoothstep(.2, .7, uWet);
+  float rib = (1. - smoothstep(.16 * ribW, .42 * ribW, chD)) * smoothstep(.20, .55, open);
+  sandCol = mix(sandCol, vec3(.27, .18, .10) * Es, clamp(margin - rib, 0., 1.) * .85);
+  vec3 trickle = mix(c, uSkyCol * vec3(.80, .87, .96), .40) + uSunCol * pow(max(H.y, 0.), 24.) * .16 * max(uSun.y, 0.) * sh;
+  sandCol = mix(sandCol, trickle, rib * .80);
   sandCol += sand * uNight * vec3(.45, .36, .28) * .08;
   c = mix(c, sandCol, dry);
 ` : ''}  gl_FragColor = vec4(c, 1.);

@@ -30,6 +30,11 @@
 // WO-064 (Sprint 2) added `weeks: true` to Walk the Seven Weeks: the game-hud.js dispatcher opens the
 // guided #weeksCard journey (seven-weeks.js) alongside the walk-at teleport.
 //
+// WO-067 (Sprint 3) added the second curated journey: Across Bodh Gaya (by rickshaw) — a drive-at with
+// `journey: true` whose game-hud.js dispatcher leg drives to the saved stop and opens the #journeyCard
+// 6-stop guided drive (journeys.js RICKSHAW_STOPS, progress in localStorage 'bodhgaya.journey.v1'). Walk
+// the Seven Weeks moved to the top of the Pilgrimage group so the two curated journeys sit side by side.
+//
 // Coordinates are Scene Points (x = east, z = -north, metres from CITY.origin), matching street-mode.js and
 // fares.js — the same convention every Tier 3 module already shares.
 
@@ -74,6 +79,33 @@ export const ACTIVITIES = [
     desc: 'Open the passport drawer — sacred-site stamps, Golden Lotuses and progress.',
   },
   {
+    id: 'walk-seven-weeks',
+    kind: 'walk-at',
+    cat: 'Pilgrimage',
+    icon: '☸',
+    title: 'Walk the Seven Weeks',
+    desc: 'The guided Seven Sacred Weeks journey on foot — bilingual EN/HI UNESCO 1056 stops with Prev / Stamp Stop / Next / Go.',
+    x: 830,
+    z: 232.6,
+    yaw: Math.PI / 2, // face west, straight at the Mahabodhi spire
+    raw: true, // WO-041: stand inside the courtyard keep-out disc on purpose (street-mode.js startWalkAt)
+    weeks: true, // WO-064: also opens the #weeksCard guided journey (game-hud.js dispatcher)
+  },
+  {
+    id: 'rickshaw-journey',
+    kind: 'drive-at',
+    cat: 'Pilgrimage',
+    icon: '➜',
+    title: 'Across Bodh Gaya (by rickshaw)',
+    desc: 'The guided 6-stop rickshaw journey — East Gate, Muchalinda, Royal Thai, Great Buddha, Tergar and Sujata Stupa — with bilingual notes, narration and saved progress.',
+    journey: true, // WO-067: the game-hud.js dispatcher drives to the saved stop and opens the #journeyCard
+    x: 946,
+    z: 232.6,
+    yaw: Math.PI / 2, // stop 1: the Mahabodhi East Gate, facing west to the temple
+    hour: 17.3,
+    weather: 'haze',
+  },
+  {
     id: 'walk-east-gate',
     kind: 'walk-at',
     cat: 'Pilgrimage',
@@ -84,19 +116,6 @@ export const ACTIVITIES = [
     x: 868,
     z: 232.6,
     yaw: Math.PI / 2, // face west, straight at the East Gate
-  },
-  {
-    id: 'walk-seven-weeks',
-    kind: 'walk-at',
-    cat: 'Pilgrimage',
-    icon: '☸',
-    title: 'Walk the Seven Weeks',
-    desc: 'Spawn on the inner east walkway inside the Mahabodhi courtyard and open the guided Seven Sacred Weeks card — Prev / Stamp Stop / Next / Go through the seven UNESCO 1056 stops.',
-    x: 830,
-    z: 232.6,
-    yaw: Math.PI / 2, // face west, straight at the Mahabodhi spire
-    raw: true, // WO-041: stand inside the courtyard keep-out disc on purpose (street-mode.js startWalkAt)
-    weeks: true, // WO-064: also opens the #weeksCard guided journey (game-hud.js dispatcher)
   },
   {
     id: 'muchalinda-naga-buddha',

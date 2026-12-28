@@ -122,10 +122,10 @@ test('the real LOTUSES behave: east gate on foot, crown and Sujata need height',
   assert.deepEqual(p.check(787.8, 1.8, 232.6), []); // directly under the crown, 49.2 m below it
   assert.deepEqual(p.check(787.8, 1.8, 232.6, { isFlying: true }), []); // still out of the 18 m fly radius
   assert.deepEqual(p.check(787.8, 51, 232.6, { isFlying: true }).map((e) => e.item.id), ['lotus-mahabodhi-crown']);
-  // Sujata Stupa: the lotus sits at y = 12 on the apron — walkable up there, not from the ground below
+  // Sujata Stupa: the lotus floats at y = 17.8 above the brick harmika (WO-068) — not reachable from the ground below
   const p2 = createPassport({ spots: [], storage: mockStorage() });
-  assert.deepEqual(p2.check(2005.5, 1.8, 29.2), []); // 10.2 m below: just outside the 10 m foot radius
-  assert.deepEqual(p2.check(2005.5, 12, 29.2).map((e) => e.item.id), ['lotus-sujata']);
+  assert.deepEqual(p2.check(2005.5, 1.8, 29.2), []); // 16 m below: outside the 10 m foot radius
+  assert.deepEqual(p2.check(2005.5, 17.8, 29.2).map((e) => e.item.id), ['lotus-sujata']);
 });
 
 test('stampSpot and collectLotus are explicit, idempotent, and ignore unknown ids', () => {

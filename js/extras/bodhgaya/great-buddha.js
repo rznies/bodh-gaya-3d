@@ -22,7 +22,13 @@
 // sculpted SphereGeometry, TorusGeometry) or a small parametric petal grid with computeVertexNormals();
 // parts are baked in world space with per-vertex aCol colours and merged with the vendored
 // BufferGeometryUtils.mergeGeometries() into TWO draw calls — sandstone (cushion, figure, disciples) and
-// dark hair (cap, ushnisha). Both join shadowScene as depth-only sun-shadow casters sharing their geometry
+// dark hair (cap, ushnisha).
+//
+// WO-068 (perf & polish sweep): the hair cap is now a parametric dome whose rim arcs from the centre of
+// the forehead down round the temples to the nape (no more straight horizontal cap brim), and the face
+// gained soft arcing brow ridges, calm downcast closed eyes, a seam-free nose bridge and a faint lip
+// line — parametric strips that hug the head surface and taper to nothing at both ends, so no hard
+// intersection seam remains on the forehead. Still TWO draw calls, well under 20k tris. Both join shadowScene as depth-only sun-shadow casters sharing their geometry
 // (the glb.js / WO-046 pattern) with shadowsDirty() marked, and the whole monument hides past 1400 m.
 //
 // Coordinates: map point (-191.4, -823.6) -> scene (BX, 0, BZ) with z = -north; geometry is baked in world
@@ -104,6 +110,121 @@ const ring = (list, rgb, R, r, py, sx = 1, sz = 1) => {
   const g = new THREE.TorusGeometry(R, r, 8, 20);
   g.rotateX(Math.PI / 2);
   prepare(list, g, rgb, M4(0, py, 0, sx, 1, sz));
+};
+
+// ---- the head surface, shared by the head lathe and every facial feature (WO-068) ----
+
+// the serene oval head's profile [r, y] bottom to top — one constant, so the facial ridges and the hair
+// cap can hug the exact surface the lathe builds (HEAD_SX/HEAD_SZ sculpt it deeper than it is wide)
+const HEAD_PROF = [
+    [1.0, 18.75],
+    [1.42, 19.5],
+    [1.68, 20.4],
+    [1.76, 21.3],
+    [1.6, 22.1],
+    [1.12, 22.7],
+    [0.5, 23.05],
+    [0, 23.15],
+  ],
+  HEAD_SX = 1.02,
+  HEAD_SZ = 0.94;
+
+// the head's radius at height y (linear between profile points, clamped at both ends)
+const headR = (y) => {
+  const P = HEAD_PROF;
+  if (y <= P[0][1]) return P[0][0];
+  for (let i = 1; i < P.length; i++)
+    if (y <= P[i][1]) {
+      const [r0, y0] = P[i - 1],
+        [r1, y1] = P[i];
+      return r0 + ((r1 - r0) * (y - y0)) / (y1 - y0);
+    }
+  return 0;
+};
+
+// x of the head's front (+X) surface at height y and lateral z — the ellipse the lathe approximates
+const faceX = (y, z) => {
+  const r = headR(y),
+    rz = r * HEAD_SZ;
+  if (rz <= 1e-4) return 0;
+  const t = 1 - (z / rz) * (z / rz);
+  return r * HEAD_SX * Math.sqrt(Math.max(t, 0));
+};
+
+// WO-068: a soft sculpted facial ridge (nose bridge, brow, closed eye, lip) — a parametric strip laid on
+// the head's front surface whose half-width and protrusion both taper to zero at both ends and whose
+// edges sink back into the stone, so it emerges tangentially and never leaves a hard intersection seam
+// (the old nose tube's circular exit read as a vertical forehead seam). spine: [[y, z], ...] along the
+// feature; w: max half-width (m); rise: max protrusion along +X (m); wu/ru: exponents placing where the
+// width and protrusion peak along the spine (> 1 pushes the peak toward the far end); sink: how deep
+// the strip's edges bury into the head (m).
+const faceRidge = (list, rgb, spine, w, rise, { wu = 0.8, ru = 0.9, sink = 0.03, U = 8, V = 3 } = {}) => {
+  const curve = new THREE.SplineCurve(spine.map(([y, z]) => new THREE.Vector2(y, z))),
+    pos = [],
+    idx = [];
+  for (let i = 0; i <= U; i++) {
+    const u = i / U,
+      p = curve.getPoint(u), // p.x = y, p.y = z
+      t = curve.getTangent(u), // t.x = dy, t.y = dz
+      ey = -t.y,
+      ez = t.x, // the in-plane perpendicular: the strip's width direction
+      hw = w * Math.sin(Math.PI * Math.pow(u, wu)),
+      up = rise * Math.sin(Math.PI * Math.pow(u, ru));
+    for (let j = 0; j <= V; j++) {
+      const v = (j / V) * 2 - 1,
+        y = p.x + ey * hw * v,
+        z = p.y + ez * hw * v,
+        // rounded across the width: full protrusion on the centre line, sunk at both edges
+        x = faceX(y, z) - sink + up * (0.5 + 0.5 * Math.cos(v * Math.PI));
+      pos.push(x, y, z);
+    }
+  }
+  for (let i = 0; i < U; i++)
+    for (let j = 0; j < V; j++) {
+      const q = i * (V + 1) + j;
+      idx.push(q, q + V + 1, q + 1, q + 1, q + V + 1, q + V + 2);
+    }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  prepare(list, g, rgb);
+};
+
+// WO-068: the dark curled hair cap as a parametric dome whose rim ARCS — 21.55 m at the centre of the
+// forehead, sweeping down round the temples to the nape — so the hairline reads as a soft rounded
+// contour instead of the old lathe's straight horizontal cap brim. The surface hugs the head (headR
+// plus a small offset tapering toward the crown) and its top ring hides under the ushnisha.
+const hairCap = (list, rgb) => {
+  const A = 28, // segments around the head
+    U = 5, // rings from the rim to the crown
+    Y_TOP = 23.22,
+    pos = [],
+    idx = [];
+  for (let i = 0; i <= A; i++) {
+    const a = (i / A) * Math.PI * 2,
+      ca = Math.cos(a),
+      sa = Math.sin(a),
+      // the rim height: high at the centre of the forehead (a = 0, the +X face), arcing down over the
+      // temples (a = ±PI/2) to the nape (a = PI)
+      yRim = 21.55 - 0.22 * sa * sa - 0.4 * Math.pow(Math.max(0, -ca), 1.3);
+    for (let j = 0; j <= U; j++) {
+      const u = j / U,
+        y = yRim + (Y_TOP - yRim) * u,
+        r = headR(y) + 0.07 - 0.05 * u; // 7 cm of hair at the rim, 2 cm at the crown
+      pos.push(r * HEAD_SX * ca, y, r * HEAD_SZ * sa);
+    }
+  }
+  for (let i = 0; i < A; i++)
+    for (let j = 0; j < U; j++) {
+      const q = i * (U + 1) + j;
+      idx.push(q, q + U + 1, q + 1, q + 1, q + U + 1, q + U + 2);
+    }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  prepare(list, g, rgb);
 };
 
 // one sculpted lotus petal on the cushion ring at angle a: a parametric shell along the spine (u 0..1) and
@@ -244,65 +365,49 @@ const buddha = (stone, hair) => {
   ], 16, 0, 0, 0, 0.88, 0.96);
   ring(stone, BUDDHA, 1.14, 0.13, 18.02, 0.88, 0.96);
   ring(stone, BUDDHA, 1.06, 0.11, 18.28, 0.88, 0.96);
-  // the serene oval head with a subtle brow/nose ridge and tall elongated earlobes framing the jaw
-  lathe(
-    stone,
-    BUDDHA,
-    [
-      [1.0, 18.75],
-      [1.42, 19.5],
-      [1.68, 20.4],
-      [1.76, 21.3],
-      [1.6, 22.1],
-      [1.12, 22.7],
-      [0.5, 23.05],
-      [0, 23.15],
-    ],
-    24,
-    0,
-    0,
-    0,
-    1.02,
-    0.94,
-  );
-  tube(stone, BUDDHA, [
-    [1.5, 21.9, 0],
-    [1.78, 21.3, 0],
-    [1.88, 20.7, 0],
-    [1.72, 20.3, 0],
-  ], 0.12, 8, 6);
-  for (const s of [1, -1])
+  // the serene oval head, with tall elongated earlobes framing the jaw
+  lathe(stone, BUDDHA, HEAD_PROF, 24, 0, 0, 0, HEAD_SX, HEAD_SZ);
+  // WO-068: soft sculpted features that hug the head surface and taper to nothing at both ends — a subtle
+  // serene nose bridge (replacing the old tube whose circular exit read as a vertical forehead seam),
+  // gentle arcing brow ridges, calm downcast closed eyes and a faint lip line
+  faceRidge(stone, BUDDHA, [
+    [21.02, 0],
+    [20.78, 0],
+    [20.55, 0],
+    [20.34, 0],
+  ], 0.13, 0.15, { wu: 1.2, ru: 1.4, V: 4 }); // the nose bridge, fullest near the tip
+  for (const s of [1, -1]) {
+    faceRidge(stone, BUDDHA, [
+      [20.98, s * 0.18],
+      [21.08, s * 0.5],
+      [20.99, s * 0.82],
+    ], 0.05, 0.06, { sink: 0.025, U: 6, V: 2 }); // the gently arcing brow ridge
+    faceRidge(stone, BUDDHA_D, [
+      [20.87, s * 0.22],
+      [20.89, s * 0.47],
+      [20.8, s * 0.74],
+    ], 0.035, 0.055, { U: 6, V: 2 }); // the calm downcast closed eye, its outer corner lowering
     tube(stone, BUDDHA, [
       [0.05, 21.7, s * 1.6],
       [0.1, 20.7, s * 1.72],
       [0.2, 19.7, s * 1.66],
-    ], 0.19, 8, 6);
-  // the distinct dark weathered charcoal-brown curled hair cap (snail-shell contour in the shader) with a
-  // widow's peak curl on the forehead, rising into the rounded ushnisha topknot peaking at y = 25.0
+    ], 0.19, 8, 6); // the elongated earlobe
+  }
+  faceRidge(stone, BUDDHA_D, [
+    [19.89, -0.25],
+    [19.84, 0],
+    [19.89, 0.25],
+  ], 0.03, 0.045, { U: 6, V: 2 }); // the faintest serene lip line
+  // the distinct dark weathered charcoal-brown curled hair (snail-shell contour in the shader): a dome
+  // whose rim arcs from the centre of the forehead down round the temples to the nape (WO-068: no more
+  // straight horizontal cap brim), a widow's peak curl, and the ushnisha topknot peaking at y = 25.0
+  hairCap(hair, HAIR);
   lathe(
     hair,
     HAIR,
     [
-      [1.83, 21.35],
-      [1.72, 22.1],
-      [1.22, 22.75],
-      [0.6, 23.12],
-      [0, 23.25],
-    ],
-    24,
-    0,
-    0,
-    0,
-    1.02,
-    0.94,
-  );
-  blob(hair, HAIR, 1.62, 21.55, 0, 0.22, 0.28, 0.3, 10, 8);
-  lathe(
-    hair,
-    HAIR,
-    [
-      [0.95, 22.9],
-      [1.05, 23.5],
+      [0.72, 22.84],
+      [1.0, 23.42],
       [0.9, 24.1],
       [0.6, 24.6],
       [0.28, 24.9],

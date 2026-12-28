@@ -13,7 +13,7 @@ const PLOTS = [
   [347, -198, 389, -154], // Chinese Temple
   [380, 12, 444, 71], // Vien-Giak Vietnamese Temple, widened west, south and east (WO-005b)
   [1038, 350, 1073, 378], // Burmese Temple
-  [1964, -71, 2047, 12], // Sujata Stupa, Bakraur, widened on all four sides to clear the 40 m apron (WO-007)
+  [1958, -77, 2053, 18], // Sujata Stupa, Bakraur, widened to ±47.5 m so the r = 46.2 m excavated lawn stays clear of stray trees/houses (WO-068)
   [365, -372, 414, -323], // Archaeological Museum (WO-006)
   [344, -95, 404, -26], // Shechen Tibetan Temple and Institute (WO-006)
   [-154, -665, -109, -619], // Mongolian Temple (WO-006)

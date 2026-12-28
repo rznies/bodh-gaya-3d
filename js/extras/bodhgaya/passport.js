@@ -46,7 +46,7 @@ export const LOTUSES = [
   { id: 'lotus-cambodian', name: 'Cambodian Lotus', x: -105, y: 1.8, z: 862, hint: 'Front of the Cambodian Monastery' },
   { id: 'lotus-metta', name: 'Metta Gate Lotus', x: -236, y: 1.8, z: -147.7, hint: "At Metta Buddharam's gate" },
   { id: 'lotus-falgu', name: 'Falgu Sandbar Lotus', x: 1450, y: 1.8, z: 195, hint: 'Out on the golden Falgu sandbar' },
-  { id: 'lotus-sujata', name: 'Sujata Stupa Lotus', x: 2005.5, y: 12, z: 29.2, hint: 'Atop Sujata Stupa in Bakraur' },
+  { id: 'lotus-sujata', name: 'Sujata Stupa Lotus', x: 2005.5, y: 17.8, z: 29.2, hint: 'Atop Sujata Stupa in Bakraur' },
 ];
 
 // Compass bearing of a scene delta in [0, 360): dx = 0, dz = -1 (north, -Z) -> 0; dx = 1, dz = 0 (east, +X) -> 90;

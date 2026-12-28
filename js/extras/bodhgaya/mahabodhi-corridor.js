@@ -21,6 +21,18 @@
 //      One draw call.
 //   3. 'corridor festoons' — the fluttering marigold garland strips on the festoon strings, vertex-fluttered by
 //      aPin/aPhase/aDir exactly like the prayer-flag pennants, moving() so the TAA leaves no trails. One draw call.
+//   4. 'corridor pilgrims' (WO-066) — eight calm strolling pilgrims on the north & south pedestrian strips, one
+//      merged moving() mesh whose local-space vertices ride a per-walker uPos uniform (x, y, z, yaw) written
+//      each frame by stepWalkers(). One draw call.
+//
+// WO-066 (Sprint 3) inhabited the corridor: the bilingual archway sign is repainted at 2048 x 384 with
+// anisotropy 8 on a centred 16:3 board (square texels, crisp at approach distance); every one of the 14 stalls
+// gained a stylized vendor (seated or standing behind the counter, Bihar kurta/dupatta palette) and richer
+// wares (brass chai kettle & silver pot on a low stove, stacked terracotta kulhads, low wooden stools, hanging
+// marigold garland drapes, tiered flower baskets, folded shawl stacks & hanging scarf strips) — all merged
+// into the same opaque 'mahabodhi corridor' mesh, so the static draw call count is unchanged; and the eight
+// pilgrim strollers walk z 227.2..228.1 / 237.1..238.0 between x 868..926, always strictly clear of the open
+// carriageway LANE z 229..236 and of every bollard, barricade and parked e-rickshaw.
 //
 // Coordinate verification (WO-040): the Kalachakra Mandala Pavilion (scene 898.6, 214.3, plinth 14x10 m, spans
 // z = 209..219) clears the corridor's northernmost geometry (stall backs at z = 223.15) by 3.8 m. The WO-031
@@ -29,9 +41,9 @@
 // x = 864.5) by 5 m. Every stall, vehicle, bollard, planter and barricade was checked to stay out of the open
 // carriageway z = 229..236; the archway beam bottom (y = 5.6) and the festoon ropes (y = 5.45..6.0, bulbs to
 // y ~ 4.97) clear the auto-rickshaw. Exports (wired into page.js mods as `mahabodhiCorridor: { init, update }`):
-//   initMahabodhiCorridor()          — builds the three merged meshes once and adds them to scene.
-//   updateMahabodhiCorridor(dt, eye) — advances the shared uTime clock softly and hides all three meshes once
-//                                      the eye is beyond 1400 m from [898, 233].
+//   initMahabodhiCorridor()          — builds the four merged meshes once and adds them to scene.
+//   updateMahabodhiCorridor(dt, eye) — advances the shared uTime clock softly, strolls the pilgrims, and hides
+//                                      all four meshes once the eye is beyond 1400 m from [898, 233].
 import * as THREE from 'three';
 import { mat, moving, scene, shadowScene, shadowsDirty } from '../../engine.js';
 import { COMMON } from '../../glsl.js';
@@ -76,8 +88,8 @@ const WALK = { x0: 863, x1: 936, z0: 225.2, z1: 240.0, y: 0.05, curb: 0.09 }, //
     [932, 238.4, -0.35, 0x2e5fa3],
   ],
   ARCH_X = 930, // the painted archway
-ARCH_ZN = 225.9,
-ARCH_ZS = 239.3; // the archway post lines; the WO-045 sign planes span between them
+  ARCH_ZN = 225.9,
+  ARCH_ZS = 239.3; // the archway post lines; the WO-045 sign planes span between them
 
 // hex -> linear rgb, the same convention as the prayer-flags and street-mode paint colours (new THREE.Color(hex))
 const hexCol = (hex) => {
@@ -151,7 +163,23 @@ const PAVE_A = hexCol(0xc9a876),
   EMBER = hexCol(0xff6a2a),
   CREAM_PAINT = hexCol(0xd8c9a8),
   BOARD = hexCol(0x5e1f24),
-  CHAI_COLS = [OCHRE, TEAL, TERRA];
+  CHAI_COLS = [OCHRE, TEAL, TERRA],
+  // WO-066: the vendor & stroller palette — the same family as the fare-world pilgrims (fare-world.js):
+  // warm brown skin, dark hair, Theravada saffron, Tibetan maroon, cream, muted blue & ochre
+  SKIN_COLS = [hexCol(0x9c6b4a), hexCol(0x8a5f42), hexCol(0xa5714a), hexCol(0x7d5233)],
+  HAIR_D = hexCol(0x2a1e16),
+  MUSTARD = hexCol(0xd9a52e),
+  SAFFRON_M = hexCol(0xc8690f),
+  SAFFRON_D = hexCol(0xa8550c),
+  MAROON_T = hexCol(0x7a1f2b),
+  GOLD_SASH = hexCol(0xd4a017),
+  CREAM_W = hexCol(0xe8e4da),
+  TEAL_S = hexCol(0x1f7a8c),
+  BLUE_M = hexCol(0x55677e),
+  OCHRE_T = hexCol(0x8a6f4d),
+  KURTA_COLS = [SAFFRON, CREAM, MAROON, TEAL, MUSTARD, OCHRE],
+  DUPATTA_COLS = [ROSE, GOLD, TURQUOISE, MARIGOLD_Y, CREAM],
+  CLOTH_COLS = [ROSE, SAFFRON, TEAL, TURQUOISE, GOLD, MAROON, CREAM];
 
 // per-vertex surface spec [roughness, metal] for the opaque material
 const SP_MATTE = [0.85, 0.0],
@@ -260,15 +288,21 @@ const clock = { uTime: { value: 0 } };
 
 let staticMat = null,
   glowMat = null,
-  flutterMat = null;
+  flutterMat = null,
+  walkerMat = null;
 const staticMaterial = () => (staticMat ??= mat(STATIC_VS, COMMON + STATIC_FS, { uTime: clock.uTime }));
 const glowMaterial = () => (glowMat ??= mat(GLOW_VS, COMMON + GLOW_FS, { uTime: clock.uTime }));
 const flutterMaterial = () => (flutterMat ??= moving(mat(FLUTTER_VS, COMMON + FLUTTER_FS, { uTime: clock.uTime }, { side: 2 })));
+// WO-066: the strollers share the static fragment shader; moving() marks the material TAA-safe (defined in
+// part 8 below, created here lazily on first init so the module order stays readable)
+const walkerMaterial = () => (walkerMat ??= moving(mat(WALKER_VS, COMMON + STATIC_FS, { uPos: { value: walkerUniforms } })));
 
 // ---- flat-shaded vertex soup, baked in world space ----
 
 // A builder collects positions, flat face normals, colours, surface specs and the flutter attributes; face()
 // fixes the winding so every face looks outward, which keeps both the culling and the lit() normals correct.
+// WO-066: ix tags every vertex with the current setIdx() walker index (0 for all static geometry) — the
+// 'corridor pilgrims' mesh reads it as aIdx to place each vertex through its walker's uPos uniform.
 const builder = () => {
   const p = [],
     n = [],
@@ -276,7 +310,9 @@ const builder = () => {
     s = [],
     pin = [],
     ph = [],
-    dr = [];
+    dr = [],
+    ix = [];
+  let cur = 0;
   const vert = (x, y, z, nx, ny, nz, col, spec = SP_MATTE, pn = 0, phase = 0, d = ZERO3) => {
     p.push(x, y, z);
     n.push(nx, ny, nz);
@@ -285,6 +321,7 @@ const builder = () => {
     pin.push(pn);
     ph.push(phase);
     dr.push(d[0], d[1], d[2]);
+    ix.push(cur);
   };
   // pts: 3 or 4 corners [x, y, z] in cyclic order; out: the direction the face should look to
   const face = (pts, out, col, spec = SP_MATTE, pn = 0, phase = 0, d = ZERO3) => {
@@ -312,7 +349,7 @@ const builder = () => {
     for (let i = 1; i < seq.length - 1; i++)
       for (const q of [seq[0], seq[i], seq[i + 1]]) vert(q[0], q[1], q[2], nx, ny, nz, col, spec, pn, phase, d);
   };
-  return { p, n, c, s, pin, ph, dr, vert, face };
+  return { p, n, c, s, pin, ph, dr, ix, vert, face, setIdx: (i) => (cur = i) };
 };
 
 // a box centred on (cx, cy, cz) with half-sizes (hx, hy, hz), turned by yaw about Y (the three.js rotation.y
@@ -802,6 +839,45 @@ const barricade = (b, x, z, yaw, y0, colA, colB) => {
   for (let k = 0; k < 7; k++) lb(-0.9 + k * 0.3, 0.76, 0, 0.016, 0.21, 0.016, k % 2 ? colA : colB, SP_PAINT); // infill bars
 };
 
+// ---- part 2b (WO-066): the stall vendors — every open stall gets a shopkeeper ----
+
+// one stylized vendor in stall-local space (local +Z faces the lane, so north-stall vendors face world +Z and
+// south-stall vendors world -Z): `sit` cross-legged on a low stool behind the counter, `stand` upright behind
+// or beside it — kurta, dupatta over the shoulders and down the chest, warm brown skin, dark hair, all in the
+// Bihar palette above. Baked into the static builder S, so the vendors cost zero extra draw calls.
+const vendor = (S, f, lx, lz, sit, seed) => {
+  const h1 = hash(seed * 3.7 + 1),
+    h2 = hash(seed * 7.1 + 2),
+    h3 = hash(seed * 5.3 + 3),
+    kurta = KURTA_COLS[(h1 * KURTA_COLS.length) | 0],
+    dupatta = DUPATTA_COLS[(h2 * DUPATTA_COLS.length) | 0],
+    skin = SKIN_COLS[(h3 * SKIN_COLS.length) | 0],
+    dhoti = h2 < 0.45 ? CREAM : shadeCol(kurta, 0.75),
+    hipY = sit ? 0.35 : 0.9,
+    torsoH = sit ? 0.34 : 0.38,
+    headY = hipY + torsoH + (sit ? 0.19 : 0.2);
+  if (sit) {
+    f.box(S, lx, 0.1, lz, 0.19, 0.1, 0.17, WOOD_D, SP_WOOD); // the low stool
+    f.box(S, lx, 0.27, lz + 0.05, 0.25, 0.08, 0.22, dhoti, SP_CLOTH); // the cross-legged lap
+  } else {
+    f.box(S, lx - 0.08, 0.45, lz, 0.07, 0.45, 0.09, dhoti, SP_CLOTH); // the legs
+    f.box(S, lx + 0.08, 0.45, lz, 0.07, 0.45, 0.09, dhoti, SP_CLOTH);
+    f.box(S, lx, 0.86, lz, 0.2, 0.07, 0.12, kurta, SP_CLOTH); // the kurta hem
+  }
+  f.box(S, lx, hipY + torsoH / 2, lz, 0.18, torsoH / 2, 0.11, kurta, SP_CLOTH); // the torso
+  for (const s of [-1, 1]) {
+    f.box(S, lx + s * 0.225, hipY + torsoH * 0.52, lz + (sit ? 0.1 : 0.03), 0.05, torsoH * 0.4, 0.055, kurta, SP_CLOTH); // sleeves
+    f.blob(S, lx + s * 0.225, hipY + torsoH * 0.14, lz + (sit ? 0.16 : 0.05), 0.045, 0.05, 0.045, 5, 3, skin); // hands
+  }
+  f.box(S, lx, hipY + torsoH + 0.05, lz, 0.045, 0.05, 0.045, skin); // the neck
+  f.blob(S, lx, headY, lz, 0.1, 0.11, 0.1, 6, 4, skin); // the head
+  f.blob(S, lx, headY + 0.055, lz - 0.025, 0.095, 0.06, 0.09, 6, 3, HAIR_D); // the hair cap
+  f.box(S, lx, headY - 0.01, lz + 0.095, 0.02, 0.022, 0.018, skin); // the nose, so the facing reads
+  // the dupatta: over both shoulders and hanging down the chest
+  f.box(S, lx, hipY + torsoH + 0.01, lz, 0.19, 0.03, 0.125, dupatta, SP_CLOTH);
+  f.box(S, lx + 0.09, hipY + torsoH * 0.45, lz + 0.115, 0.055, torsoH * 0.5, 0.015, dupatta, SP_CLOTH);
+};
+
 // ---- part 3: the flanking pilgrim stalls ----
 
 // marigold & incense flower stand: a wooden bench piled with garland mounds, a draped garland strand, crimson
@@ -838,10 +914,34 @@ const stallFlower = (S, G, f, seed) => {
     );
   }
   for (const sx of [-1, 1]) {
-    // crimson rose baskets on the ground in front
+    // crimson rose baskets on the ground in front, now tiered with a marigold upper basket (WO-066)
     f.box(S, sx * 1.15, 0.14, 0.55, 0.3, 0.14, 0.24, BASKET, SP_WOOD);
     f.blob(S, sx * 1.15, 0.32, 0.55, 0.26, 0.12, 0.2, 6, 3, ROSE);
+    f.box(S, sx * 1.15, 0.42, 0.55, 0.1, 0.1, 0.08, BASKET, SP_WOOD); // the tier pedestal
+    f.box(S, sx * 1.15, 0.55, 0.55, 0.22, 0.03, 0.17, BASKET, SP_WOOD); // the upper tier
+    f.blob(S, sx * 1.15, 0.66, 0.55, 0.19, 0.09, 0.15, 6, 3, sx > 0 ? MARIGOLD : MARIGOLD_Y);
   }
+  // WO-066: a front awning bar on two slim posts, with dense bright marigold garland drapes hanging across
+  // the front of the stall (all at local z <= 0.5, far clear of the open carriageway)
+  for (const sx of [-1, 1]) f.box(S, sx * 1.75, 1.0, 0.5, 0.04, 1.0, 0.04, WOOD_D, SP_WOOD); // front posts
+  f.box(S, 0, 2.0, 0.5, 1.79, 0.04, 0.04, WOOD_D, SP_WOOD); // the front bar
+  for (let k = 0; k < 8; k++) {
+    const lx = -1.54 + k * 0.44;
+    for (let m = 0; m < 5; m++)
+      f.blob(
+        S,
+        lx + (hash(seed + k * 3.1 + m * 1.7) - 0.5) * 0.05,
+        1.92 - m * 0.14,
+        0.5,
+        0.055,
+        0.05,
+        0.055,
+        5,
+        3,
+        (k + m) % 2 ? MARIGOLD : MARIGOLD_Y,
+      );
+  }
+  vendor(S, f, 2.05, -0.5, false, seed + 11); // WO-066: the flower seller standing beside the table
   f.cyl(S, 0.55, 0.81, -0.3, 0.07, 0.09, 0.1, 8, BRASS, SP_BRASS); // brass incense holder
   for (let k = 0; k < 3; k++) {
     const lx = 0.5 + k * 0.05,
@@ -887,21 +987,33 @@ const stallChai = (S, G, f, seed, paint) => {
   f.cyl(S, 0.55, 1.075, 0.45, 0.19, 0.19, 0.3, 8, STEEL_K, SP_STEEL); // steel urn / momo steamer
   f.cyl(S, 0.55, 1.375, 0.45, 0.2, 0.12, 0.07, 8, STEEL_K, SP_STEEL);
   for (let k = 0; k < 3; k++) f.cyl(S, 0.95, 1.075 + k * 0.035, 0.5, 0.09, 0.09, 0.025, 6, CREAM); // momo plates
+  // WO-066: a low iron stove on the counter with a shiny brass chai kettle and a small silver pot
+  f.box(S, -1.18, 1.14, 0.45, 0.2, 0.065, 0.16, IRON, SP_STEEL); // the low stove
+  f.cyl(S, -1.18, 1.205, 0.45, 0.085, 0.1, 0.15, 8, BRASS, SP_BRASS); // the brass chai kettle
+  f.cyl(S, -1.18, 1.355, 0.45, 0.1, 0.04, 0.05, 8, BRASS, SP_BRASS); // the kettle lid
+  f.box(S, -1.18, 1.41, 0.45, 0.025, 0.025, 0.025, DARK, SP_STEEL); // the lid knob
+  f.box(S, -1.02, 1.28, 0.45, 0.09, 0.02, 0.02, BRASS, SP_BRASS); // the kettle spout
+  f.cyl(S, -0.88, 1.075, 0.45, 0.065, 0.075, 0.11, 8, TIN_A, SP_TIN); // the small silver pot
+  f.cyl(S, -0.88, 1.185, 0.45, 0.075, 0.05, 0.03, 8, TIN_A, SP_TIN); // the pot lid
+  // WO-066: stacked terracotta kulhad cups in a little pyramid
+  for (let r = 0; r < 3; r++)
+    for (let k = 0; k < 3 - r; k++)
+      f.cyl(S, 1.25 + (k - (2 - r) / 2) * 0.1, 1.075 + r * 0.072, 0.45, 0.032, 0.042, 0.07, 6, TERRA);
   f.box(S, 0, 0.9, -0.7, 1.4, 0.04, 0.25, WOOD_D, SP_WOOD); // back shelf
   for (const sx of [-0.8, 0.8]) f.box(S, sx, 0.45, -0.7, 0.04, 0.45, 0.2, WOOD_D, SP_WOOD);
   f.cyl(S, -0.5, 0.94, -0.7, 0.12, 0.12, 0.18, 7, STEEL_K, SP_STEEL);
   f.cyl(S, 0.3, 0.94, -0.7, 0.1, 0.1, 0.14, 7, STEEL_K, SP_STEEL);
   for (let k = 0; k < 3; k++) {
-    // small plastic stools in front of the counter
-    const lx = -0.9 + k * 0.9,
-      col = k % 2 ? PLASTIC_B : PLASTIC_R;
-    f.box(S, lx, 0.44, 0.95, 0.15, 0.025, 0.15, col, SP_PLASTIC);
+    // WO-066: low wooden customer stools tucked right along the counter edge
+    const lx = -0.9 + k * 0.9;
+    f.box(S, lx, 0.4, 0.92, 0.16, 0.03, 0.16, WOOD, SP_WOOD); // the seat
     for (const sx of [-1, 1])
-      for (const sz of [-1, 1]) f.box(S, lx + sx * 0.11, 0.21, 0.95 + sz * 0.11, 0.018, 0.21, 0.018, col, SP_PLASTIC);
+      for (const sz of [-1, 1]) f.box(S, lx + sx * 0.11, 0.185, 0.92 + sz * 0.11, 0.02, 0.185, 0.02, WOOD_D, SP_WOOD);
   }
   const w = f.W(0, 2.2, 0.1); // one warm bulb under the awning
   box(S, w[0], w[1] + 0.12, w[2], 0.008, 0.14, 0.008, 0, DARK);
   blob(G, w[0], w[1] - 0.08, w[2], 0.07, 0.09, 0.07, 6, 4, BULB, seed * 2.3);
+  vendor(S, f, 0.15, -0.28, false, seed + 23); // WO-066: the chai wallah standing behind the counter
 };
 
 // Buddhist beads, book & thangka stall: a striped saffron/maroon/cream cloth canopy with a valance, hanging
@@ -978,6 +1090,31 @@ const stallBeads = (S, G, f, seed) => {
     for (let m = 0; m < 5; m++)
       f.box(S, lx, 2.02 - m * 0.07, 0.92, 0.028, 0.028, 0.028, [ROSE, SAFFRON, CREAM, TURQUOISE][m % 4]);
   }
+  // WO-066: folded colourful shawl & cloth stacks on the display table
+  for (let k = 0; k < 3; k++) {
+    const lx = -1.25 + k * 1.25;
+    for (let m = 0; m < 4; m++)
+      f.box(
+        S,
+        lx + (hash(seed + k * 5.1 + m * 2.3) - 0.5) * 0.06,
+        0.855 + m * 0.045,
+        0.15 + (hash(seed + k * 7.7 + m * 1.3) - 0.5) * 0.08,
+        0.19,
+        0.022,
+        0.13,
+        CLOTH_COLS[(k * 3 + m) % CLOTH_COLS.length],
+        SP_CLOTH,
+      );
+  }
+  // WO-066: bright scarf strips hanging from the canopy front edge between the bead strands
+  for (let k = 0; k < 3; k++) {
+    const lx = -0.9 + k * 0.9,
+      col = [ROSE, TURQUOISE, GOLD][k];
+    f.box(S, lx, 1.9, 0.92, 0.03, 0.03, 0.015, WOOD_D, SP_WOOD); // the hanging peg
+    f.box(S, lx, 1.66, 0.92, 0.055, 0.21, 0.012, col, SP_CLOTH); // the scarf strip
+    f.box(S, lx + 0.02, 1.44, 0.92, 0.04, 0.03, 0.012, shadeCol(col, 0.8), SP_CLOTH); // the hem
+  }
+  vendor(S, f, -0.15, -0.62, true, seed + 37); // WO-066: the shopkeeper seated behind the display table
 };
 
 // ---- part 4: the painted overhead archway sign near x = 930 ----
@@ -1003,60 +1140,79 @@ const archway = (b, x, y0) => {
   box(b, x, topY + 0.03, zc, 0.17, 0.05, half, 0, CREAM_PAINT, SP_PAINT); // lower trim
   box(b, x, topY + 0.92, zc, 0.17, 0.05, half, 0, CREAM_PAINT, SP_PAINT); // upper trim
   for (const s of [-1, 1]) {
-    const xf = x + s * 0.17;
-    box(b, xf, topY + 0.45, zc, 0.025, 0.34, half - 0.35, 0, BOARD, SP_PAINT); // sign board backing
-    box(b, xf + s * 0.01, topY + 0.75, zc, 0.02, 0.03, half - 0.35, 0, GOLD, SP_BRASS);
-    box(b, xf + s * 0.01, topY + 0.15, zc, 0.02, 0.03, half - 0.35, 0, GOLD, SP_BRASS);
+    // WO-066: a centred 16:3 sign board (the 2048 x 384 texture maps onto it with square texels) in a
+    // double antique-gold frame, mounted proud of the maroon beam on both faces
+    const xf = x + s * 0.17,
+      bw = 2.66, // the board half-width along z
+      bh = 0.51; // the board half-height
+    box(b, xf, topY + 0.45, zc, 0.025, bh, bw, 0, BOARD, SP_PAINT); // sign board backing
+    box(b, xf + s * 0.01, topY + 0.45 + bh, zc, 0.02, 0.03, bw + 0.03, 0, GOLD, SP_BRASS); // frame top
+    box(b, xf + s * 0.01, topY + 0.45 - bh, zc, 0.02, 0.03, bw + 0.03, 0, GOLD, SP_BRASS); // frame bottom
+    for (const e of [-1, 1]) box(b, xf + s * 0.01, topY + 0.45, zc + e * bw, 0.02, bh, 0.03, 0, GOLD, SP_BRASS); // frame sides
   }
 };
 
-// ---- WO-045 (Tier 4C): the crisp bilingual archway signage ----
+// ---- WO-045 / WO-066 (Tier 4C, Sprint 3): the crisp bilingual archway signage ----
 
-// One shared 1024 x 128 CanvasTexture painted once at init: a deep maroon field with a subtle aged border
-// mottle, a crisp double gold frame inset, the Devanagari "महाबोधि मंदिर" in warm gold-cream over the Latin
-// "MAHABODHI TEMPLE · UNESCO" in crisp cream. Three.js r170 decodes SRGBColorSpace on the GPU, so the shader
+// One shared 2048 x 384 CanvasTexture painted once at init (WO-066: double the WO-045 resolution, anisotropy
+// 8): a deep maroon/crimson lacquer field with a soft sheen and faint age spots, a double antique-gold border
+// frame, and three crisp bold high-contrast lines — the Devanagari "महाबोधि मंदिर" in warm gold #ffe6a8, the
+// Latin "MAHABODHI TEMPLE · UNESCO 1056" in pure white #ffffff and the quiet-precinct subline
+// "शांति क्षेत्र · QUIET SACRED PRECINCT" in amber #ffd766. The sign planes are 16:3, so the texels are
+// square and the lettering stays undistorted. Three.js r170 decodes SRGBColorSpace on the GPU, so the shader
 // receives linear colour with no manual pow(). Browser-only (document.createElement), like the rest of page.js.
 const archwaySignTexture = () => {
   const cv = document.createElement('canvas');
-  cv.width = 1024;
-  cv.height = 128;
+  cv.width = 2048;
+  cv.height = 384;
   const c = cv.getContext('2d');
-  c.fillStyle = '#4a1418'; // the deep maroon field
-  c.fillRect(0, 0, 1024, 128);
-  // the subtle aged border: a soft dark vignette top and bottom plus deterministic faint age spots
-  const vig = c.createLinearGradient(0, 0, 0, 128);
-  vig.addColorStop(0, 'rgba(0,0,0,0.30)');
-  vig.addColorStop(0.2, 'rgba(0,0,0,0)');
-  vig.addColorStop(0.8, 'rgba(0,0,0,0)');
-  vig.addColorStop(1, 'rgba(0,0,0,0.30)');
-  c.fillStyle = vig;
-  c.fillRect(0, 0, 1024, 128);
-  for (let i = 0; i < 90; i++) {
-    c.fillStyle = `rgba(22,7,9,${(0.05 + hash(i * 7.7) * 0.08).toFixed(3)})`;
+  // the deep maroon/crimson lacquer backing with a soft top-to-bottom depth
+  const lac = c.createLinearGradient(0, 0, 0, 384);
+  lac.addColorStop(0, '#5e1a22');
+  lac.addColorStop(0.45, '#4a1418');
+  lac.addColorStop(1, '#370e12');
+  c.fillStyle = lac;
+  c.fillRect(0, 0, 2048, 384);
+  // a faint horizontal lacquer sheen across the middle
+  const sheen = c.createLinearGradient(0, 0, 2048, 0);
+  sheen.addColorStop(0, 'rgba(255,190,120,0)');
+  sheen.addColorStop(0.5, 'rgba(255,190,120,0.06)');
+  sheen.addColorStop(1, 'rgba(255,190,120,0)');
+  c.fillStyle = sheen;
+  c.fillRect(0, 0, 2048, 384);
+  // deterministic faint age spots in the lacquer
+  for (let i = 0; i < 70; i++) {
+    c.fillStyle = `rgba(22,7,9,${(0.04 + hash(i * 7.7) * 0.07).toFixed(3)})`;
     c.beginPath();
-    c.arc(hash(i * 3.7) * 1024, hash(i * 9.1 + 4) * 128, 2 + hash(i * 5.3) * 9, 0, Math.PI * 2);
+    c.arc(hash(i * 3.7) * 2048, hash(i * 9.1 + 4) * 384, 3 + hash(i * 5.3) * 14, 0, Math.PI * 2);
     c.fill();
   }
-  // the crisp double gold frame inset
-  c.strokeStyle = '#d4a93c';
-  c.lineWidth = 5;
-  c.strokeRect(8, 8, 1024 - 16, 128 - 16);
-  c.lineWidth = 2;
-  c.strokeRect(17, 17, 1024 - 34, 128 - 34);
-  // the top line: Devanagari in warm gold-cream (the WO-044 boot font stack)
-  c.fillStyle = '#f0dfb0';
-  c.font = 'bold 44px "Noto Sans Devanagari", "Nirmala UI", sans-serif';
+  // the double antique-gold border frame
+  c.strokeStyle = '#b8892e';
+  c.lineWidth = 12;
+  c.strokeRect(22, 22, 2048 - 44, 384 - 44);
+  c.strokeStyle = '#e8c95a';
+  c.lineWidth = 4;
+  c.strokeRect(46, 46, 2048 - 92, 384 - 92);
   c.textAlign = 'center';
   c.textBaseline = 'middle';
-  c.fillText('महाबोधि मंदिर', 512, 45);
-  // the bottom line: crisp cream Latin with clean letter spacing
-  c.fillStyle = '#f5eeda';
-  c.font = '600 32px Georgia, serif';
-  c.letterSpacing = '4px'; // harmless no-op on canvas implementations without the property
-  c.fillText('MAHABODHI TEMPLE  ·  UNESCO', 512, 93);
+  // the top line: Devanagari in crisp bold warm gold (the WO-044 boot font stack)
+  c.fillStyle = '#ffe6a8';
+  c.font = 'bold 96px "Noto Sans Devanagari", "Nirmala UI", sans-serif';
+  c.fillText('महाबोधि मंदिर', 1024, 106);
+  // the main line: crisp bold pure-white Latin with clean letter spacing
+  c.fillStyle = '#ffffff';
+  c.font = 'bold 84px Georgia, "Times New Roman", serif';
+  c.letterSpacing = '10px'; // harmless no-op on canvas implementations without the property
+  c.fillText('MAHABODHI TEMPLE · UNESCO 1056', 1024, 210);
+  // the subtle subline: the quiet sacred precinct in amber
+  c.fillStyle = '#ffd766';
+  c.font = 'bold 44px "Noto Sans Devanagari", Georgia, serif';
+  c.letterSpacing = '6px';
+  c.fillText('शांति क्षेत्र · QUIET SACRED PRECINCT', 1024, 306);
   const tex = new THREE.CanvasTexture(cv);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
+  tex.anisotropy = 8;
   return tex;
 };
 
@@ -1093,10 +1249,11 @@ void main() {
 // Two planes on the archway beam faces, sharing one geometry, one material and the one shared CanvasTexture.
 // East face (x + 0.21) turns +PI/2 to face +X and reads left-to-right for pilgrims walking west toward the
 // temple; west face (x - 0.21) turns -PI/2 to face -X and reads left-to-right for pilgrims exiting east. Both
-// join meshes[] so updateMahabodhiCorridor culls them together with the rest of the corridor.
+// join meshes[] so updateMahabodhiCorridor culls them together with the rest of the corridor. WO-066: the
+// plane is 5.12 x 0.96 m — exactly 16:3, the 2048 x 384 texture's aspect, so every texel is square and the
+// three lines of lettering stay crisp and undistorted inside the board's gold frame.
 function buildArchwaySigns() {
-  const half = (ARCH_ZS - ARCH_ZN) / 2 + 0.25, // the same half-span the archway beam uses
-    geo = new THREE.PlaneGeometry(half * 2 - 0.7, 0.68),
+  const geo = new THREE.PlaneGeometry(5.12, 0.96),
     material = mat(SIGN_VS, COMMON + SIGN_FS, { uSign: { value: archwaySignTexture() } }),
     y = WALK.y + 5.55 + 0.45,
     z = (ARCH_ZN + ARCH_ZS) / 2;
@@ -1247,12 +1404,147 @@ const festoon = (S, G, F, sx, si) => {
   }
 };
 
-// ---- the whole corridor, baked once into three builders ----
+// ---- part 8 (WO-066): the calm animated pilgrim strollers ----
+//
+// Eight pilgrims stroll slowly back and forth along the north & south pedestrian strips, strictly outside the
+// open carriageway LANE z 229..236 and clear of every bollard, barricade and parked e-rickshaw (the strip z
+// values clear the e-rickshaw bodies by >= 0.15 m and the x ranges stop short of the barricades at x 867 /
+// 934.5). All eight share ONE merged mesh: every vertex carries aIdx (its walker) and the vertex shader
+// places it through that walker's uPos entry (x, y, z, yaw), written each frame by stepWalkers() from
+// updateMahabodhiCorridor(dt, eye). Local +Z is the facing direction and the yaw rotation is the same
+// convention as box() (local +X -> (cos yaw, 0, -sin yaw)), so a walker heading +X carries yaw +PI/2.
+// moving() keeps the TAA trail-free; the mesh joins meshes[] so the 1400 m distance cull hides it too.
+
+// [z, x0, x1, average speed m/s, start phase 0..1, kind] — z stays inside the pedestrian strips
+// (north 227.2..228.1, south 237.1..238.0), x inside 868..926
+const WALKERS = [
+  [227.55, 869.5, 922.0, 0.55, 0.02, 'monk'],
+  [227.8, 872.0, 920.5, 0.47, 0.41, 'pilgrim'],
+  [228.0, 870.0, 924.0, 0.62, 0.73, 'tibetan'],
+  [228.1, 871.5, 921.0, 0.5, 0.18, 'local'],
+  [237.15, 870.5, 922.5, 0.52, 0.57, 'tibetan'],
+  [237.35, 869.0, 924.0, 0.58, 0.29, 'monk'],
+  [237.55, 872.5, 919.5, 0.45, 0.86, 'pilgrim'],
+  [237.7, 870.0, 923.0, 0.6, 0.66, 'local2'],
+];
+
+// the attire of each kind — saffron Theravada monks (shaven), maroon Tibetan robes with a golden sash,
+// cream/white pilgrims with shawls, and muted blue/ochre local visitors (the fare-world.js palette family)
+const WALKER_KINDS = {
+  monk: { top: SAFFRON_M, bottom: SAFFRON_M, accent: SAFFRON_D, skin: SKIN_COLS[1], shaved: true, robe: true },
+  tibetan: { top: MAROON_T, bottom: MAROON_T, accent: GOLD_SASH, skin: SKIN_COLS[0], hair: HAIR_D, robe: true },
+  pilgrim: { top: CREAM_W, bottom: CREAM_W, accent: TEAL_S, skin: SKIN_COLS[0], hair: HAIR_D, shawl: true },
+  local: { top: BLUE_M, bottom: OCHRE_T, accent: null, skin: SKIN_COLS[2], hair: HAIR_D, bag: true },
+  local2: { top: OCHRE, bottom: CREAM, accent: SAFFRON_M, skin: SKIN_COLS[3], hair: HAIR_D, shawl: true },
+};
+
+// one calm pilgrim in local space (origin between the feet, facing local +Z, ~1.66 m tall), baked into the
+// shared walker builder under aIdx = idx: robe or kurta & trousers mid-stride, sash or shawl, warm brown
+// skin, dark hair (shaven for the monks), a nose so the facing reads
+const walkerFigure = (W, idx, kind, seed) => {
+  W.setIdx(idx);
+  const K = WALKER_KINDS[kind],
+    skin = K.skin,
+    stride = 0.09 + hash(seed) * 0.05; // the mid-stride stance
+  if (K.robe) {
+    cylY(W, 0, 0.02, 0, 0.27, 0.19, 0.92, 8, K.bottom, SP_CLOTH); // the robe skirt over the legs
+    box(W, -0.09, 0.045, stride + 0.06, 0.065, 0.045, 0.11, 0, DARK); // the forward foot
+    box(W, 0.09, 0.045, -stride - 0.06, 0.065, 0.045, 0.11, 0, DARK); // the trailing foot
+  } else {
+    box(W, -0.085, 0.42, stride, 0.07, 0.42, 0.08, 0, K.bottom, SP_CLOTH); // the forward leg
+    box(W, 0.085, 0.42, -stride, 0.07, 0.42, 0.08, 0, K.bottom, SP_CLOTH); // the trailing leg
+    box(W, -0.085, 0.035, stride, 0.065, 0.035, 0.1, 0, DARK); // feet
+    box(W, 0.085, 0.035, -stride, 0.065, 0.035, 0.1, 0, DARK);
+  }
+  box(W, 0, 1.1, 0, 0.17, 0.26, 0.11, 0, K.top, SP_CLOTH); // the torso, y 0.84..1.36
+  blob(W, 0, 1.34, 0, 0.2, 0.09, 0.13, 6, 4, K.top, 0, SP_CLOTH); // the rounded shoulders
+  if (K.accent) box(W, 0, 1.0, 0, 0.185, 0.055, 0.125, 0, K.accent, SP_CLOTH); // the waist sash
+  for (const s of [-1, 1]) {
+    // the arms swing opposite to the legs
+    box(W, s * 0.215, 1.1, -s * stride * 0.8, 0.05, 0.24, 0.06, 0, K.top, SP_CLOTH);
+    blob(W, s * 0.215, 0.84, -s * stride * 0.8, 0.045, 0.05, 0.045, 5, 3, skin); // the hand
+  }
+  box(W, 0, 1.4, 0, 0.045, 0.05, 0.045, 0, skin); // the neck
+  blob(W, 0, 1.545, 0.005, 0.1, 0.115, 0.1, 6, 4, skin); // the head
+  box(W, 0, 1.53, 0.1, 0.022, 0.025, 0.02, 0, skin); // the nose
+  if (!K.shaved) blob(W, 0, 1.6, -0.025, 0.098, 0.062, 0.095, 6, 3, K.hair ?? HAIR_D); // the hair cap
+  if (K.shawl) {
+    // the pilgrim's shawl: over both shoulders and down the back
+    box(W, 0, 1.36, 0, 0.2, 0.035, 0.13, 0, K.accent, SP_CLOTH);
+    box(W, 0, 1.16, -0.115, 0.19, 0.2, 0.025, 0, K.accent, SP_CLOTH);
+  }
+  if (K.bag) box(W, -0.24, 0.95, -0.02, 0.06, 0.12, 0.09, 0, WOOD_D, SP_CLOTH); // the shoulder bag
+};
+
+// the per-walker state and the uPos uniform array the vertex shader reads (x, y, z, yaw per walker)
+const walkerState = WALKERS.map(([z, x0, x1, speed, phase]) => ({
+    z,
+    x0,
+    x1,
+    speed,
+    p: phase, // the path parameter 0..1 (0.5 = the far end of the strip)
+    yaw: phase < 0.5 ? Math.PI / 2 : -Math.PI / 2,
+    step: phase * 40, // the bob phase
+    x: x0,
+    bob: 0,
+  })),
+  walkerUniforms = walkerState.map(() => new THREE.Vector4());
+
+// Advances every stroller along the strip: a triangle wave between x0 and x1, eased so they slow to a third
+// of their speed at the ends, a damped yaw that turns them smoothly around at each end, and a gentle walking
+// bob scaled by the instantaneous speed. Writes the uPos uniforms; z never changes, so the walkers stay
+// strictly outside LANE z 229..236 forever.
+const stepWalkers = (dt) => {
+  for (let i = 0; i < walkerState.length; i++) {
+    const w = walkerState[i],
+      span = w.x1 - w.x0;
+    w.p = (w.p + (dt * w.speed) / (2 * span)) % 1;
+    const tri = w.p < 0.5 ? w.p * 2 : 2 - w.p * 2, // 0..1..0 along the strip
+      e = tri - (0.65 * Math.sin(tri * Math.PI * 2)) / (Math.PI * 2), // eased position: slow at the ends
+      sp = 1 - 0.65 * Math.cos(tri * Math.PI * 2); // the 0.35..1.65 instantaneous speed factor
+    w.x = w.x0 + span * e;
+    const target = w.p < 0.5 ? Math.PI / 2 : -Math.PI / 2; // local +Z faces +X / -X
+    let d = target - w.yaw;
+    d = ((((d + Math.PI) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2)) - Math.PI; // wrap to -PI..PI
+    w.yaw += d * Math.min(1, dt * 3.2); // the smooth turnaround at the ends
+    if (w.yaw > Math.PI) w.yaw -= Math.PI * 2;
+    else if (w.yaw < -Math.PI) w.yaw += Math.PI * 2; // keep the yaw bounded in -PI..PI
+    w.step += dt * w.speed * sp * 10.5; // the walking bob, quicker mid-strip
+    w.bob = Math.abs(Math.sin(w.step)) * 0.03 * Math.min(1, sp);
+    walkerUniforms[i].set(w.x, WALK.y + w.bob, w.z, w.yaw);
+  }
+};
+
+// the walker vertex shader: place each local-space vertex through its walker's uPos entry (dynamic uniform
+// array indexing in the vertex shader is legal GLSL ES and compiles fine on Windows ANGLE; no texture2D, no
+// derivatives, no branches or loops of our own). The fragment shader is the shared STATIC_FS below.
+const WALKER_VS = `
+attribute vec3 aCol;
+attribute vec2 aSpec;
+attribute float aIdx;
+uniform vec4 uPos[${WALKERS.length}];
+varying vec3 vP, vN, vCol;
+varying vec2 vSpec;
+void main() {
+  vec4 wp = uPos[int(aIdx + 0.5)];
+  float c = cos(wp.w), s = sin(wp.w);
+  vec3 p = position;
+  vec3 w = vec3(p.x * c + p.z * s, p.y, -p.x * s + p.z * c) + vec3(wp.x, wp.y, wp.z);
+  vP = w;
+  vN = vec3(normal.x * c + normal.z * s, normal.y, -normal.x * s + normal.z * c);
+  vCol = aCol;
+  vSpec = aSpec;
+  gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.);
+}
+`;
+
+// ---- the whole corridor, baked once into four builders ----
 
 function buildGeometry() {
   const S = builder(),
     G = builder(),
-    F = builder();
+    F = builder(),
+    W = builder();
   pavers(S);
   bridgeRamp(S); // WO-048: the stepped sandstone bridge ramp down from the East Gate outer landing
   for (const [x, z, yaw, pair] of BARRICADES)
@@ -1269,7 +1561,8 @@ function buildGeometry() {
   for (let i = 0; i < STRING_X.length; i++) festoon(S, G, F, STRING_X[i], i);
   for (const x of BOLLARD_X) for (const z of BOLLARD_Z) bollard(S, x, z);
   for (let i = 0; i < PLANTERS.length; i++) planter(S, PLANTERS[i][0], PLANTERS[i][1], i * 9.3 + 1);
-  return { S, G, F };
+  for (let i = 0; i < WALKERS.length; i++) walkerFigure(W, i, WALKERS[i][5], i * 17.3 + 5); // WO-066: the strollers
+  return { S, G, F, W };
 }
 
 // ---- init & update (the mods.* pattern: wired in page.js as mahabodhiCorridor { init, update }) ----
@@ -1287,7 +1580,7 @@ let built = false;
 export function initMahabodhiCorridor() {
   if (built) return;
   built = true;
-  const { S, G, F } = buildGeometry();
+  const { S, G, F, W } = buildGeometry();
   const mk = (b, material, name, attrs) => {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(b.p, 3));
@@ -1315,6 +1608,16 @@ export function initMahabodhiCorridor() {
     ['aPhase', F.ph, 1],
     ['aDir', F.dr, 3],
   ]);
+  // WO-066: the eight strolling pilgrims, one merged moving() mesh. Their vertices are baked in local space
+  // and placed by the vertex shader through uPos, so the computed bounding sphere (round the origin) would
+  // cull them wrongly — give the geometry one sphere covering the whole corridor instead.
+  const walkers = mk(W, walkerMaterial(), 'corridor pilgrims', [
+    ['aCol', W.c, 3],
+    ['aSpec', W.s, 2],
+    ['aIdx', W.ix, 1],
+  ]);
+  walkers.geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(CULL_AT[0], 1.5, CULL_AT[1]), 70);
+  stepWalkers(0); // place every stroller at its starting mark before the first frame
   // WO-045: one static shadow caster sharing the corridor geometry, so the stalls, archway and street
   // furniture drop real sun shadows onto the walkway. Added once and the static map dirtied once; the
   // lanterns and festoons deliberately stay out of shadowScene (glowing bulbs cast no sun shadow).
@@ -1326,10 +1629,12 @@ export function initMahabodhiCorridor() {
   buildArchwaySigns(); // WO-045: the bilingual CanvasTexture sign planes on both archway faces
 }
 
-// Advances the one shared clock softly (the lantern warmth and the garland flutter) and hides all three meshes
-// once the eye is beyond CULL metres from the corridor midpoint [898, 233].
+// Advances the one shared clock softly (the lantern warmth and the garland flutter), strolls the eight
+// pilgrims along their strips (WO-066) and hides all four meshes once the eye is beyond CULL metres from the
+// corridor midpoint [898, 233].
 export function updateMahabodhiCorridor(dt, eye) {
   clock.uTime.value += dt || 0;
+  if (built) stepWalkers(dt || 0);
   if (!eye || !meshes.length) return;
   const vis = Math.hypot(eye.x - CULL_AT[0], eye.z - CULL_AT[1]) < CULL;
   for (const m of meshes) m.visible = vis;

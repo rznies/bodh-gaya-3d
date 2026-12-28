@@ -848,20 +848,30 @@ export async function enterDrive(opts = {}) {
     state.braking = false;
     camPos = null; // the chase camera snaps in behind on the first frame
     driveOrbit = 0; // ...and centred, until a pointer drag swings it around the chassis
-    // WO-062b: frame 0 must already frame the upright BR-02 dead-centre — snap the camera behind the fresh
-    // chassis HERE, before C.hold() below clones the camera pose (a hold captured from the old map view would
-    // ease in from far away and leave the rickshaw out of frame until the first drag-orbit)
+    // WO-062b + WO-068: frame 0 must already frame the upright BR-02 dead-centre — snap the camera behind the
+    // fresh chassis HERE, before any C.hold() below clones the camera pose (a hold captured from the old map
+    // view would ease in from far away and leave the rickshaw out of frame until the first drag-orbit)
     const t0 = body.translation(),
-      cam0 = ctx.E.camera;
+      cam0 = ctx.E.camera,
+      teleport = !!(opts.respawn || at), // an Activities teleport (startDriveAt) cuts in on frame 0
+      snap = { x: t0.x + Math.sin(yaw) * 7.6, y: t0.y + 3.2, z: t0.z + Math.cos(yaw) * 7.6 };
     if (cam0) {
-      cam0.position.set(t0.x + Math.sin(yaw) * 7.6, t0.y + 3.2, t0.z + Math.cos(yaw) * 7.6);
+      cam0.position.set(snap.x, snap.y, snap.z);
       cam0.up.set(0, 1, 0);
-      cam0.lookAt(t0.x, t0.y + 1.0, t0.z);
+      cam0.lookAt(t0.x, t0.y + 0.9, t0.z);
+    }
+    if (teleport) {
+      // WO-068: C.stop() above never clears a glide still in flight — controls.js settle() keeps running even
+      // while C.pilot is set and would keep sweeping the camera in from the old aerial pose during BOARDING… —
+      // so hold(0) kills the stale mix, and camPos starts AT the snap so the first stepDrive() frame cannot
+      // lerp in from anywhere else either
+      C.hold?.(0);
+      camPos = { ...snap };
     }
     baseFov ??= ctx.E.camera?.fov || 50; // WO-032/043: the map camera's own FOV, restored by restoreFov() on leave — ??= saves it on EVERY entry (respawn teleports included) yet never re-captures mid-session, so the pull cannot ratchet
     rickshaw().visible = true;
     shakeT = 0; // WO-038: no leftover bump shake on a fresh chassis
-    if (!opts.respawn) C.hold?.(0.7); // a teleport cuts straight in instead of easing from the old view
+    if (!teleport) C.hold?.(0.7); // a teleport cuts straight in instead of easing from the old view
     C.pilot = pilot;
     state.set('drive');
     // WO-059: V back into the driver's seat resumes a fare that G paused on the way out — but never an

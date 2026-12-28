@@ -36,10 +36,25 @@
 // UNESCO 1056 stops, stamped weeks persisted in localStorage 'bodhgaya.weeks.v1'), the intentional Stamp
 // button in the Passport drawer (gated on the honest 32 m / 28 m envelope), the passive 'seen' row state,
 // and the quiet #stampHint proximity pill ("Near <site> — press Stamp or open Passport…").
+// WO-067 (Sprint 3) added the second curated journey: journeys.js (pure data + DOM-safe helpers) is
+// imported statically here; the #journeyCard rickshaw card (Stop X / 6, Prev / Drive Here / Next / Read /
+// Close, bilingual EN/HI stops with provenance tags, optional Web Speech API narration, progress persisted
+// in localStorage 'bodhgaya.journey.v1') is mutually exclusive with #weeksCard, and the Activities
+// dispatcher drives to the saved stop when a drive-at carries journey: true.
 import { Vector3 } from 'three';
 import { LOTUSES, bearingDegrees } from './passport.js';
 import { FARE_ROUTES } from './fares.js';
 import { createActivitiesMenu } from './activities.js';
+import {
+  RICKSHAW_JOURNEY,
+  RICKSHAW_STOPS,
+  getJourneyStop,
+  setJourneyStop,
+  wrapStopIndex,
+  speechAvailable,
+  narrateStop,
+  stopNarration,
+} from './journeys.js';
 import * as street from './street-mode.js';
 import {
   decodeCellRoads,
@@ -202,6 +217,7 @@ export function initGameHud({
   // WO-050: assigned in the Settings / touch section below; declared early so the drawer, menu and mode
   // painters above can reference them without a temporal-dead-zone surprise
   let closeSettings = () => {},
+    closeJourneyCard = () => {}, // WO-067: assigned in the journey-card section below; #journeyCard and #weeksCard never overlap
     updateTouchVisibility = () => {},
     store = null; // the minimap store, created by the lazy WO-050 boot below
   const renderDrawer = () => {
@@ -442,6 +458,7 @@ export function initGameHud({
     closeDrawer(); // WO-044 mutual exclusion, extended to the journey card
     menu?.close?.();
     closeSettings();
+    closeJourneyCard(); // WO-067: the two journey cards are mutually exclusive — never overlap
     weeksOpen = true;
     renderWeeksCard();
     weeksCard.hidden = false;
@@ -499,6 +516,132 @@ export function initGameHud({
     true,
   );
 
+  // ---- WO-067 (Sprint 3): the Across Bodh Gaya rickshaw journey card (#journeyCard) ----
+  // journeys.js is pure data + DOM-safe helpers imported statically above. The card is mutually exclusive
+  // with #weeksCard (two journey cards never overlap), shows Stop X / 6 with bilingual EN/HI copy and a
+  // provenance tag, drives the rickshaw to any stop, narrates through the Web Speech API when the platform
+  // provides it (zero external audio files; the Read button hides otherwise), and persists the current
+  // stop in localStorage 'bodhgaya.journey.v1' through journeys.js's store.
+  let journeyIdx = getJourneyStop(),
+    journeyOpen = false,
+    narrating = false;
+
+  const journeyCard = el('div', 'journeyCard');
+  journeyCard.hidden = true;
+  journeyCard.setAttribute('role', 'region');
+  journeyCard.setAttribute('aria-label', 'Across Bodh Gaya rickshaw journey');
+  const jnHead = el('div', null, 'jnHead'),
+    jnTitle = el('h2', null, null, '➜ Across Bodh Gaya'),
+    jnClose = el('button', 'jnClose', null, '×'),
+    jnCount = el('p', null, 'jnCount'),
+    jnEn = el('b', null, 'jnEn'),
+    jnHi = el('span', null, 'jnHi'),
+    jnNote = el('small', null, 'jnNote'),
+    jnNoteHi = el('small', null, 'jnNoteHi'),
+    jnProv = el('span', null, 'jnProv'),
+    jnDots = el('div', null, 'jnDots'),
+    jnBtns = el('div', null, 'jnBtns'),
+    jnPrev = el('button', null, 'jnBtn', 'Prev'),
+    jnDrive = el('button', null, 'jnBtn jnDrive', 'Drive Here'),
+    jnNext = el('button', null, 'jnBtn', 'Next'),
+    jnRead = el('button', null, 'jnBtn jnRead', 'Read'),
+    jnClose2 = el('button', null, 'jnBtn', 'Close');
+  jnClose.type = 'button';
+  jnClose.setAttribute('aria-label', 'Close the rickshaw journey');
+  jnHi.lang = 'hi';
+  jnNoteHi.lang = 'hi';
+  for (const b of [jnPrev, jnDrive, jnNext, jnRead, jnClose2]) b.type = 'button';
+  jnRead.hidden = !speechAvailable(); // gracefully hidden when the Web Speech API is unavailable
+  jnHead.append(jnTitle, jnClose);
+  jnBtns.append(jnPrev, jnDrive, jnNext, jnRead, jnClose2);
+  journeyCard.append(jnHead, jnCount, jnEn, jnHi, jnNote, jnNoteHi, jnProv, jnDots, jnBtns);
+  body.append(journeyCard);
+
+  const setNarrating = (on) => {
+    narrating = on;
+    jnRead.textContent = on ? 'Stop' : 'Read';
+  };
+  const endNarration = () => {
+    stopNarration();
+    setNarrating(false);
+  };
+
+  const renderJourneyCard = () => {
+    const s = RICKSHAW_STOPS[journeyIdx] ?? RICKSHAW_STOPS[0];
+    jnCount.textContent = `Stop ${s.n} / ${RICKSHAW_STOPS.length} · ${RICKSHAW_JOURNEY.en}`;
+    jnEn.textContent = s.en;
+    jnHi.textContent = s.hi;
+    jnNote.textContent = s.note;
+    jnNoteHi.textContent = s.noteHi;
+    jnProv.textContent = s.provenance;
+    jnDots.replaceChildren(
+      ...RICKSHAW_STOPS.map((stop) => {
+        const d = el('i', null, 'jnDot' + (stop.n === s.n ? ' on' : ''));
+        d.title = `Stop ${stop.n}: ${stop.en}`;
+        return d;
+      }),
+    );
+  };
+
+  const openJourneyCard = () => {
+    closeWeeksCard(); // WO-067: the two journey cards are mutually exclusive — never overlap
+    closeDrawer();
+    menu?.close?.();
+    closeSettings();
+    journeyOpen = true;
+    renderJourneyCard();
+    journeyCard.hidden = false;
+    requestAnimationFrame(() => journeyCard.classList.add('in'));
+  };
+  closeJourneyCard = () => {
+    if (!journeyOpen) return;
+    journeyOpen = false;
+    endNarration();
+    journeyCard.classList.remove('in');
+    setTimeout(() => {
+      if (!journeyOpen) journeyCard.hidden = true;
+    }, 320);
+  };
+
+  const goJourneyStop = (i) => {
+    journeyIdx = setJourneyStop(wrapStopIndex(i)); // wrap + persist in localStorage 'bodhgaya.journey.v1'
+    endNarration();
+    renderJourneyCard();
+  };
+
+  jnClose.onclick = jnClose2.onclick = () => closeJourneyCard();
+  jnPrev.onclick = () => goJourneyStop(journeyIdx - 1);
+  jnNext.onclick = () => goJourneyStop(journeyIdx + 1);
+  jnDrive.onclick = () => {
+    const s = RICKSHAW_STOPS[journeyIdx] ?? RICKSHAW_STOPS[0];
+    // WO-062b: a teleport never silently drags a stale G-paused fare across town
+    if (getFares?.()?.isPaused?.()) {
+      getFares().stop?.();
+      showToast('Previous fare ended', { gold: false, ms: 2400 });
+    }
+    if (Number.isFinite(s.hour)) setTime?.(s.hour);
+    if (s.weather) setWeather?.(s.weather);
+    startDriveAt?.({ x: s.x, z: s.z, yaw: s.yaw });
+    showToast(`Driving to Stop ${s.n} — ${s.en}`, { gold: false, ms: 2600 });
+  };
+  jnRead.onclick = () => {
+    if (narrating) return endNarration();
+    const s = RICKSHAW_STOPS[journeyIdx] ?? RICKSHAW_STOPS[0];
+    if (narrateStop(s, { onend: () => setNarrating(false) })) setNarrating(true);
+  };
+  // Esc closes the card in the capture phase, like the drawer, Settings and the weeks card
+  document.addEventListener(
+    'keydown',
+    (e) => {
+      if (e.key === 'Escape' && journeyOpen) {
+        e.stopPropagation();
+        e.preventDefault();
+        closeJourneyCard();
+      }
+    },
+    true,
+  );
+
   // the Passport drawer's own door into the journey (sits under the Driver Stats line)
   const weeksBtn = el('button', 'passportWeeks', null, '☸ Walk the Seven Weeks — guided journey');
   weeksBtn.type = 'button';
@@ -532,7 +675,7 @@ export function initGameHud({
     }
     lastPos = { x, y, z };
     const near = passport.nearestUnvisitedSpot(x, z),
-      show = !!near && near.dist <= 32 && y <= 28 && !drawerOpen && !weeksOpen && !menu?.isOpen?.();
+      show = !!near && near.dist <= 32 && y <= 28 && !drawerOpen && !weeksOpen && !journeyOpen && !menu?.isOpen?.();
     if (!show) {
       stampHint.hidden = true;
       return;
@@ -573,12 +716,21 @@ export function initGameHud({
         }
         break;
       }
-      case 'drive-at':
+      case 'drive-at': {
         // WO-060: a descriptor may carry its own clock and sky (a dusk drive, a dawn cruise)
-        if (Number.isFinite(a.hour)) setTime?.(a.hour);
-        if (a.weather) setWeather?.(a.weather);
-        startDriveAt?.({ x: a.x, z: a.z, yaw: a.yaw });
+        // WO-067: a journey drive-at retargets to the saved journey stop and opens the #journeyCard
+        const stop = a.journey ? (RICKSHAW_STOPS[journeyIdx] ?? RICKSHAW_STOPS[0]) : null,
+          px = stop ? stop.x : a.x,
+          pz = stop ? stop.z : a.z,
+          pyaw = stop ? stop.yaw : a.yaw,
+          phour = stop ? stop.hour : a.hour,
+          pweather = stop ? stop.weather : a.weather;
+        if (Number.isFinite(phour)) setTime?.(phour);
+        if (pweather) setWeather?.(pweather);
+        startDriveAt?.({ x: px, z: pz, yaw: pyaw });
+        if (a.journey) openJourneyCard();
         break;
+      }
       case 'walk-at':
         if (Number.isFinite(a.hour)) setTime?.(a.hour); // WO-060: e.g. Mahabodhi Corridor (Dusk)
         if (a.weather) setWeather?.(a.weather);
