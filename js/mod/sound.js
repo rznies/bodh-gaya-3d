@@ -340,7 +340,6 @@ export async function on(yes = true) {
     if (!want || playing) return playing;
     playing = true;
     sense = 0;
-    seen = -1;
   } else playing = false;
   master?.gain.setTargetAtTime(playing ? vol : 0, ctx.currentTime, playing ? 0.7 : 0.15);
   if (!playing) setTimeout(() => !want && ctx?.suspend(), 900);

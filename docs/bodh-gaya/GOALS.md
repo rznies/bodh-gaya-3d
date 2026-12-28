@@ -85,6 +85,14 @@ See [`RESEARCH_FINDINGS.md`](RESEARCH_FINDINGS.md) for verified builder patterns
 - [x] **Safe Drive→Walk step-out & mobile input hook** (`WO-049`, `#50`): `pickSafeExit()` (right 1.9 m → left → behind → wider → fallback, avoiding Rapier boxes & ponds), `mergeWalkInput()` / `mergeDriveInput()` / `setMobileInput()` (**25/25 `street-mode` tests pass**).
 - [x] **Live road/river minimap, mobile touch controls, Settings drawer & polish** (`WO-050`, `#51`; `WO-051`): pure `minimap-data.js` (**12/12 tests pass**), retina `132×132` heading-up road + Falgu River + pond + corridor minimap, virtual thumbstick + Horn/Brake/Sprint buttons (`bottom: 222px` clear of minimap), `⚙` Settings/Quality drawer (`Low`/`Balanced`/`High` default active + touch mode toggle), `user-select: none` on HUD chrome/sliders, and ramp-side lamp posts nudged outside cheek walls (`TZ ± 4.5`).
 
+#### Tier 5A–5C: Living Soundscape, Pilgrim NPCs, Dusk Atmosphere & Showcase Release — **DONE (`WO-052`–`WO-057`)**
+- [x] **Procedural Bodh Gaya ambient soundscape** (`WO-052`, `84de2d7`, `#53`): dawn/day koel & bird chorus, Tibetan/Buddhist chanting fifths drone, and East Approach Corridor market murmur (all gated on `CITY.extras === 'bodhgaya'`, zero recordings).
+- [x] **Waving pilgrim NPCs & golden drop-off beacon** (`WO-053`, `84de2d7`, `#54`): 8 waiting passenger figures matching `FARE_ROUTES` attire with bob/wave animation, amber pickup halos, and glowing pulsing golden drop-off ring + rising light column (`fare-world.js`).
+- [x] **Dusk lantern pools & golden incense motes** (`WO-055` + `WO-057`, `24e5a80`, `#56`): 21 warm additive ground lantern pools driven by scene-wide `G.uNight` + 220 drifting golden winter incense motes (`atmosphere.js`).
+- [x] **Settings volume slider & `DATA.md` credits** (`WO-056`, `24e5a80`, `#57`): persisted `0–100%` sound volume slider inside `⚙` Settings + Poly Haven, CMA `1935.146`, Overture `places`, Open-Meteo, and Rapier attributions.
+- [x] **Showcase `README.md` & fresh `docs/screenshots/`** (`corridor-dusk.png`, `archway-day.png`, `east-gate-ramp.png`, `great-buddha-dusk.png`, `muchalinda-pond.png`), **`130/130` Node + WASM tests pass**.
+- [ ] *(Optional nice-to-have `#55`)* Smooth-normal `Lathe`/`Tube` sculpt upgrade for Muchalinda Naga Buddha (current figure is verified flush on `WL = -1.6` with plinth base `-2.0`, 8 ghat steps, and 18 floating lotuses).
+
 #### Tier 3C: Pinnacle Showcase *(optional, ~2–4 weeks)*
 - [ ] **Hero 3DGS `.spz` precinct** via `sparkjsdev/spark` (WebGL2, inside existing Three.js scene) paired with invisible Rapier collision mesh — only for Mahabodhi inner courtyard / Great Buddha plaza from legally captured multi-angle video or open scans.
 - [ ] **Opt-in WebGPU/TSL branch** (`@takram/three-atmosphere` + `@takram/three-clouds`, wet-road puddle SSR, parallax interior windows) only after Tier 2 ships.
