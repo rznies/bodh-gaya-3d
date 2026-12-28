@@ -42,7 +42,7 @@ trap 'rm -rf "$work"' EXIT
 node "$here/collect.mjs" "$work/shaders" "$@"
 # with nothing else in its environment, which some versions of wine trip over
 compile() {
-  env -i HOME="$HOME" PATH="$PATH" DISPLAY="${DISPLAY:-}" WINEPREFIX="$CACHE/prefix" WINEDEBUG=-all \
+  env -i HOME="$HOME" PATH="$PATH" DISPLAY="${DISPLAY:-}" ${XAUTHORITY:+XAUTHORITY="$XAUTHORITY"} ${XDG_RUNTIME_DIR:+XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR"} WINEPREFIX="$CACHE/prefix" WINEDEBUG=-all \
     WINEDLLOVERRIDES="d3dcompiler_47=n,b;mscoree=;mshtml=" LIBGL_ALWAYS_SOFTWARE=1 LP_NUM_THREADS=1 \
     "$wine" "$work/compile.exe" shaders "$@" </dev/null
 }

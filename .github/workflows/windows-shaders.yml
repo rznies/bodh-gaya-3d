@@ -47,4 +47,6 @@ jobs:
           path: ~/.cache/flyaround-windows
           key: flyaround-windows-5.15.2
       - name: Run Windows shader compile gate
-        run: xvfb-run -a npm run check:windows
+        run: |
+          mkdir -p "$RUNNER_TEMP/xdg"
+          XDG_RUNTIME_DIR="$RUNNER_TEMP/xdg" xvfb-run -a npm run check:windows
