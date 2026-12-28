@@ -89,7 +89,7 @@ export function makeRampBox({ key, x0, y0, x1, y1, z, halfW, thickness = 0.25 })
   };
 }
 
-// ---- Bodh Gaya's hand-built landmark colliders (WO-046, Tier 4C), all in Scene Points ----
+// ---- Bodh Gaya's hand-built landmark colliders (WO-046, Tier 4C; WO-059 Bodhi enclosure), all in Scene Points ----
 // Hand-built extras (the page.js Mahabodhi precinct, the Great Buddha pedestal, the East Approach Corridor
 // stalls) have no Overture building boxes, so the Walk/Drive carpet gets these solid specs automatically through
 // createLazyPhysics({ landmarks }) — pass landmarks: [] to opt out. Every axial gate opening stays wide open:
@@ -113,6 +113,11 @@ export const STATIC_COLLIDERS = [
   { key: 'mahabodhi:wall-west-south', x: 726.8, z: 257.65, halfL: 0.45, halfW: 22.95, halfH: 1.02 },
   // the main temple plinth core under the tower GLB
   { key: 'mahabodhi:plinth-core', x: 787.8, z: 232.6, halfL: 13.5, halfW: 13.5, halfH: 4.0 },
+  // WO-059: the Bodhi Tree + Vajrasana enclosure — one solid box over the brass circumambulation rail
+  // (rail half-extents RX = 8.5, RZ = 6.6 at the TREE scene point (760.8, 232.6) in mahabodhi-complex.js;
+  // the box adds 0.1 m all round and stands 3 m tall, so Walk and Drive can never clip the trunk,
+  // roots or Vajrasana railing). It sits inside the courtyard, clear of all four axial wall gates.
+  { key: 'mahabodhi:bodhi-enclosure', x: 760.8, z: 232.6, halfL: 8.6, halfW: 6.7, halfH: 1.5 },
   // the Great Buddha Statue lotus pedestal
   { key: 'great-buddha:pedestal', x: -191.4, z: 823.6, halfL: 6.5, halfW: 6.5, halfH: 2.25 },
   // the East Approach Corridor stall strips, clear of the central 7 m lane (z 229..236)

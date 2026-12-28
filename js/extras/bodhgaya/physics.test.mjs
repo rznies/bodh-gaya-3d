@@ -434,3 +434,63 @@ test('WO-046: createLazyPhysics auto-registers STATIC_COLLIDERS on ready() unles
   assert.ok(bareWall && Math.abs(bareWall.y) < 1e-3, `opted-out wall line is open ground, y=${bareWall && bareWall.y}`);
   bare.dispose();
 });
+
+// ---- WO-059 (Sprint 1, issue #58): the Bodhi Tree + Vajrasana enclosure collider and the outer-wall audit ----
+
+test('WO-059: STATIC_COLLIDERS carry the solid Bodhi Tree + Vajrasana enclosure box spec', () => {
+  const spec = STATIC_COLLIDERS.find((b) => b.key === 'mahabodhi:bodhi-enclosure');
+  assert.ok(spec, 'the enclosure spec exists');
+  assert.deepEqual(
+    { x: spec.x, z: spec.z, halfL: spec.halfL, halfW: spec.halfW, halfH: spec.halfH },
+    { x: 760.8, z: 232.6, halfL: 8.6, halfW: 6.7, halfH: 1.5 }, // TREE scene point + rail 8.5 x 6.6 + 0.1 m
+  );
+});
+
+test('WO-059: the Bodhi enclosure is solid over the tree and open just outside its rail line', () => {
+  const pw = createPhysicsWorld(R, { gravity: 0, radius: 200 });
+  tick(pw);
+  pw.registerBoxes('landmarks', STATIC_COLLIDERS);
+  pw.syncCarpet(760.8, 232.6);
+  tick(pw);
+  // the box top sits at 2 * halfH = 3.0 m over the tree centre (760.8, 232.6)
+  const top = pw.raycastDown(760.8, 10, 232.6, 20);
+  assert.ok(top && Math.abs(top.y - 3.0) < 1e-3, `enclosure top y=${top && top.y}`);
+  // just outside the rail line (halfW 6.7 -> z 239.3) the ground is open
+  const outside = pw.raycastDown(760.8, 10, 240.0, 20);
+  assert.ok(outside && Math.abs(outside.y) < 1e-3, `outside the enclosure y=${outside && outside.y}`);
+  // a ball thrown horizontally into the trunk line is blocked at the box face (x = 760.8 - 8.6 = 752.2)
+  const blocked = ball(pw, 740, 1.5, 232.6, 0.5, [15, 0, 0]);
+  run(pw, 2.5);
+  const bx = blocked.translation().x;
+  assert.ok(bx < 752.2 && bx > 750.5, `blocked at the enclosure face, x=${bx}`);
+  pw.dispose();
+});
+
+test('WO-059: the Mahabodhi outer wall keeps all four axial gates open and every corner solid', () => {
+  const pw = createPhysicsWorld(R, { radius: 200 });
+  tick(pw);
+  pw.registerBoxes('landmarks', STATIC_COLLIDERS);
+  pw.syncCarpet(787.8, 232.6);
+  tick(pw);
+  // the four axial gates stay walkable (no wall collider blocks the lane; the east lane reads the 0.08 m ramp)
+  for (const [x, z, name] of [
+    [787.8, 185.6, 'north gate'],
+    [726.8, 232.6, 'west gate'],
+    [787.8, 279.6, 'south gate'],
+    [848.8, 232.6, 'east gate ramp lane'],
+  ]) {
+    const hit = pw.raycastDown(x, 10, z, 20);
+    assert.ok(hit && hit.y < 0.5, `${name} open, hit y=${hit && hit.y}`);
+  }
+  // all four wall corners are solid (top y = 2.04) — no walkable gap at any corner
+  for (const [x, z, name] of [
+    [726.8, 185.6, 'north-west corner'],
+    [848.8, 185.6, 'north-east corner'],
+    [726.8, 279.6, 'south-west corner'],
+    [848.8, 279.6, 'south-east corner'],
+  ]) {
+    const hit = pw.raycastDown(x, 10, z, 20);
+    assert.ok(hit && Math.abs(hit.y - 2.04) < 1e-3, `${name} solid, top y=${hit && hit.y}`);
+  }
+  pw.dispose();
+});

@@ -8,7 +8,10 @@
 // (Tier 4D) added the pickSafeExit step-out tests (driver side first on open street, left-side fallback
 // when the right side is blocked by a Rapier box collider or a pond, always outside the rickshaw
 // footprint), the mergeWalkInput / mergeDriveInput keyboard+touch merge tests and the setMobileInput /
-// leave() touch-feed tests. Run with:
+// leave() touch-feed tests. WO-059 (Sprint 1, issue #58) added the safeDriveSpawn corridor/courtyard/pond
+// rejection tests (road-mouth nudge facing west, pond-bank push-out, walk-only ghat yaw stripped), the
+// isCorridorOrSacred flag tests, the Muchalinda north-bank ghat nudge + yawOverride test, the isRaining /
+// dustColorForWeather rain-spray tint tests and the softened-grip stepChassis opt test. Run with:
 //   node --test js/extras/bodhgaya/street-mode.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -34,6 +37,10 @@ import {
   leave,
   stepChassis,
   CHASSIS,
+  safeDriveSpawn,
+  isCorridorOrSacred,
+  isRaining,
+  dustColorForWeather,
 } from './street-mode.js';
 
 const R = await ensureRapier('@dimforge/rapier3d-compat');
@@ -175,8 +182,9 @@ test('clampWalkSpawn stands the capsule on open street, on a raised slab, and pu
 
 // ---- stepChassis: the real Rapier suspension and drive forces ----
 
-// A chassis built exactly the way enterDrive() builds it, on a flat world with no carpet boxes.
-const chassis = (pw, y = 1.4) => {
+// A chassis built exactly the way enterDrive() builds it (WO-059: spawned at suspension rest height), on a
+// flat world with no carpet boxes.
+const chassis = (pw, y = CHASSIS.rest) => {
   const body = pw.world.createRigidBody(
     R.RigidBodyDesc.dynamic().setTranslation(0, y, 0).setLinearDamping(0.4).setAngularDamping(2.2),
   );
@@ -267,11 +275,12 @@ test('safeStreetSpawn nudges the hero-monument centres out to open street, clear
     Math.abs(buddha.x + 160) < 1e-9 && Math.abs(buddha.z - 823.6) < 1e-9 && Math.abs(buddha.y) < 1e-3,
     `Great Buddha nudged east: ${JSON.stringify(buddha)}`,
   );
-  const pond = safeStreetSpawn(786.5, 370.9, pw); // Muchalinda Sarovar surveyed water (WO-043)
+  const pond = safeStreetSpawn(786.5, 370.9, pw); // Muchalinda Sarovar surveyed water (WO-043/WO-059)
   assert.ok(
-    Math.abs(pond.x - 738) < 1e-9 && Math.abs(pond.z - 370.9) < 1e-9 && Math.abs(pond.y) < 1e-3,
-    `Lotus Pond nudged to the west bank: ${JSON.stringify(pond)}`,
+    Math.abs(pond.x - 786.5) < 1e-9 && Math.abs(pond.z - 326.5) < 1e-9 && Math.abs(pond.y) < 1e-3,
+    `Lotus Pond nudged to the north-bank ghat: ${JSON.stringify(pond)}`,
   );
+  assert.equal(pond.yawOverride, Math.PI, 'WO-059: the ghat nudge faces south over the water to the Naga Buddha');
   // every nudged point sits cleanly outside all three keep-out discs
   const discs = [
     [787.8, 232.6, 74],
@@ -486,4 +495,107 @@ test('leave() clears the mobile touch input', () => {
   assert.deepEqual(getMobileInput(), { f: 1, r: 0, throttle: 1, steer: 0, sprinting: true });
   assert.doesNotThrow(() => leave()); // safe with no street mode and no ctx
   assert.deepEqual(getMobileInput(), { f: 0, r: 0, throttle: 0, steer: 0, sprinting: false });
+});
+
+// ---- WO-059: safeDriveSpawn — the rickshaw never spawns in the corridor stalls, courtyard or ponds ----
+
+test('WO-059: safeDriveSpawn nudges corridor-stall and courtyard spawns to the road mouth, facing west', () => {
+  const pw = createPhysicsWorld(R, { radius: 100 });
+  tick(pw); // the ground plane joins the query pipeline on the first step
+  // inside the East Approach Corridor stall rect (scene x 862..938, z 220..245) — the central lane included
+  for (const [x, z] of [
+    [898, 232.6], // the central pedestrian lane
+    [900, 224.3], // beside the north fabric/chai stalls
+    [870, 240.9], // beside the south stalls
+    [787.8, 232.6], // the Mahabodhi centre: safeStreetSpawn nudges to 868, 232.6 — still inside the rect
+  ]) {
+    const spot = safeDriveSpawn(x, z, pw);
+    assert.ok(
+      Math.abs(spot.x - 946) < 1e-9 && Math.abs(spot.z - 232.6) < 1e-9,
+      `(${x}, ${z}) nudged to the road mouth: ${JSON.stringify(spot)}`,
+    );
+    assert.ok(Math.abs(spot.y) < 1e-3, `on the open road: y=${spot.y}`);
+    assert.equal(spot.yawOverride, Math.PI / 2, 'facing west back down the approach');
+  }
+  // open street far from everything is left exactly where it is, with no yawOverride key
+  assert.deepEqual(safeDriveSpawn(0, 0, pw), { x: 0, y: 0, z: 0 });
+  pw.dispose();
+});
+
+test('WO-059: safeDriveSpawn rejects pond water to the nearest dry bank and strips the walk-only ghat yaw', () => {
+  const pw = createPhysicsWorld(R, { radius: 100 });
+  tick(pw);
+  const ponds = [[786.5, -370.9, 44, 41]]; // CITY.ponds: map coords [east, north, halfW, halfH]; scene z = -north
+  // the pond centre: the keep-out disc nudges to the north-bank ghat (786.5, 326.5) — dry land, so the drive
+  // spawn stands there but WITHOUT the walk-only yawOverride
+  const ghat = safeDriveSpawn(786.5, 370.9, pw, { ponds });
+  assert.ok(
+    Math.abs(ghat.x - 786.5) < 1e-9 && Math.abs(ghat.z - 326.5) < 1e-9,
+    `north-bank ghat: ${JSON.stringify(ghat)}`,
+  );
+  assert.equal(ghat.yawOverride, undefined, 'the walk-only ghat yaw never leaks into a drive spawn');
+  assert.ok(!clampOutOfWater(ghat.x, ghat.z, ponds).wet, 'the ghat bank is dry');
+  // a pond-rect corner outside the keep-out disc (826, 408): pushed out along the shallowest axis (south bank)
+  const corner = safeDriveSpawn(826, 408, pw, { ponds });
+  assert.ok(!clampOutOfWater(corner.x, corner.z, ponds).wet, `pushed out of the water: ${JSON.stringify(corner)}`);
+  assert.ok(Math.abs(corner.x - 826) < 1e-9 && corner.z > 411.9, `south bank: ${JSON.stringify(corner)}`);
+  pw.dispose();
+});
+
+test('WO-059: isCorridorOrSacred flags the corridor stalls, the sacred courtyard and pond water', () => {
+  const ponds = [[786.5, -370.9, 44, 41]];
+  assert.ok(isCorridorOrSacred(898, 232.6, ponds), 'the corridor central lane');
+  assert.ok(isCorridorOrSacred(900, 224.3, ponds), 'beside the north stalls');
+  assert.ok(isCorridorOrSacred(787.8, 232.6, ponds), 'the Mahabodhi courtyard disc');
+  assert.ok(isCorridorOrSacred(786.5, 370.9, ponds), 'the pond centre');
+  assert.ok(isCorridorOrSacred(826, 408, ponds), 'a pond-rect corner outside the disc');
+  assert.ok(!isCorridorOrSacred(946, 232.6, ponds), 'the road mouth is clear');
+  assert.ok(!isCorridorOrSacred(786.5, 326.5, ponds), 'the north-bank ghat is dry land');
+  assert.ok(!isCorridorOrSacred(0, 0, ponds), 'open street');
+  assert.ok(isCorridorOrSacred(898, 232.6), 'no ponds passed: the corridor still flags');
+});
+
+// ---- WO-059: isRaining / dustColorForWeather — rain spray instead of dry tan dust ----
+
+test('WO-059: isRaining reads mods.weather.now.rain with a 0.15 threshold and treats garbage as dry', () => {
+  assert.equal(isRaining({ rain: 0 }), false);
+  assert.equal(isRaining({ rain: 0.15 }), false); // exactly at the threshold: still dry
+  assert.equal(isRaining({ rain: 0.16 }), true);
+  assert.equal(isRaining({ rain: 0.55 }), true); // the weather mod's rain kind
+  assert.equal(isRaining({ rain: 1 }), true); // storm
+  assert.equal(isRaining({}), false);
+  assert.equal(isRaining(undefined), false);
+  assert.equal(isRaining(null), false);
+  assert.equal(isRaining({ rain: NaN }), false);
+});
+
+test('WO-059: dustColorForWeather returns warm ochre dust when dry and cool wet spray in rain', () => {
+  assert.deepEqual(dustColorForWeather({ rain: 0 }), { colorHex: 0xc29e74, isWet: false });
+  assert.deepEqual(dustColorForWeather({ rain: 0.15 }), { colorHex: 0xc29e74, isWet: false });
+  assert.deepEqual(dustColorForWeather(undefined), { colorHex: 0xc29e74, isWet: false });
+  assert.deepEqual(dustColorForWeather({ rain: 0.2 }), { colorHex: 0xc8d4df, isWet: true });
+  assert.deepEqual(dustColorForWeather({ rain: 0.4 }), { colorHex: 0xc8d4df, isWet: true }); // at 0.4: still misty
+  assert.deepEqual(dustColorForWeather({ rain: 0.55 }), { colorHex: 0xd7e0e8, isWet: true }); // heavy rain: lighter
+  assert.deepEqual(dustColorForWeather({ rain: 1 }), { colorHex: 0xd7e0e8, isWet: true });
+});
+
+test('WO-059: stepChassis honours a softened grip opt — wet sand keeps more lateral slide', () => {
+  const pw = createPhysicsWorld(R, { radius: 100 });
+  tick(pw);
+  const slide = (grip) => {
+    const body = chassis(pw),
+      rig = { susp: [] };
+    body.setLinvel({ x: 5, y: 0, z: 0 }, true); // pure lateral at yaw 0 (scene right is +x)
+    stepChassis(pw, body, rig, { throttle: 0, steer: 0 }, 1 / 60, { grip });
+    const x = body.linvel().x;
+    pw.world.removeRigidBody(body);
+    return x;
+  };
+  const dry = slide(CHASSIS.grip),
+    wet = slide(CHASSIS.grip * 0.78);
+  // one 60 Hz tick bleeds lat * min(1, dt * grip): dry keeps 5 * (1 - 8/60), the wet multiplier keeps more
+  assert.ok(Math.abs(dry - 5 * (1 - CHASSIS.grip / 60)) < 1e-6, `dry grip bleed: ${dry}`);
+  assert.ok(Math.abs(wet - 5 * (1 - (CHASSIS.grip * 0.78) / 60)) < 1e-6, `wet grip bleed: ${wet}`);
+  assert.ok(wet > dry, `softened grip slides more: wet ${wet} > dry ${dry}`);
+  pw.dispose();
 });

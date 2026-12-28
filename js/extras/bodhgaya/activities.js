@@ -120,10 +120,12 @@ export const ACTIVITIES = [
     cat: 'Views',
     icon: '✧',
     title: 'Mahabodhi Corridor (Dusk)',
-    desc: 'Spawn on foot under the outer corridor archway, facing west down the lantern-lit marigold and chai-stall corridor toward the illuminated Mahabodhi Gate.',
+    desc: 'Set the clock to 19:18 haze and spawn on foot under the outer corridor archway, facing west down the lantern-lit marigold and chai-stall corridor toward the illuminated Mahabodhi Gate.',
     x: 924,
     z: 232.6,
     yaw: Math.PI / 2, // face west, straight down the corridor toward the Mahabodhi Gate
+    hour: 19.3, // WO-060: the dusk in the name is real — the clock and sky come along
+    weather: 'haze',
   },
   {
     id: 'lotus-roof-hunt',

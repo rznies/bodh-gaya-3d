@@ -1,5 +1,7 @@
 // WO-035 (Tier 3B Wave 1): unit tests for the pure Pilgrim Fare Shift engine. No imports, no DOM, no three:
 //   node --test js/extras/bodhgaya/fares.test.mjs
+// WO-059 (Sprint 1, issue #58) added the pause-on-G / resume-on-V tests: pause() freezes the meter (step()
+// returns null, the timer does not tick), resume() thaws it, and start()/stop()/complete/timeout clear the pause.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { FARE_ROUTES, bearingDeg, createFareShift } from './fares.js';
@@ -565,5 +567,86 @@ test('invalid routes are dropped at creation; step() with no active fare is a sa
   engine.stop();
   assert.equal(engine.step({ x: 0, z: -100, dt: 1 }), null); // no active fare
   assert.equal(engine.step(), null); // no sample at all
+  assert.equal(engine.getActive(), null);
+});
+
+// ---- WO-059 (Sprint 1, issue #58): pause-on-G / resume-on-V — the meter freezes instead of silently stopping ----
+
+test('WO-059: pause() freezes an active fare — step() returns null and the timer does not tick', () => {
+  const engine = createFareShift({ routes: [customRoute()], storage: mockStorage() });
+  const seen = [];
+  engine.onEvent((e) => seen.push(e));
+  assert.equal(engine.pause(), null); // no active fare: safe no-op, no event
+  assert.equal(engine.isPaused(), false);
+  assert.deepEqual(seen, []);
+  engine.start('custom');
+  assert.equal(engine.getActive().paused, false); // a fresh fare starts unpaused
+  assert.equal(engine.isPaused(), false);
+  const fare = engine.pause();
+  assert.ok(fare, 'pause returns the snapshot');
+  assert.equal(fare.paused, true);
+  assert.equal(fare.route.id, 'custom');
+  assert.equal(engine.isPaused(), true);
+  assert.equal(engine.getActive().paused, true);
+  assert.deepEqual(
+    seen.map((e) => e.type),
+    ['start', 'pause'],
+  );
+  assert.equal(seen[1].fare.paused, true);
+  // a double pause is a no-op: no second event
+  assert.equal(engine.pause(), null);
+  assert.deepEqual(
+    seen.map((e) => e.type),
+    ['start', 'pause'],
+  );
+  // while paused the meter is frozen: step returns null and elapsed/remaining/comfort do not move
+  const before = engine.getActive();
+  assert.equal(engine.step({ x: 0, z: -50, dt: 5 }), null);
+  assert.equal(engine.step({ x: 0, z: -100, dt: 60 }), null); // even an arrival sample is ignored
+  const after = engine.getActive();
+  assert.ok(after, 'the fare survives the pause');
+  assert.equal(after.elapsed, before.elapsed);
+  assert.equal(after.remaining, before.remaining);
+  assert.equal(after.comfort, before.comfort);
+});
+
+test('WO-059: resume() thaws a paused fare and the meter ticks again; stop()/start() clear the pause', () => {
+  const engine = createFareShift({ routes: [customRoute()], storage: mockStorage() });
+  const seen = [];
+  engine.onEvent((e) => seen.push(e.type));
+  assert.equal(engine.resume(), null); // nothing active
+  engine.start('custom');
+  assert.equal(engine.resume(), null); // active but not paused: no event
+  engine.step({ x: 0, z: 0, dt: 2 });
+  engine.pause();
+  assert.equal(engine.getActive().elapsed, 2);
+  const fare = engine.resume();
+  assert.ok(fare, 'resume returns the snapshot');
+  assert.equal(fare.paused, false);
+  assert.equal(engine.isPaused(), false);
+  assert.deepEqual(seen, ['start', 'pause', 'resume']);
+  // the meter ticks again from exactly where it froze
+  engine.step({ x: 0, z: 0, dt: 3 });
+  assert.equal(engine.getActive().elapsed, 5);
+  // pause -> stop clears the pause: no resume is possible afterwards, and the stop snapshot reads clean
+  engine.pause();
+  assert.equal(engine.isPaused(), true);
+  const stopped = engine.stop();
+  assert.equal(stopped.paused, false);
+  assert.equal(engine.isPaused(), false);
+  assert.equal(engine.resume(), null);
+  assert.equal(engine.getActive(), null);
+  // pause -> start (a brand-new route) also clears the pause
+  engine.start('custom');
+  engine.pause();
+  engine.start('custom');
+  assert.equal(engine.isPaused(), false);
+  assert.equal(engine.getActive().paused, false);
+  // and a paused fare still completes normally after a resume
+  engine.pause();
+  engine.resume();
+  const result = engine.step({ x: 0, z: -100, dt: 1 });
+  assert.equal(result.routeId, 'custom');
+  assert.equal(engine.isPaused(), false);
   assert.equal(engine.getActive(), null);
 });

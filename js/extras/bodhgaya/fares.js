@@ -12,13 +12,21 @@
 //                           -> snapshot or null (unknown id / no routes); fires { type: 'start', fare }.
 //                           Starting while a fare is active replaces it silently (only the new 'start' fires).
 //     stop()                cancel the active fare -> its snapshot or null; fires { type: 'stop' } when one was active
+//     pause()               WO-059: freeze an active fare (G, Drive -> Walk) -> its snapshot or null; fires
+//                           { type: 'pause', fare }. While paused, step() returns null and the timer does NOT tick
+//     resume()              WO-059: unfreeze a paused fare (V, back into Drive) -> its snapshot or null; fires
+//                           { type: 'resume', fare }
+//     isPaused()            WO-059: whether an active fare is currently paused (boolean)
 //     onBump(normalSpeedMs) suspension hit: above 1.1 m/s costs comfort -> { type: 'bump', comfort, penalty } or null
 //     step(sample)          advance { x, z, speedKmh, braking, dt } -> result on arrival, { type: 'timeout', fare }
-//                           on timeout, else null; fires { type: 'complete', result } / { type: 'timeout', fare }
-//     getActive()           snapshot of the active fare incl. dist + bearingDeg toward the drop-off, or null
+//                           on timeout, else null; fires { type: 'complete', result } / { type: 'timeout', fare }.
+//                           Returns null while paused (WO-059) — the meter is frozen, not silently stopped
+//     getActive()           snapshot of the active fare incl. dist + bearingDeg toward the drop-off and the
+//                           WO-059 paused flag, or null
 //     getRecords()          cloned { totalFares, totalRupees, cleanRides, bestComfort, bestShiftRupees }
 //     resetRecords()        zero the records and persist; returns the cleared records
-//     onEvent(fn)           subscribe -> unsubscribe; events: 'start', 'stop', 'bump', 'complete', 'timeout'
+//     onEvent(fn)           subscribe -> unsubscribe; events: 'start', 'stop', 'pause', 'resume', 'bump',
+//                           'complete', 'timeout'
 //
 // Coordinates: scene coords (x = east, z = -north, metres from CITY.origin), matching street-mode.js telemetry
 // and passport.js — no map-coord flip anywhere in this module. Each fare is one shift: shiftRupees starts at 0
@@ -223,6 +231,7 @@ export function createFareShift({ routes = FARE_ROUTES, storage = null, storageK
   let records = read();
   const listeners = new Set();
   let active = null; // internal active fare state (brakeTimer/brakeCooldown never leave the engine)
+  let paused = false; // WO-059: a G press (Drive -> Walk) freezes the meter instead of silently stopping the fare
   let lastX = 0,
     lastZ = 0; // last known scene position; route.from at start
   let rotation = 0; // deterministic next-route pointer for implicit starts
@@ -266,6 +275,7 @@ export function createFareShift({ routes = FARE_ROUTES, storage = null, storageK
       promiseKept: active.promiseKept,
       shiftRupees: active.shiftRupees,
       remaining: active.remaining,
+      paused: Boolean(paused), // WO-059: the meter is frozen while a G pause holds
       dist: Math.hypot(dx, dz),
       bearingDeg: bearingDeg(dx, dz),
     };
@@ -287,6 +297,7 @@ export function createFareShift({ routes = FARE_ROUTES, storage = null, storageK
     }
     lastX = route.from.x;
     lastZ = route.from.z;
+    paused = false; // WO-059: a fresh fare (a brand-new route) always starts unpaused
     active = {
       route,
       state: 'to-dropoff',
@@ -307,11 +318,36 @@ export function createFareShift({ routes = FARE_ROUTES, storage = null, storageK
 
   const stop = () => {
     if (!active) return null;
+    paused = false; // WO-059: stopping clears any G pause
     const fare = snapshot();
     active = null;
     fire({ type: 'stop' });
     return fare;
   };
+
+  // WO-059: freeze the meter on a Drive -> Walk switch (G) — the fare survives on foot and resumes on V.
+  // Returns the paused snapshot (paused: true) and fires { type: 'pause', fare }; null when no fare is
+  // active or it is already paused (a double G never fires twice).
+  const pause = () => {
+    if (!active || paused) return null;
+    paused = true;
+    const fare = snapshot();
+    fire({ type: 'pause', fare });
+    return fare;
+  };
+
+  // WO-059: thaw a G-paused fare on the V switch back into Drive. Returns the resumed snapshot
+  // (paused: false) and fires { type: 'resume', fare }; null when no fare is active or it is not paused.
+  const resume = () => {
+    if (!active || !paused) return null;
+    paused = false;
+    const fare = snapshot();
+    fire({ type: 'resume', fare });
+    return fare;
+  };
+
+  // WO-059: whether an active fare is currently frozen by a G pause
+  const isPaused = () => Boolean(active && paused);
 
   // A suspension hit above 1.1 m/s costs comfort (capped per hit, floored at 0); two bumps or one hard hit
   // above 4.5 m/s breaks the promise. Gentle taps at or below 1.1 m/s are ignored.
@@ -327,9 +363,10 @@ export function createFareShift({ routes = FARE_ROUTES, storage = null, storageK
   };
 
   // One telemetry sample. Arrival at the drop-off is checked before the timeout, so reaching the gate on the
-  // final allowed sample still completes the ride.
+  // final allowed sample still completes the ride. WO-059: while a G pause holds, the sample is ignored
+  // entirely — the timer does NOT tick down, no braking or speed promise is judged, nothing moves.
   const step = (sample = {}) => {
-    if (!active) return null;
+    if (!active || paused) return null;
     const { x, z, speedKmh = 0, braking = false, dt = 0 } = sample || {};
     const fare = active,
       route = fare.route;
@@ -397,6 +434,7 @@ export function createFareShift({ routes = FARE_ROUTES, storage = null, storageK
       });
       persist();
       active = null;
+      paused = false; // WO-059: a completed fare leaves no pause behind
       fire({ type: 'complete', result });
       return result;
     }
@@ -404,6 +442,7 @@ export function createFareShift({ routes = FARE_ROUTES, storage = null, storageK
     if (fare.remaining <= 0) {
       const event = { type: 'timeout', fare: snapshot() };
       active = null;
+      paused = false; // WO-059: a timed-out fare leaves no pause behind
       fire(event);
       return event;
     }
@@ -427,5 +466,5 @@ export function createFareShift({ routes = FARE_ROUTES, storage = null, storageK
     return () => listeners.delete(fn);
   };
 
-  return { start, stop, onBump, step, getActive, getRecords, resetRecords, onEvent };
+  return { start, stop, pause, resume, isPaused, onBump, step, getActive, getRecords, resetRecords, onEvent };
 }

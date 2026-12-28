@@ -174,6 +174,9 @@ export function initGameHud({
   body.append(drawer);
 
   let drawerOpen = false;
+  // WO-060: a spot the pilgrim picked in the Passport drawer to track on the street compass pill
+  // ({ id, name, x, z } in scene metres, or null); auto-clears once that spot is stamped
+  let selectedTarget = null;
   let menu = null; // WO-044: assigned in the WO-038 section below; drawer and menu are mutually exclusive
   // WO-050: assigned in the Settings / touch section below; declared early so the drawer, menu and mode
   // painters above can reference them without a temporal-dead-zone surprise
@@ -198,9 +201,11 @@ export function initGameHud({
     spotList.replaceChildren(
       ...spotPts.map((s) => {
         const got = passport.hasSpot(s.id),
+          tracking = selectedTarget?.id === s.id,
           li = el('li', null, got ? 'stamped' : ''),
           txt = el('div', null, 'spotTxt'),
           nm = el('b', null, null, s.name),
+          track = el('button', null, 'track' + (tracking ? ' on' : ''), tracking ? 'Tracking ×' : 'Track'),
           go = el('button', null, 'go', 'Go');
         if (s.local) {
           const lo = el('span', null, 'local', s.local);
@@ -208,13 +213,28 @@ export function initGameHud({
           nm.append(' ', lo);
         }
         txt.append(nm, el('small', null, null, s.fact));
+        // WO-060: Track points the street compass pill at this spot (a second tap clears it)
+        track.type = 'button';
+        track.setAttribute('aria-pressed', String(tracking));
+        track.setAttribute(
+          'aria-label',
+          tracking ? `Stop tracking ${s.name}` : `Track ${s.name} on the street compass`,
+        );
+        track.onclick = () => {
+          selectedTarget = tracking ? null : { id: s.id, name: s.name, x: s.x, z: s.z };
+          renderDrawer();
+          showToast(
+            selectedTarget ? `Tracking ${s.name} — follow the street pill` : 'Target cleared',
+            { gold: false, ms: 2200 },
+          );
+        };
         go.type = 'button';
         go.setAttribute('aria-label', `Visit ${s.name}`);
         go.onclick = () => {
           closeDrawer();
           onVisit?.(s.tuple);
         };
-        li.append(el('span', null, 'seal', got ? '✦' : '○'), txt, go);
+        li.append(el('span', null, 'seal', got ? '✦' : '○'), txt, track, go);
         return li;
       }),
     );
@@ -290,6 +310,8 @@ export function initGameHud({
     if (e.type === 'spot') showToast(`✦ Stamped: ${e.item.name} · ${st.visitedCount}/${st.totalSpots}`);
     else if (e.type === 'lotus') showToast(`✿ Golden Lotus Found! · ${st.lotusCount}/${st.totalLotuses}`);
     else if (e.type === 'complete') showToast('★ Bodh Gaya Pilgrim Complete!', { ms: 5200 });
+    // WO-060: a tracked target clears itself once the pilgrim stamps that very spot
+    if (e.type === 'spot' && selectedTarget?.id === e.item?.id) selectedTarget = null;
     paintPill();
     if (drawerOpen) renderDrawer();
   });
@@ -318,9 +340,14 @@ export function initGameHud({
         break;
       }
       case 'drive-at':
+        // WO-060: a descriptor may carry its own clock and sky (a dusk drive, a dawn cruise)
+        if (Number.isFinite(a.hour)) setTime?.(a.hour);
+        if (a.weather) setWeather?.(a.weather);
         startDriveAt?.({ x: a.x, z: a.z, yaw: a.yaw });
         break;
       case 'walk-at':
+        if (Number.isFinite(a.hour)) setTime?.(a.hour); // WO-060: e.g. Mahabodhi Corridor (Dusk)
+        if (a.weather) setWeather?.(a.weather);
         startWalkAt?.({ x: a.x, z: a.z, yaw: a.yaw, raw: !!a.raw }); // WO-044: forward the descriptor's raw flag
         break;
       case 'passport':
@@ -749,6 +776,8 @@ export function initGameHud({
     exitBtn = el('button', 'hudExit', null, 'Exit');
   streetPill.hidden = true;
   hornBtn.type = exitBtn.type = 'button';
+  hornBtn.title = 'Sound the horn (Space)'; // WO-060: compact, unambiguous street controls
+  exitBtn.title = 'Back to the map (Esc)';
   targetEl.append(targetTxt, targetArrow);
   streetPill.append(speedEl, compassEl, targetEl, hornBtn, exitBtn);
   body.append(streetPill);
@@ -931,28 +960,62 @@ export function initGameHud({
     speedEl.textContent = mode === 'drive' ? `${Math.round(t.speedKmh)} km/h` : 'WALK';
     speedEl.classList.toggle('braking', !!t.braking);
     compassEl.textContent = `${compass(deg)} ${Math.round(deg)}°`;
-    // next target: the nearest unstamped spot, else the nearest lotus, else the completion line
-    const spot = passport.nearestUnvisitedSpot(t.x, t.z),
-      tgt = spot ?? passport.nearestLotus(t.x, t.y, t.z);
-    if (tgt) {
-      targetTxt.textContent = `${spot ? '' : '✿ '}${tgt.name} · ${Math.round(tgt.dist)} m`;
-      targetArrow.style.transform = `rotate(${tgt.bearingDeg - deg}deg)`;
+    // WO-060: the target pill follows a three-level priority — (1) the active fare's drop-off, (2) a spot
+    // the pilgrim picked with Track in the Passport drawer, (3) the nearest unstamped spot / lotus as before
+    const active = getFares?.()?.getActive?.() ?? null;
+    let name = '',
+      dist = 0,
+      bearing = 0,
+      clearable = false;
+    if (active) {
+      name = `₹ ${active.route.toLabel}`;
+      dist = active.dist;
+      bearing = active.bearingDeg;
+    } else if (selectedTarget) {
+      const dx = selectedTarget.x - t.x,
+        dz = selectedTarget.z - t.z;
+      name = selectedTarget.name;
+      dist = Math.hypot(dx, dz);
+      bearing = bearingDegrees(dx, dz);
+      clearable = true;
+    } else {
+      const spot = passport.nearestUnvisitedSpot(t.x, t.z),
+        tgt = spot ?? passport.nearestLotus(t.x, t.y, t.z);
+      if (tgt) {
+        name = `${spot ? '' : '✿ '}${tgt.name}`;
+        dist = tgt.dist;
+        bearing = tgt.bearingDeg;
+      }
+    }
+    if (name) {
+      targetTxt.textContent = `${name} · ${Math.round(dist)} m`;
+      targetArrow.style.transform = `rotate(${bearing - deg}deg)`;
     } else {
       targetTxt.textContent = '★ All stamped — pilgrim complete!';
       targetArrow.style.transform = 'none';
     }
+    // WO-060: a Passport-picked target can also be cleared straight from the pill
+    targetEl.onclick = clearable
+      ? () => {
+          selectedTarget = null;
+          showToast('Target cleared', { gold: false, ms: 1800 });
+        }
+      : null;
+    targetEl.title = clearable ? 'Tracked target — click to clear' : '';
     drawRadar(t, deg);
   };
 
   // ---- WO-038: the pilgrim fare strip (tiny top-center, keeping the bottom pill ultra-clean) ----
   const fareStrip = el('div', 'fareStrip'),
     fareRoute = el('span', 'fareRoute'),
+    fareState = el('span', 'fareState'), // WO-060: the subtle '(PAUSED · V)' badge while a fare is paused
     fareComfort = el('span', 'fareComfort'),
     fareRupees = el('span', 'fareRupees'),
     fareTimer = el('span', 'fareTimer'),
     farePromise = el('span', 'farePromise');
   fareStrip.hidden = true;
-  fareStrip.append(fareRoute, fareComfort, fareRupees, fareTimer, farePromise);
+  fareState.hidden = true;
+  fareStrip.append(fareRoute, fareState, fareComfort, fareRupees, fareTimer, farePromise);
   body.append(fareStrip);
 
   // ---- WO-038: the 3D→screen projected Golden Drop-Off Waypoint Pin ----
@@ -975,6 +1038,9 @@ export function initGameHud({
       });
     } else if (e.type === 'bump') showToast(`Oof! Comfort -${e.penalty}%`, { gold: false, ms: 2200 });
     else if (e.type === 'timeout') showToast('Fare expired', { gold: false, ms: 2600 });
+    // WO-060: pause/resume are emitted by fares.js when the shift supports them; optional until then
+    else if (e.type === 'pause') showToast('Fare paused — press V to resume', { gold: false, ms: 3000 });
+    else if (e.type === 'resume') showToast('Fare resumed', { gold: false, ms: 2000 });
     if (e.type === 'complete' && drawerOpen) renderDrawer(); // WO-044: keep the Driver Stats line live
   };
   const syncFares = () => {
@@ -994,10 +1060,16 @@ export function initGameHud({
         fareStrip.hidden = true;
         body.classList.remove('fare-on');
       }
+      fareStrip.classList.remove('paused'); // WO-060: no fare, no paused badge
       return;
     }
     fareStrip.hidden = false;
     body.classList.add('fare-on'); // style.css steps the toast down below the strip
+    // WO-060: a paused fare goes quiet — the badge says how to resume, the urgency drains out (style.css)
+    const paused = !!act.paused;
+    fareStrip.classList.toggle('paused', paused);
+    fareState.hidden = !paused;
+    if (paused) fareState.textContent = '(PAUSED · V)';
     fareRoute.textContent = act.route.title;
     fareComfort.textContent = `${act.comfort}%`;
     fareComfort.className = 'fareComfort ' + (act.comfort >= 80 ? 'good' : act.comfort >= 50 ? 'warn' : 'bad');

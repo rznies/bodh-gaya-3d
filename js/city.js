@@ -37,7 +37,7 @@ export const CITY = {
   timeZone: 'Asia/Kolkata', // for the Now button
   about:
     'A realistic 3D model of Bodh Gaya in Bihar, India, that you fly through in the browser: the Mahabodhi Temple and the Bodhi Tree where the Buddha attained enlightenment, the Great Buddha Statue, and the monasteries that Buddhist countries from Thailand to Bhutan have built here for pilgrims. Real building footprints, roads and trees from open map data, seen in the golden haze of a winter afternoon.',
-  credit: '© OpenStreetMap contributors, Overture, Google, Copernicus, Meta/WRI', // the line in the corner
+  credit: '© OpenStreetMap contributors, Overture, Google Open Buildings (CC BY 4.0), Copernicus, Meta/WRI', // the line in the corner
   credits: [
     'Buildings, roads, water and place names: Overture Maps Foundation, © OpenStreetMap contributors (ODbL 1.0)',
     'Building heights: Google Open Buildings 2.5D Temporal (CC BY 4.0)',
@@ -131,7 +131,7 @@ export const CITY = {
   spots: [
     ['mahabodhi', 'Mahabodhi Temple', 'महाबोधि मंदिर', 787.8, -232.6, 26, 380, 40, 12, 17.1, 'The 52-metre brick shikhara over the spot where the Buddha found enlightenment; a UNESCO World Heritage Site since 2002.', 62, 'haze'],
     ['lotus-pond', 'Muchalinda Lotus Pond', 'मुचलिंद सरोवर', 786.5, -370.9, 3, 230, 15, 26, 7.4, 'The pond where the Buddha spent his sixth week after enlightenment, sheltered from the rain by the serpent king Muchalinda.', 16],
-    ['great-buddha', 'Great Buddha Statue', 'विशाल बुद्ध प्रतिमा', -191.4, -823.6, 13, 300, 80, 9, 16.6, 'A 25-metre seated sandstone Buddha in the earth-touching mudra, inaugurated in 1989 and blessed by the Dalai Lama.', 32],
+    ['great-buddha', 'Great Buddha Statue', 'विशाल बुद्ध प्रतिमा', -191.4, -823.6, 13, 300, 80, 9, 16.6, 'A 25-metre sandstone Buddha seated on a lotus in dhyana mudra, ringed by his ten principal disciples and inaugurated in 1989.', 32],
     ['royal-thai', 'Royal Thai Monastery', 'रॉयल थाई मठ', 137.0, -433.3, 13, 330, 155, 13, 9.0, 'Wat Thai Buddhagaya: a royal Thai monastery with tiered gilded roofs, built for Thai pilgrims in the 1950s.', 30],
     ['tegar', 'Tergar Monastery', 'तेरगर मठ', -71.7, 552.5, 11, 360, -55, 12, 9.8, 'The Indian seat of the Karmapa, with a gold-roofed prayer hall around a courtyard.', 26],
     ['karma', 'Karma Temple', 'कर्मा मंदिर', -87.4, -711.0, 9, 260, 115, 14, 10.5, 'A Karma Kagyu temple with white walls and a crimson frieze, a short walk from the Great Buddha Statue.', 22],

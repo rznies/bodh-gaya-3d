@@ -29,7 +29,10 @@ export function ui(C, opts = {}) {
     run = false,
     names = true,
     own = false, // the visitor has set the clock, so landmarks leave it alone
-    ownSky = false; // and the same for the weather
+    ownSky = false, // and the same for the weather
+    hashSpot = null, // WO-060: the landmark tuple currently riding in the URL hash, if any
+    urlTimer = 0, // WO-060: the pending syncUrl write, if any
+    urlReady = false; // WO-060: whether boot (and its cold deep-link parsing) has finished
 
   // ---- clock ----
   const fmt = (h) => {
@@ -43,6 +46,7 @@ export function ui(C, opts = {}) {
     $('hm').textContent = fmt(h);
     $('time').value = h;
     $('time').setAttribute('aria-valuetext', fmt(h));
+    syncUrl(); // WO-060: the address bar follows the clock
   };
   const toHour = (h, sec) => {
     if (calm || !sec) return hour(h);
@@ -83,6 +87,7 @@ export function ui(C, opts = {}) {
       b.setAttribute('aria-checked', String(on));
       b.tabIndex = on ? 0 : -1;
     }
+    syncUrl(); // WO-060: and the sky
   };
   for (const b of skies)
     b.onclick = () => {
@@ -99,15 +104,52 @@ export function ui(C, opts = {}) {
     b.click();
   });
 
+  // ---- WO-060: live URL state — the address bar reflects the clock, the sky and the hashed landmark ----
+  // A trailing throttle (~800 ms): a single change lands shortly after it happens, while a continuously
+  // running clock still syncs at most every 800 ms instead of starving a pure debounce. Boot is excluded
+  // (urlReady) so cold deep-links (?at=, ?hour=, #hash) parse untouched, and calm / headless-clean modes
+  // never write. Only hour, w and the hash are touched; every other param (?at=, ?q=, ?film=) survives.
+  const syncUrl = () => {
+    if (!urlReady || calm || body.contains('clean') || urlTimer) return;
+    urlTimer = setTimeout(() => {
+      urlTimer = 0;
+      if (!urlReady || calm || body.contains('clean')) return;
+      try {
+        const u = new URL(location.href);
+        u.searchParams.set('hour', E.hour.toFixed(1));
+        const w = weather?.current;
+        if (w && w !== 'clear') u.searchParams.set('w', w);
+        else u.searchParams.delete('w');
+        u.hash = hashSpot ? '#' + hashSpot[0] : '';
+        history.replaceState(null, '', u);
+      } catch {}
+    }, 800);
+  };
+  // where the visitor actually is, in scene metres: the street body in Walk/Drive, the bird in flight,
+  // the map camera target otherwise (all expose plain { x, z })
+  const eyeXZ = () => {
+    if (streetLevel()) {
+      const t = street.getTelemetry?.();
+      if (t && Number.isFinite(t.x)) return t;
+    }
+    if (bird.flying?.()) return bird.state.p;
+    return C.t;
+  };
+
   // ---- film look, sound, names, nothing at all ----
-  let film = lens?.current !== 'clean';
-  if (lens?.preset)
+  // WO-060: sharp 'clean' is the default look; the film grading is opt-in — the #film button anytime,
+  // or an explicit ?film=1 (or ?lens=film) deep-link, which always wins over the default
+  let film =
+    new URLSearchParams(location.search).get('film') === '1' ||
+    new URLSearchParams(location.search).get('lens') === 'film';
+  if (lens?.preset) {
+    lens.preset(film ? 'film' : 'clean');
     $('film').onclick = () => {
       film = !film;
       lens.preset(film ? 'film' : 'clean');
       $('film').setAttribute('aria-pressed', String(film));
     };
-  else $('film').hidden = true;
+  } else $('film').hidden = true;
   $('film').setAttribute('aria-pressed', String(film));
   if (sound?.toggle)
     $('snd').onclick = async () => {
@@ -117,10 +159,15 @@ export function ui(C, opts = {}) {
       if (on === false && sound.failed) hint('This browser would not start the sound.', 5);
     };
   else $('snd').hidden = true;
-  // names of places: on over the map, off in flight, and each remembers what the visitor last chose
+  // names of places: on over the map, off in flight and at street level (WO-060: floating city-map names
+  // must not cut through the Mahabodhi courtyard or clutter Walk/Drive), each remembering the last choice
   let named = false;
+  const streetLevel = () => {
+    const m = street?.getMode?.();
+    return m === 'walk' || m === 'drive';
+  };
   const tags = () => {
-    const on = bird.flying?.() ? named : names;
+    const on = !streetLevel() && (bird.flying?.() ? named : names);
     $('lab').setAttribute('aria-pressed', String(on));
     $('names').hidden = !on;
     return on;
@@ -170,6 +217,11 @@ export function ui(C, opts = {}) {
     ground();
     mark(s);
     say(s[1], s[2], s[10]);
+    // WO-060: the visited landmark rides in the URL hash (syncUrl clears it once the visitor moves on)
+    hashSpot = s;
+    try {
+      history.replaceState(null, '', '#' + s[0]);
+    } catch {}
     const b = document.querySelector(`#places [data-id="${s[0]}"]`);
     b?.scrollIntoView({ block: 'nearest', inline: 'center', behavior: calm ? 'auto' : 'smooth' });
     if (withHour || !own) toHour(s[9], calm ? 0 : sec || 3);
@@ -188,30 +240,62 @@ export function ui(C, opts = {}) {
       b.textContent = s[1];
       b.onclick = () => {
         endTour();
-        visit(s);
-        try {
-          history.replaceState(null, '', '#' + s[0]);
-        } catch {}
+        visit(s); // WO-060: visit() itself sets the #hash now
       };
       return b;
     }),
   );
 
   // ---- tour ----
-  let touring = false;
+  // WO-060: while the tour runs, a compact Prev / progress / Next / Stop bar replaces #tour, and the dock
+  // never fades into the idle rest (body.touring in style.css) — the DOM is injected here, index.html untouched
+  let touring = false,
+    tourIdx = 0;
+  const tourBar = document.createElement('span');
+  tourBar.id = 'tourBar';
+  tourBar.hidden = true;
+  const tourBtn = (label, aria) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = label;
+    b.setAttribute('aria-label', aria);
+    return b;
+  };
+  const tourPrev = tourBtn('◀', 'Previous tour stop'),
+    tourBadge = document.createElement('span'),
+    tourNext = tourBtn('▶', 'Next tour stop'),
+    tourStop = tourBtn('Stop', 'Stop the tour');
+  tourBadge.id = 'tourBadge';
+  tourBar.append(tourPrev, tourBadge, tourNext, tourStop);
+  $('tour').after(tourBar);
+  const paintTour = () => {
+    body.toggle('touring', touring);
+    $('tour').hidden = touring || !TOUR.length;
+    tourBar.hidden = !touring;
+    $('tour').textContent = touring ? 'Stop the tour' : 'Take the tour';
+    tourBadge.textContent = TOUR.length ? `${(tourIdx % TOUR.length) + 1} / ${TOUR.length}` : '';
+  };
   const endTour = () => {
     if (!touring) return;
     touring = false;
     C.tour = null;
-    $('tour').textContent = 'Take the tour';
+    paintTour();
   };
   C.onTour = () => {
     touring = false;
-    $('tour').textContent = 'Take the tour';
+    paintTour();
+  };
+  const stopTour = () => {
+    C.stop();
+    endTour();
   };
   const leg = (i) => {
-    const s = SPOTS.find((q) => q[0] === TOUR[i % TOUR.length]),
-      f = visit(s, i ? 6.5 : 4, true);
+    const n = TOUR.length,
+      j = ((i % n) + n) % n; // Prev from the first stop wraps round to the last
+    tourIdx = j;
+    const s = SPOTS.find((q) => q[0] === TOUR[j]),
+      f = visit(s, j ? 6.5 : 4, true);
+    paintTour(); // the progress badge follows the leg
     const dwell = () => {
       let t = 0;
       C.tour = (dt) => {
@@ -220,23 +304,35 @@ export function ui(C, opts = {}) {
           C.g.yaw += dt * 0.05;
           C.set(C.g);
         }
-        if (t > (calm ? 6 : 9)) leg(i + 1);
+        if (t > (calm ? 6 : 9)) leg(j + 1);
       };
     };
     if (calm) dwell();
     else f.end = (ok) => (ok ? dwell() : C.onTour());
   };
+  tourPrev.onclick = () => {
+    if (touring) leg(tourIdx - 1);
+    tourPrev.blur();
+  };
+  tourNext.onclick = () => {
+    if (touring) leg(tourIdx + 1);
+    tourNext.blur();
+  };
+  tourStop.onclick = () => {
+    stopTour();
+    tourStop.blur();
+  };
   $('tour').hidden = !TOUR.length;
   $('tour').onclick = () => {
     if (touring) {
-      C.stop();
-      endTour();
+      stopTour();
       return;
     }
     ground();
     touring = true;
+    tourIdx = 0;
     run && toggleRun();
-    $('tour').textContent = 'Stop the tour';
+    paintTour();
     hint('');
     leg(0);
   };
@@ -274,6 +370,7 @@ export function ui(C, opts = {}) {
       driveB.setAttribute('aria-pressed', String(mode === 'drive'));
     };
     street.onModeChange.push(paint);
+    street.onModeChange.push(tags); // WO-060: floating names hide the moment Walk/Drive begins
     // the key hint of the mode just entered; leaving street mode clears only our own hint, never a bird or tour one
     const STREET_HINT = {
       walk: 'WASD move · Shift sprint · Drag to look · Esc to exit',
@@ -512,7 +609,7 @@ export function ui(C, opts = {}) {
       else {
         street?.leave?.(); // also cancel any first-time WASM load still in flight
         if (bird.flying?.()) bird.leave();
-        else if (touring) $('tour').click();
+        else if (touring) stopTour(); // WO-060: #tour is hidden while touring; stop through the shared path
       }
       wake();
     } else if (!steering()) wake();
@@ -649,7 +746,7 @@ export function ui(C, opts = {}) {
       v.copy(l.p).project(E.camera);
       const x = (v.x * 0.5 + 0.5) * W,
         y = (0.5 - v.y * 0.5) * H - 50,
-        w = l.s[1].length * 8.4 + 14;
+        w = l.s[1].length * 8.4 + 22; // WO-060: the contrast plate adds ~8 px over the old plain text
       let on =
         v.z < 1 &&
         l.d < 11000 &&
@@ -683,6 +780,7 @@ export function ui(C, opts = {}) {
   if (here) {
     mark(here);
     say(here[1], here[2], here[10]);
+    hashSpot = here; // WO-060: a cold #hash deep-link joins the live URL sync from the start
     C.set(view(here));
     hour(here[9]);
     sky(here[12] || 'clear', 0);
@@ -765,8 +863,20 @@ export function ui(C, opts = {}) {
       keep = null;
       say(CITY.name, CITY.local, '');
     }
-    if ((up ? named : names) && (up || !resting)) labels();
+    // WO-060: a hashed landmark goes stale once the visitor moves >120 m away from it — walking the East
+    // Gate must not keep #great-buddha stuck in the address bar. Camera flights and tours are exempt (the
+    // hash is set at the start of a flight to the very spot it names).
+    if (hashSpot && !C.fly && !touring) {
+      const p = eyeXZ(),
+        d = Math.hypot(p.x - hashSpot[3], p.z + hashSpot[4]); // spots are [east, north]; scene z = -north
+      if (d > 120) {
+        hashSpot = null;
+        syncUrl();
+      }
+    }
+    if (!streetLevel() && (up ? named : names) && (up || !resting)) labels(); // WO-060: never at street level
     hud?.update(); // WO-033: the game HUD refreshes itself, throttled to ~15 Hz
   };
+  urlReady = true; // WO-060: boot and its deep-link parsing are done — live URL sync may start
   return { step, begin };
 }

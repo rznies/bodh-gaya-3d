@@ -25,6 +25,11 @@
 //   safeStreetSpawn(x, z, phys, { raw })                      clampWalkSpawn + hero-monument keep-out nudges
 //                                                             (WO-041: raw skips only the Mahabodhi disc)
 //   inMahabodhiCourtyard(x, z)                                the Mahabodhi keep-out disc test (pure, WO-041)
+//   safeDriveSpawn(x, z, phys, opts)                          WO-059: a safe rickshaw spawn — never inside the
+//                                                             East Corridor stalls, the sacred courtyard or a pond
+//   isCorridorOrSacred(x, z, ponds?)                          WO-059: the drive-spawn rejection test (pure)
+//   isRaining(weatherNow)                                     WO-059: the rain > 0.15 test on mods.weather.now (pure)
+//   dustColorForWeather(weatherNow)                           WO-059: { colorHex, isWet } puff tint for the weather (pure)
 //   clampOutOfWater(x, z, ponds)                              a scene point pushed out of a pond to its bank (pure)
 //   pickSafeExit(x, z, yaw, phys, opts)                       WO-049: a safe step-out beside the parked rickshaw
 //                                                             — driver side first, then left/behind/wider (pure)
@@ -69,6 +74,16 @@
 // leave() clears), and stepWalk()/stepDrive() merge it with the keyboard through the pure
 // mergeWalkInput()/mergeDriveInput() helpers — a held key wins, otherwise the touch value drives
 // seamlessly. The load stays pure: no new static imports.
+//
+// WO-059 (Sprint 1, issue #58) hardened every mode switch and spawn: physics.js STATIC_COLLIDERS gained the
+// solid Bodhi Tree + Vajrasana enclosure box; safeDriveSpawn() keeps the rickshaw out of the East Approach
+// Corridor stalls (nudged to the road mouth at 946, 232.6 facing west), the sacred courtyard and the ponds;
+// the Muchalinda keep-out now spawns Walk on the north-bank ghat (786.5, 326.5) facing south over the water
+// (spot.yawOverride = PI); enterWalk()/enterDrive() zero the keys, drag, touch feed, speed, braking,
+// steering and the fresh body's linvel/angvel/rotation on every entry, and the chassis spawns at suspension
+// rest height instead of a hard 1.4 m drop; a G press pauses the active fare (fares.pause()) and V resumes
+// it (fares.resume()) while Esc still abandons it; and rain turns the rear-wheel dust into a cool, low,
+// short-lived spray (isRaining/dustColorForWeather) with softened lateral grip on the wet Falgu sandbar.
 //
 // All positions are Scene Points (GLOSSARY.md): x = east, y = up, z = -north, metres from CITY.origin.
 // The frame order follows the physics.js gotcha exactly: syncCarpet(px, pz) -> step(dt) -> raycastDown(...).
@@ -247,12 +262,15 @@ const STREET_KEEPOUT = [
   // [centre x, centre z, radius, nudge x, nudge z]
   [787.8, 232.6, 74, 868, 232.6], // Mahabodhi Temple raised terrace -> the open east street outside the grand stairs
   [-191.4, 823.6, 28, -160, 823.6], // Great Buddha Statue circular plaza -> the open east approach outside the railing
-  [786.5, 370.9, 44, 738, 370.9], // WO-043: Muchalinda Sarovar surveyed water polygon -> the west bank road edge (guards the south bank; the north-bank ghat at z = 325.7..330 stays walkable)
+  [786.5, 370.9, 44, 786.5, 326.5], // WO-043/WO-059: Muchalinda Sarovar surveyed water polygon -> the accessible north-bank ghat (z = 325.7..330, outside the r = 44 disc and north of the z = 329.9 water edge)
 ];
 
 // WO-041: the Mahabodhi Temple disc (the first keep-out above) — the one disc an explicit raw teleport may
 // stand inside: Walk the Seven Weeks spawns on the inner east walkway of the courtyard, on purpose.
-const MAHABODHI_KEEPOUT = STREET_KEEPOUT[0];
+const MAHABODHI_KEEPOUT = STREET_KEEPOUT[0],
+  // WO-059: the Muchalinda pond disc (the third keep-out above) — its nudge also turns the walker to face
+  // south (+Z) over the water to the Naga Buddha, via safeStreetSpawn()'s yawOverride
+  MUCHALINDA_KEEPOUT = STREET_KEEPOUT[2];
 
 // WO-041: is a scene point (x, z) inside the Mahabodhi Temple keep-out disc — the raised terrace precinct
 // round the GLB? Pure, and derived from STREET_KEEPOUT so the disc lives in exactly one place.
@@ -266,18 +284,62 @@ export function inMahabodhiCourtyard(x, z) {
 // real building colliders. Returns { x, y, z } with y the surface height, exactly like clampWalkSpawn().
 // WO-041: { raw: true } skips ONLY the Mahabodhi disc's nudge (the other discs and the building clamp still
 // apply), so an explicit curated teleport can stand inside the courtyard; the default stays fully nudged.
+// WO-059: the Muchalinda nudge also returns yawOverride = Math.PI (face +Z, south over the water to the Naga
+// Buddha) — the key appears ONLY when that nudge fired, so plain { x, y, z } deep-equals stay valid.
 export function safeStreetSpawn(x, z, phys, { raw = false } = {}) {
   let nx = x,
-    nz = z;
+    nz = z,
+    yawOverride;
   for (const disc of STREET_KEEPOUT) {
     if (raw && disc === MAHABODHI_KEEPOUT) continue;
     const [cx, cz, r, tx, tz] = disc;
     if (Math.hypot(nx - cx, nz - cz) < r) {
       nx = tx;
       nz = tz;
+      if (disc === MUCHALINDA_KEEPOUT) yawOverride = Math.PI; // WO-059: face south over the pond
     }
   }
-  return clampWalkSpawn(phys, nx, nz);
+  const spot = clampWalkSpawn(phys, nx, nz);
+  return yawOverride === undefined ? spot : { ...spot, yawOverride };
+}
+
+// WO-059: the East Approach Corridor stall rect (scene x 862..938, z 220..245) — a pedestrian market lane a
+// rickshaw must NEVER spawn inside (it would tip into the fabric/chai stalls) — and the clear road mouth
+// outside the outer archway such a spawn is nudged to instead, facing west back down the approach
+const CORRIDOR_STALLS = { x0: 862, x1: 938, z0: 220, z1: 245 },
+  CORRIDOR_MOUTH = { x: 946, z: 232.6, yaw: Math.PI / 2 }; // forward (-sin yaw, -cos yaw) = (-1, 0): due west
+
+// WO-059: is a scene point inside the East Approach Corridor stall rect? Pure.
+const inCorridorStalls = (x, z) =>
+  x >= CORRIDOR_STALLS.x0 && x <= CORRIDOR_STALLS.x1 && z >= CORRIDOR_STALLS.z0 && z <= CORRIDOR_STALLS.z1;
+
+// WO-059: the drive-spawn rejection test — inside the corridor stalls, inside the sacred Mahabodhi courtyard
+// disc, or inside a CITY.ponds water rect (map coords [east, north, halfW, halfH]; scene z = -north). Pure;
+// `ponds` defaults to the lazily imported CITY.ponds (null in node --test, so tests pass their own list).
+export function isCorridorOrSacred(x, z, ponds = CITY?.ponds ?? []) {
+  return inCorridorStalls(x, z) || inMahabodhiCourtyard(x, z) || clampOutOfWater(x, z, ponds).wet;
+}
+
+// WO-059: a safe DRIVE spawn at scene (x, z) — safeStreetSpawn() (keep-out discs + building clamp, signature
+// untouched) plus a hard guarantee that the rickshaw never spawns inside the East Approach Corridor stalls,
+// the sacred Mahabodhi courtyard or a pond:
+// - corridor stall rect or courtyard -> the clear road mouth outside the outer archway (946, 232.6), returned
+//   with yawOverride = PI/2 (facing west) so enterDrive() turns the chassis to match the nudge;
+// - pond water -> pushed out to the nearest dry bank through clampOutOfWater() + clampWalkSpawn().
+// The walk-only Muchalinda ghat yawOverride from safeStreetSpawn() is stripped: a drive spawn keeps the
+// caller's yaw. Returns { x, y, z, yawOverride? } — yawOverride present only when the mouth nudge fired.
+// Pure: no DOM, no THREE — node --test exercises it directly against a real Rapier world.
+export function safeDriveSpawn(x, z, phys, opts = {}) {
+  const ponds = opts.ponds ?? CITY?.ponds ?? [];
+  let spot = safeStreetSpawn(x, z, phys, opts);
+  if (spot.yawOverride !== undefined) spot = { x: spot.x, y: spot.y, z: spot.z }; // the ghat yaw is walk-only
+  const w = clampOutOfWater(spot.x, spot.z, ponds);
+  if (w.wet) spot = clampWalkSpawn(phys, w.x, w.z); // out of the water, onto the nearest dry bank
+  if (inCorridorStalls(spot.x, spot.z) || inMahabodhiCourtyard(spot.x, spot.z)) {
+    const mouth = safeStreetSpawn(CORRIDOR_MOUTH.x, CORRIDOR_MOUTH.z, phys, opts);
+    return { x: mouth.x, y: mouth.y, z: mouth.z, yawOverride: CORRIDOR_MOUTH.yaw };
+  }
+  return spot;
 }
 
 // A scene point (x, z) pushed out of every pond. `ponds` are CITY.ponds entries [east, north, halfW, halfH] in
@@ -346,6 +408,23 @@ export function computeEnginePitch(speedMs) {
 // yaw PI/2 faces west (-X) -> 270. Pure; getTelemetry() hands the result to the HUD.
 export function headingDegreesFromYaw(yaw) {
   return (((-(+yaw || 0) * 180) / Math.PI) % 360 + 360) % 360;
+}
+
+// WO-059: is the live weather raining hard enough to turn wheel dust into spray? `weatherNow` is
+// mods.weather.now ({ rain: 0..1 } — rain 0.55, storm 1); garbage or a missing reading reads as dry. Pure.
+export function isRaining(weatherNow) {
+  return (+weatherNow?.rain || 0) > 0.15;
+}
+
+// WO-059: the rear-wheel puff tint for the live weather — warm ochre dust (0xc29e74) when dry, a cool misty
+// rain spray (0xc8d4df) once rain > 0.15, and a lighter wet-spray tint (0xd7e0e8) in heavy rain (rain > 0.4).
+// Returns { colorHex, isWet }; isWet also lowers the spray's rise, shortens its life and fades its opacity in
+// stepDust()/emitDust(), so wheels never throw tan dry-dust clouds during rain. Pure: node --test runs it.
+export function dustColorForWeather(weatherNow) {
+  const rain = +weatherNow?.rain || 0;
+  if (rain > 0.4) return { colorHex: 0xd7e0e8, isWet: true };
+  if (rain > 0.15) return { colorHex: 0xc8d4df, isWet: true };
+  return { colorHex: 0xc29e74, isWet: false };
 }
 
 // One drive-mode physics tick for the auto-rickshaw chassis. Four suspension rays (one per corner, transformed
@@ -552,6 +631,18 @@ export function startDriveAt(pt = {}) {
 // and a rejection clears readyPromise so the next entry retries instead of failing forever.
 const ensureReady = () => (readyPromise ??= phys.ready().catch((e) => { readyPromise = null; throw e; }));
 
+// WO-059: a mode switch never carries stale input over — no held keys, no pointer drag, no touch feed, no
+// residual speed/brake/steering — so a rickshaw NEVER creeps on spawn without fresh throttle and a walk
+// capsule never inherits a stale push. Called by enterWalk()/enterDrive() on every entry (respawns included).
+function resetInputState() {
+  keys.clear();
+  drag = null;
+  setMobileInput(null);
+  state.speed = 0;
+  state.braking = false;
+  steerVis = 0;
+}
+
 // Save ctx and attach the lazy physics to the engine's cell hooks: cell metadata is recorded from now on, but
 // no Rapier import happens here — the WASM world is created only when .ready() is first awaited on entry.
 export async function initStreetMode(c) {
@@ -615,13 +706,14 @@ export async function enterWalk(opts = {}) {
     exitPose = fromDrive ? { ...body.translation(), yaw: state.yaw } : null;
   try {
     if (body) {
-      // WO-043: switching straight over from Drive ends the active Pilgrim Fare BEFORE the chassis drops,
-      // so pressing G during Drive never leaves an orphaned fare ticking on foot
-      if (state.mode === 'drive') fares?.stop?.();
+      // WO-059: switching straight over from Drive PAUSES the active Pilgrim Fare BEFORE the chassis drops
+      // (WO-043 used to stop it) — pressing G steps out on foot while the meter waits, and V resumes it
+      if (state.mode === 'drive') fares?.pause?.();
       dropBody();
     }
     await ensureReady(); // the one-time ~4 MB WASM load (ADR-009): map and fly never pay it
     if (myGen !== gen || !ctx) return getMode(); // superseded while loading: abort without spawning or touching C.pilot
+    resetInputState(); // WO-059: no stale keys, drag, touch feed, speed or steering carries into the new mode
     const { C } = ctx,
       at = opts.at && Number.isFinite(opts.at.x) && Number.isFinite(opts.at.z) ? opts.at : null;
     if (modsRef?.bird?.flying?.()) modsRef.bird.leave(); // the bird yields the camera (the ui does this too)
@@ -639,16 +731,22 @@ export async function enterWalk(opts = {}) {
     const spot = stepOut
         ? pickSafeExit(exitPose.x, exitPose.z, exitPose.yaw, phys)
         : safeStreetSpawn(px, pz, phys, { raw: opts.raw === true && at !== null }),
-      R = phys.R;
+      R = phys.R,
+      // WO-049: a step-out keeps the rickshaw's heading, so the player faces the street it parked along;
+      // any other spawn keeps facing the way the map camera looked. WO-059: a keep-out nudge that moved the
+      // spot (the Muchalinda ghat) overrides both — the player looks south over the pond, never at a wall
+      yaw = spot.yawOverride ?? (stepOut ? exitPose.yaw : at && Number.isFinite(at.yaw) ? at.yaw : C.yaw);
     body = phys.world.createRigidBody(
       R.RigidBodyDesc.dynamic()
         .setTranslation(spot.x, spot.y + CAP_HALF + CAP_R + 0.05, spot.z)
         .lockRotations(), // stands upright: no tipping, no spinning
     );
     phys.world.createCollider(R.ColliderDesc.capsule(CAP_HALF, CAP_R).setFriction(0.2).setRestitution(0), body);
-    // WO-049: a step-out keeps the rickshaw's heading, so the player faces the street it parked along;
-    // any other spawn keeps facing the way the map camera looked
-    state.yaw = stepOut ? exitPose.yaw : at && Number.isFinite(at.yaw) ? at.yaw : C.yaw;
+    // WO-059: zero velocity and tilt on every entry — a respawn never inherits a stale push or spin
+    body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+    body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+    body.setRotation(yawQuat(yaw), true);
+    state.yaw = yaw;
     state.pitch = 0;
     state.bob = 0;
     stepPhase = 0; // WO-038: a fresh stride phase for the footsteps
@@ -672,18 +770,23 @@ export async function enterDrive(opts = {}) {
     if (body) dropBody(); // switching straight over from walk
     await ensureReady();
     if (myGen !== gen || !ctx) return getMode(); // superseded while loading: abort without spawning or touching C.pilot
+    resetInputState(); // WO-059: no stale keys, drag, touch feed, speed or steering carries into the new mode
     const { C } = ctx,
       at = opts.at && Number.isFinite(opts.at.x) && Number.isFinite(opts.at.z) ? opts.at : null;
     if (modsRef?.bird?.flying?.()) modsRef.bird.leave();
     C.stop?.();
     phys.syncCarpet(at ? at.x : C.t.x, at ? at.z : C.t.z);
     phys.step(1 / 60);
-    const spot = safeStreetSpawn(at ? at.x : C.t.x, at ? at.z : C.t.z, phys),
+    // WO-059: safeDriveSpawn keeps the rickshaw out of the corridor stalls, the sacred courtyard and the
+    // ponds; a nudge to the road mouth carries its own yawOverride (facing west down the approach)
+    const spot = safeDriveSpawn(at ? at.x : C.t.x, at ? at.z : C.t.z, phys),
       R = phys.R,
-      yaw = at && Number.isFinite(at.yaw) ? at.yaw : C.yaw;
+      yaw = spot.yawOverride ?? (at && Number.isFinite(at.yaw) ? at.yaw : C.yaw);
     body = phys.world.createRigidBody(
       R.RigidBodyDesc.dynamic()
-        .setTranslation(spot.x, spot.y + 1.4, spot.z)
+        // WO-059: spawn at the suspension rest height (CHASSIS.rest = 0.95 m) instead of dropping hard from
+        // 1.4 m — the wheels settle gently without bouncing or tipping on a slope or edge
+        .setTranslation(spot.x, spot.y + CHASSIS.rest, spot.z)
         .setRotation(yawQuat(yaw)) // local -Z (forward) faces the way the camera looks
         .setLinearDamping(0.4)
         .setAngularDamping(2.2),
@@ -695,6 +798,10 @@ export async function enterDrive(opts = {}) {
         .setRestitution(0.1),
       body,
     );
+    // WO-059: zero velocity and tilt on every entry — the rickshaw never creeps or tips on spawn
+    body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+    body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+    body.setRotation(yawQuat(yaw), true);
     rig = { susp: [] };
     state.yaw = yaw;
     state.pitch = 0;
@@ -708,6 +815,9 @@ export async function enterDrive(opts = {}) {
     if (!opts.respawn) C.hold?.(0.7); // a teleport cuts straight in instead of easing from the old view
     C.pilot = pilot;
     state.set('drive');
+    // WO-059: V back into the driver's seat resumes a fare that G paused on the way out — but never an
+    // Activities teleport (`at`): a brand-new route called fares.start() first, which already cleared the pause
+    if (!at && fares?.isPaused?.()) fares.resume?.();
   } catch (e) {
     console.error('street-mode drive:', (e && e.message) || e);
   }
@@ -748,7 +858,9 @@ export function leave() {
   if (contactBlob) contactBlob.visible = false; // WO-045: leaving Walk/Drive never leaves a stray shadow blob on the road
   simRef?.setPlayerObstacle?.(null); // WO-038: back on the map or flying, the AI traffic resumes normally
   if (state.mode === 'off' || !ctx) return getMode();
-  if (state.mode === 'drive') fares?.stop?.(); // WO-038c: leaving Drive (Esc, V or Fly) ends the active Pilgrim Fare shift instead of leaving it running on the map
+  // WO-038c: leaving Drive (Esc, V or Fly) ends the active Pilgrim Fare shift instead of leaving it running on
+  // the map; WO-059: a G-paused fare is abandoned too — Esc/leave() is the explicit abandon action
+  if (state.mode === 'drive' || fares?.isPaused?.()) fares?.stop?.();
   const { C } = ctx,
     t = body ? body.translation() : { x: C.t.x, y: 0, z: C.t.z },
     yaw = state.yaw;
@@ -854,7 +966,10 @@ function stepDrive(dt) {
     ),
     throttle = input.throttle,
     steer = input.steer,
-    res = stepChassis(phys, body, rig, input, dt);
+    // WO-059: rain on the Falgu sandbar (scene x 1250..2600) softens the lateral grip to 78% — wet sand feels
+    // noticeably slicker than dry road without becoming uncontrollable
+    wetSand = isRaining(modsRef?.weather?.now) && t.x > 1250 && t.x < 2600,
+    res = stepChassis(phys, body, rig, input, dt, wetSand ? { grip: CHASSIS.grip * 0.78 } : {});
   state.speed = Math.abs(res.speed);
   state.braking = throttle < 0; // WO-032: braking or reversing — the tail lights and the HUD read this
   // WO-045: spin all three wheels by the signed speed (tire radius 0.26 m; local -Z is forward, so positive
@@ -1131,12 +1246,14 @@ function restoreFov() {
 
 // ---- WO-032: the pooled rear-wheel dust puffs ----
 
-// 40 warm-ochre translucent sprites in one THREE.Points, emitted alternately behind the two rear wheels while
-// driving past 2.2 m/s, drifting gently upward, expanding and fading over ~0.9 s. One draw call, zero
-// THREE.Lights, zero textures: each sprite is a smoothstep disc in the fragment shader, so there is no
-// texture2D anywhere (the Windows shader gate). Built lazily on the first drive frame, hidden and emptied by
-// hideDust() whenever the drive ends. Not wrapped in moving(): that helper forces alpha .98, which would
-// override the fade.
+// 40 translucent sprites in one THREE.Points, emitted alternately behind the two rear wheels while driving
+// past 2.2 m/s, drifting gently upward, expanding and fading over ~0.9 s. One draw call, zero THREE.Lights,
+// zero textures: each sprite is a smoothstep disc in the fragment shader, so there is no texture2D anywhere
+// (the Windows shader gate). Built lazily on the first drive frame, hidden and emptied by hideDust() whenever
+// the drive ends. Not wrapped in moving(): that helper forces alpha .98, which would override the fade.
+// WO-059: the puff tint follows the live weather through dustColorForWeather() — warm ochre dust (0xc29e74)
+// when dry, a cool misty rain spray (0xc8d4df, lighter 0xd7e0e8 in heavy rain) that rises gently, lives
+// shorter and fades fainter, so wheels never throw tan dry-dust clouds during rain.
 const DUST_N = 40,
   DUST_LIFE = 0.9, // seconds a puff lives (jittered per puff)
   DUST_RATE = 0.055; // seconds between puffs while the wheels spin
@@ -1161,10 +1278,11 @@ void main() {
 `,
     FS = `
 uniform vec3 uColor;
+uniform float uOpacity;
 varying float vFade;
 void main() {
   float d = length(gl_PointCoord - vec2(0.5));
-  float a = smoothstep(0.5, 0.1, d) * vFade * 0.32;
+  float a = smoothstep(0.5, 0.1, d) * vFade * uOpacity;
   if (a < 0.004) discard;
   gl_FragColor = vec4(uColor, a);
 }
@@ -1172,7 +1290,7 @@ void main() {
     material = ctx.E.mat(
       VS,
       FS,
-      { uColor: { value: new THREE.Color(0xc29e74) }, uScale: { value: 800 } },
+      { uColor: { value: new THREE.Color(0xc29e74) }, uOpacity: { value: 0.32 }, uScale: { value: 800 } },
       { transparent: true, depthWrite: false },
     ),
     points = new THREE.Points(geo, material);
@@ -1192,26 +1310,28 @@ void main() {
     size,
     parts: Array.from({ length: DUST_N }, () => ({ t: 0, life: 0, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, s0: 0, s1: 0 })),
     cursor: 0,
+    colorHex: 0xc29e74, // WO-059: the tint currently applied to uColor, so stepDust only re-uploads on change
   };
   return dust;
 }
 
 // One puff behind a rear wheel: the chassis-local offset ([±0.62, -0.58, 0.95], the rear wheels' ground
 // contact) turned into world space by the body's rotation, with a gentle upward-outward drift and a jittered
-// size and lifetime. The pool is round-robin, so a busy road just recycles the oldest puff.
-function emitDust(t, q, side) {
+// size and lifetime. The pool is round-robin, so a busy road just recycles the oldest puff. WO-059: in rain
+// (wet) the spray rises gentler and lives shorter; heavy rain (heavy) shortens it further.
+function emitDust(t, q, side, wet = false, heavy = false) {
   const d = dust,
     p = d.parts[d.cursor],
     w = rotateBy(q, side ? 0.62 : -0.62, -0.58, 0.95),
     r = Math.random;
   d.cursor = (d.cursor + 1) % DUST_N;
   p.t = 0;
-  p.life = DUST_LIFE * (0.75 + r() * 0.5);
+  p.life = DUST_LIFE * (0.75 + r() * 0.5) * (heavy ? 0.55 : wet ? 0.8 : 1);
   p.x = t.x + w.x + (r() - 0.5) * 0.12;
   p.y = t.y + w.y + r() * 0.08;
   p.z = t.z + w.z + (r() - 0.5) * 0.12;
   p.vx = w.x * 0.4 + (r() - 0.5) * 0.5; // a little of the wheel's outward push
-  p.vy = 0.35 + r() * 0.45; // drifting gently upward
+  p.vy = wet ? 0.12 + r() * 0.18 : 0.35 + r() * 0.45; // WO-059: rain spray stays low; dry dust drifts up
   p.vz = w.z * 0.4 + (r() - 0.5) * 0.5;
   p.s0 = 0.14 + r() * 0.08; // world diameter at birth
   p.s1 = p.s0 + 0.3 + r() * 0.25; // ...and fully expanded
@@ -1223,9 +1343,19 @@ function emitDust(t, q, side) {
 function stepDust(dt, t, q) {
   const d = dustPuffs();
   d.points.visible = true;
+  // WO-059: the live weather recolours the puffs — warm ochre dust when dry, a cool low wet spray in rain
+  // (heavy rain lightens the tint further); the uniforms are re-uploaded only when the tint actually changes
+  const weatherNow = modsRef?.weather?.now,
+    spray = dustColorForWeather(weatherNow),
+    heavy = (+weatherNow?.rain || 0) > 0.4;
+  if (d.colorHex !== spray.colorHex) {
+    d.material.uniforms.uColor.value.setHex(spray.colorHex);
+    d.material.uniforms.uOpacity.value = spray.isWet ? 0.2 : 0.32; // wet spray fades fainter
+    d.colorHex = spray.colorHex;
+  }
   if (state.speed > 2.2 && (dustAcc += dt) >= DUST_RATE) {
     dustAcc = 0;
-    emitDust(t, q, dustSide);
+    emitDust(t, q, dustSide, spray.isWet, heavy);
     dustSide = 1 - dustSide; // alternate wheels
   }
   const el = ctx.E.renderer?.domElement;
@@ -1246,7 +1376,7 @@ function stepDust(dt, t, q) {
     live = true;
     const a = p.t / p.life, // 0..1 age fraction
       drag = Math.exp(-dt * 1.6);
-    p.vy += 0.22 * dt; // buoyant dust keeps rising gently
+    p.vy += (spray.isWet ? 0.05 : 0.22) * dt; // WO-059: wet spray barely rises; dry dust stays buoyant
     p.vx *= drag;
     p.vz *= drag;
     p.x += p.vx * dt;
