@@ -1,0 +1,50 @@
+name: Windows Shaders (D3DCompiler)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'js/shade/**'
+      - 'js/lmshade.js'
+      - 'js/extras/bodhgaya/**'
+      - 'tools/windows-shaders/**'
+      - 'tools/check-shaders.mjs'
+      - '.github/workflows/windows-shaders.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'js/shade/**'
+      - 'js/lmshade.js'
+      - 'js/extras/bodhgaya/**'
+      - 'tools/windows-shaders/**'
+      - 'tools/check-shaders.mjs'
+      - '.github/workflows/windows-shaders.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  d3d-compile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+      - run: npm ci
+      - name: Install Wine, MinGW, Xvfb & pip
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y wine64 gcc-mingw-w64-x86-64 xvfb python3-pip
+      - name: Install Playwright Chromium
+        run: npx playwright install chromium --with-deps
+      - name: Cache PyQt5 ANGLE/D3DCompiler DLLs
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/flyaround-windows
+          key: flyaround-windows-5.15.2
+      - name: Run Windows shader compile gate
+        run: xvfb-run -a npm run check:windows

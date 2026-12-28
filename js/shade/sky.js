@@ -648,13 +648,15 @@ uniform float uFrame, uTime, uLay, uVol, uNight, uDamp;
 ${LAMPMAP}
 ${CLOUDSH}
 float sun(vec3 P) {
-  vec3 q = (uSM0 * vec4(P, 1.)).xyz;
-  if (max(abs(q.x - .5), abs(q.y - .5)) < .49 && q.z < 1.) return texture(tS0, q - vec3(0., 0., .0006));
-  q = (uSM1 * vec4(P, 1.)).xyz;
-  if (max(abs(q.x - .5), abs(q.y - .5)) < .49 && q.z < 1.) return texture(tS1, q - vec3(0., 0., .0006));
-  q = (uSM2 * vec4(P, 1.)).xyz;
-  if (max(abs(q.x - .5), abs(q.y - .5)) < .49 && q.z < 1.) return texture(tS2, q - vec3(0., 0., .0006));
-  return 1.;
+  // X3595/X4000 (f_sun): one result, one return, and textureLod instead of texture() — the shadow maps hold a
+  // single mip (generateMipmaps: false), so this is the same fetch, but no gradient instruction is left inside
+  // the raymarch loop that calls sun().
+  vec3 q0 = (uSM0 * vec4(P, 1.)).xyz, q1 = (uSM1 * vec4(P, 1.)).xyz, q2 = (uSM2 * vec4(P, 1.)).xyz;
+  float res = 1.;
+  if (max(abs(q0.x - .5), abs(q0.y - .5)) < .49 && q0.z < 1.) res = textureLod(tS0, q0 - vec3(0., 0., .0006), 0.);
+  else if (max(abs(q1.x - .5), abs(q1.y - .5)) < .49 && q1.z < 1.) res = textureLod(tS1, q1 - vec3(0., 0., .0006), 0.);
+  else if (max(abs(q2.x - .5), abs(q2.y - .5)) < .49 && q2.z < 1.) res = textureLod(tS2, q2 - vec3(0., 0., .0006), 0.);
+  return res;
 }
 void main() {
   float z = textureLod(tD, vUv, 0.).r, zl = uNF.x * uNF.y / (uNF.y - z * (uNF.y - uNF.x));

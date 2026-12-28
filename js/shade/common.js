@@ -145,11 +145,20 @@ export const LAMPMAP = `// Light of signs, shops, screens and avenues, from maps
 uniform sampler2D tLoc;
 uniform vec4 uLocA[4], uLocB[4];  // a map's west and north edge, 1 / width, 1 / depth ; where it lies on the sheet, and its size there
 vec4 lampMap(vec2 p) {
+  // X3595: no early return inside the loop — the first map that covers p is remembered and the single
+  // textureLod happens once, after the loop. Same first-match answer, same single tap as before.
+  int hit = -1;
+  vec2 uv = vec2(0.);
+  float ok = 0.;
   for (int i = 0; i < 4; i++) {
     vec2 u = (p - uLocA[i].xy) * uLocA[i].zw;
-    if (min(u.x, u.y) > 0. && max(u.x, u.y) < 1.) return textureLod(tLoc, uLocB[i].xy + u * uLocB[i].zw, 0.);
+    if (hit < 0 && min(u.x, u.y) > 0. && max(u.x, u.y) < 1.) {
+      hit = i;
+      uv = uLocB[i].xy + u * uLocB[i].zw;
+      ok = 1.;
+    }
   }
-  return vec4(0.);
+  return textureLod(tLoc, uv, 0.) * ok;
 }
 `;
 
@@ -214,12 +223,23 @@ float cloudSh(vec2 p) {
   return 1. - uCloud.w * smoothstep(uCloud.x + .04, uCloud.x + .15, n);
 }
 float sm(sampler2DShadow t, vec3 q, float r) {
-  float a = ign() * 6.2832, s = 0.;
-  for (int i = 0; i < 5; i++) {
-    float f = float(i);
-    vec2 o = vec2(cos(a + f * 2.4), sin(a + f * 2.4)) * sqrt((f + .5) / 5.) * r;
-    s += textureLod(t, vec3(q.xy + o, q.z), 0.);
-  }
+  // X3595: the five Vogel taps stand unrolled, so no loop counter is left for Direct3D to trip over.
+  // f carries the exact loop expressions (f * 2.4, (f + .5) / 5.), keeping the maths bit for bit identical.
+  float a = ign() * 6.2832, s = 0., f = 0.;
+  vec2 o = vec2(cos(a + f * 2.4), sin(a + f * 2.4)) * sqrt((f + .5) / 5.) * r;
+  s += textureLod(t, vec3(q.xy + o, q.z), 0.);
+  f = 1.;
+  o = vec2(cos(a + f * 2.4), sin(a + f * 2.4)) * sqrt((f + .5) / 5.) * r;
+  s += textureLod(t, vec3(q.xy + o, q.z), 0.);
+  f = 2.;
+  o = vec2(cos(a + f * 2.4), sin(a + f * 2.4)) * sqrt((f + .5) / 5.) * r;
+  s += textureLod(t, vec3(q.xy + o, q.z), 0.);
+  f = 3.;
+  o = vec2(cos(a + f * 2.4), sin(a + f * 2.4)) * sqrt((f + .5) / 5.) * r;
+  s += textureLod(t, vec3(q.xy + o, q.z), 0.);
+  f = 4.;
+  o = vec2(cos(a + f * 2.4), sin(a + f * 2.4)) * sqrt((f + .5) / 5.) * r;
+  s += textureLod(t, vec3(q.xy + o, q.z), 0.);
   return s * .2;
 }
 vec3 gShift = vec3(0.);  // moves the point where shadow() looks, to step out of a tree's own card
@@ -229,14 +249,15 @@ float shadow(vec3 P, vec3 N) {
   P += gShift;
   float b = 1. - max(dot(N, uSun), 0.);
   float o = .9 + 1.9 * b;
-  vec3 q = (uSM0 * vec4(P + N * uTx.x * o, 1.)).xyz;
-  if (max(abs(q.x - .5), abs(q.y - .5)) < .485 && q.z < 1.) return sm(tS0, q - vec3(0., 0., uBias.x), uPx3.x);
-  q = (uSM1 * vec4(P + N * uTx.y * o, 1.)).xyz;
-  if (max(abs(q.x - .5), abs(q.y - .5)) < .485 && q.z < 1.) return sm(tS1, q - vec3(0., 0., uBias.y), uPx3.y);
-  q = (uSM2 * vec4(P + N * uTx.z * o, 1.)).xyz;
-  float e = max(abs(q.x - .5), abs(q.y - .5));
-  if (e < .49 && q.z < 1.) return mix(sm(tS2, q - vec3(0., 0., uBias.z), uPx3.z), 1., smoothstep(.40, .49, e));
-  return 1.;
+  // X3595/X4000: one result and one return — no early returns for Direct3D to misanalyse.
+  // The same cascade chooses at most one sm() call, so the tap count is exactly what it was.
+  vec3 q0 = (uSM0 * vec4(P + N * uTx.x * o, 1.)).xyz, q1 = (uSM1 * vec4(P + N * uTx.y * o, 1.)).xyz,
+       q2 = (uSM2 * vec4(P + N * uTx.z * o, 1.)).xyz;
+  float e = max(abs(q2.x - .5), abs(q2.y - .5)), result = 1.;
+  if (max(abs(q0.x - .5), abs(q0.y - .5)) < .485 && q0.z < 1.) result = sm(tS0, q0 - vec3(0., 0., uBias.x), uPx3.x);
+  else if (max(abs(q1.x - .5), abs(q1.y - .5)) < .485 && q1.z < 1.) result = sm(tS1, q1 - vec3(0., 0., uBias.y), uPx3.y);
+  else if (e < .49 && q2.z < 1.) result = mix(sm(tS2, q2 - vec3(0., 0., uBias.z), uPx3.z), 1., smoothstep(.40, .49, e));
+  return result;
 }
 vec3 envMap(vec3 d, float r) {
   vec3 u = d;

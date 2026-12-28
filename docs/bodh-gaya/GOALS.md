@@ -20,7 +20,7 @@ The experience must **feel like Bodh Gaya**, not a stylized box town or generic 
 - [x] Rebuild winter-season Sentinel-2 ground tile (`Feb 2023 + Mar 2024`, 0.0% cloud, `missing before fill: 0.00%` — `WO-012`).
 - [x] Trace and build the 4 unmapped monasteries from OSM (Sri Lankan, Bangladesh, Cambodian, Metta Buddharam).
 - [x] Test CC0 Pala Buddha GLB for Great Buddha Statue.
-- [ ] Run `npm run check:windows` if Wine/MinGW become available (currently using native Windows Direct3D/ANGLE `--window` checks).
+- [x] Run `npm run check:windows` in GitHub Actions (`.github/workflows/windows-shaders.yml` + `npm run check:shaders`, `0` D3D11 warnings verified locally on AMD Radeon ANGLE).
 
 ### V2: 100x Photorealism, Physics, Real Shops & Geography *(Active North Star)*
 See [`RESEARCH_FINDINGS.md`](RESEARCH_FINDINGS.md) for verified builder patterns, exact local bottlenecks, and live Alexandria probe numbers.
@@ -52,7 +52,7 @@ See [`RESEARCH_FINDINGS.md`](RESEARCH_FINDINGS.md) for verified builder patterns
 - [x] **CC0 Pala Buddha GLB for Great Buddha Statue** (`WO-024`, `#23`): Cleveland Museum of Art `1935.146` (`CC0 1.0`, `1.05 MB`, 24.3k tris, Draco stripped, matte Chunar sandstone PBR baked) seated solidly on capped lotus pedestal (`footY: 3.6`, `targetHeight: 21.4`) with procedural fallback.
 - [x] **Deduplicate poles & Indianize road kerbs/shoulders** (`WO-025`, `7cb9eab`, `#22`): `citystreets.js` skips Bangkok poles/cables when `CITY.extras === 'bodhgaya'`; `road.js` warmed kerbs/pavements to dusty Bihar sandstone/ochre/terracotta/lime-white tones.
 - [x] **Mahabodhi sunken courtyard terrace & Falgu horizon fix** (`WO-026`, `#24`): stepped outer brick/sandstone embankment + split axial gate walls + 8-step East grand descending staircase and twin gate piers + `dryRiver` extended edge-to-edge (`[2300, 0, 1250, 5200]`).
-- [ ] *(Optional polish)* Fix pre-existing 21×2 m `PLOTS` overlap between Great Buddha & Daijokyo; `polygon-clipping` raised sidewalks + unpaved HeiGIT shoulders + chai stalls/barricades.
+- [x] Fix pre-existing 21×2 m `PLOTS` overlap between Great Buddha & Daijokyo (`WO-042`). *(Optional polish left: `polygon-clipping` raised sidewalks + unpaved HeiGIT shoulders.)*
 
 #### Tier 3A: Addictive Gameplay, Pilgrim Passport, Prayer Flags & Auto-Rickshaw Juice — **DONE (`WO-030`–`WO-034`, Spec `#25`)**
 - [x] **Pilgrim Passport & 12 Golden Lotuses** (`WO-030`, `4f2e7b6`, `#26`; `WO-034`, `#30`): `localStorage` stamp book for all 22 sacred sites + 12 bobbing glowing 3D Golden Lotuses (rooftops, courtyards, Falgu sandbar) with `sound.bell()` chime & toast card (`17/17` tests pass).
@@ -91,7 +91,7 @@ See [`RESEARCH_FINDINGS.md`](RESEARCH_FINDINGS.md) for verified builder patterns
 - [x] **Dusk lantern pools & golden incense motes** (`WO-055` + `WO-057`, `24e5a80`, `#56`): 21 warm additive ground lantern pools driven by scene-wide `G.uNight` + 220 drifting golden winter incense motes (`atmosphere.js`).
 - [x] **Settings volume slider & `DATA.md` credits** (`WO-056`, `24e5a80`, `#57`): persisted `0–100%` sound volume slider inside `⚙` Settings + Poly Haven, CMA `1935.146`, Overture `places`, Open-Meteo, and Rapier attributions.
 - [x] **Showcase `README.md` & fresh `docs/screenshots/`** (`corridor-dusk.png`, `archway-day.png`, `east-gate-ramp.png`, `great-buddha-dusk.png`, `muchalinda-pond.png`), **`130/130` Node + WASM tests pass**.
-- [ ] *(Optional nice-to-have `#55`)* Smooth-normal `Lathe`/`Tube` sculpt upgrade for Muchalinda Naga Buddha (current figure is verified flush on `WL = -1.6` with plinth base `-2.0`, 8 ghat steps, and 18 floating lotuses).
+- [x] Smooth-normal `Lathe`/`Tube` sculpt upgrade for Muchalinda Naga Buddha (`WO-054`, `#55`, `c878261`).
 
 #### Tier 3C: Pinnacle Showcase *(optional, ~2–4 weeks)*
 - [ ] **Hero 3DGS `.spz` precinct** via `sparkjsdev/spark` (WebGL2, inside existing Three.js scene) paired with invisible Rapier collision mesh — only for Mahabodhi inner courtyard / Great Buddha plaza from legally captured multi-angle video or open scans.

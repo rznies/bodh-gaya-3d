@@ -793,7 +793,8 @@ void lowRoof(vec3 P, vec2 q, float k, float s, vec4 dim, float face, bool pitche
              inout vec3 N, inout float rough, inout float f0) {
   float keep = 1. - smoothstep(1100., 1700., dist);
   if (keep <= 0.) return;
-  vec2 wq = vec2(length(vec2(dFdx(q.x), dFdy(q.x))), length(vec2(dFdx(q.y), dFdy(q.y)))) + 1e-4;
+  float wpx = max(dist * .0012, .005);  // metres per pixel from dist: no derivatives inside this branch (X3595)
+  vec2 wq = vec2(wpx);
   // the photograph is soft and full of its own shadows: near by, trust the building's average colour more than the picture
   vec3 c = k > 6.5 ? alb : mix(alb, rc, .8);
   float lum = min(dot(c, vec3(.3, .55, .15)), .75);
@@ -805,8 +806,9 @@ void lowRoof(vec3 P, vec2 q, float k, float s, vec4 dim, float face, bool pitche
     vec3 ac = vec3(-dn.y, 0., dn.x);
     float a = hip ? q.y : q.x, e = (hip ? L2 + ov - abs(q.x) : W2 + ov - abs(q.y)) / max(N.y, .4), r = h11(s * 71.3 + .7);
     w.y /= max(N.y, .4);
-    float kd = h11(s * 33.7 + .3), streak = ns(vec2(a * .47 + s * 5., e * .021)).r, big = ns(q * .043 + s * 9.).g;
-    vec4 g = ns(vec2(a, e) * .31 + s);
+    float kd = h11(s * 33.7 + .3), big = textureLod(tNoise, q * .043 + s * 9., WLOD(wpx, .043)).g;
+    float streak = textureLod(tNoise, vec2(a * .47 + s * 5., e * .021), max(WLOD(w.x, .47), WLOD(w.y, .021))).r;
+    vec4 g = textureLod(tNoise, vec2(a, e) * .31 + s, WLOD(max(w.x, w.y), .31));
     if (k < 6.5 && (k > 4.5 || r > (k > .5 && k < 1.5 ? .5 : .30))) {
       // sheets three quarters of a metre wide, lapped every two and a half, each with a history of its own
       vec3 m = kd < .46   ? vec3(.47, .47, .45)
@@ -822,7 +824,8 @@ void lowRoof(vec3 P, vec2 q, float k, float s, vec4 dim, float face, bool pitche
       c *= mix(1., .80 + .36 * t, sheet);
       c = mix(c, vec3(.60, .61, .61), step(.965, t) * sheet * .8);                                 // a new one
       c = mix(c, vec3(.44, .52, .47), step(t, .022) * sheet * .7);                                 // clear plastic, for light
-      float lap = fract(lp) * 2.5, run = ns(vec2(a * .33 + s, e * .045)).g,
+      float lap = fract(lp) * 2.5,
+            run = textureLod(tNoise, vec2(a * .33 + s, e * .045), max(WLOD(w.x, .33), WLOD(w.y, .045))).g,
             rust = smoothstep(.50, .76, run * .52 + g.g * .14 + big * .16 + t * .22 * sheet + .14 * exp(-lap * 2.2) * sheet);
       c = mix(c, vec3(.27, .135, .075) * (.65 + .8 * g.b), rust * (kd < .46 ? .55 : kd < .64 ? .85 : .5));
       c *= 1. - .40 * smoothstep(.10, .0, lap - .02) * (1. - smoothstep(.10, .35, w.y));
@@ -863,9 +866,10 @@ void lowRoof(vec3 P, vec2 q, float k, float s, vec4 dim, float face, bool pitche
     vec4 L = lay(dim.x, 9.);
     float cu = box ? (q.x / dim.x + .5) * L.x : 0., un = floor(cu), r = h21(vec2(un * 1.7 + 3., s * 91.));
     if (!box || k > 2.5) {  // big halls and traced outlines: one surface, with a broad patch relaid
-      r = fract(s * 7.3 + step(.56, ns(q * .011 + s * 3.).r) * .37);
+      r = fract(s * 7.3 + step(.56, textureLod(tNoise, q * .011 + s * 3., WLOD(wpx, .011)).r) * .37);
     }
-    vec4 a = ns(q * .041 + s * 7.), b = ns(q * .23 + s), d = ns(q * .97);
+    vec4 a = textureLod(tNoise, q * .041 + s * 7., WLOD(wpx, .041)), b = textureLod(tNoise, q * .23 + s, WLOD(wpx, .23)),
+         d = textureLod(tNoise, q * .97, WLOD(wpx, .97));
     vec3 m = r < .44   ? vec3(.40, .385, .355)
              : r < .60 ? vec3(.28, .27, .255)
              : r < .70 ? vec3(.20, .32, .25)
@@ -879,7 +883,8 @@ void lowRoof(vec3 P, vec2 q, float k, float s, vec4 dim, float face, bool pitche
     c *= 1. - .24 * smoothstep(.55, .62, pond);                                                    // where water stands,
     c = mix(c, c * 1.22 + .015, smoothstep(.022, .004, tide) * .5 * min(1., .12 / wm));                                 // the tide mark round it
     c *= 1. - .46 * smoothstep(.46, .78, a.r * .55 + b.b * .30 + .22 * smoothstep(1.4, .1, e));    // black mould
-    float tar = abs(ns(q * .017 + s * 11.).g - .5), tw = fwidth(tar) + 1e-5;
+    float tar = abs(textureLod(tNoise, q * .017 + s * 11., WLOD(wpx, .017)).g - .5);
+    float tw = wpx * .15 + 1e-5;  // approx. the per-pixel width of tar: noise gradient ~4 per UV unit, x .017, x 2 screen axes
     c = mix(c, vec3(.06), smoothstep(tw * 1.5, tw * .3, tar - .0016) * .6 * min(1., .055 / wm) * smoothstep(.42, .56, b.a));  // cracks filled with tar
     if (box && L.x > 1.5 && k < 2.5) {  // knee-high walls between the plots
       float x = abs(fract(cu + .5) - .5) * L.y, wl = clamp((.09 - x) / wq.x + .5, 0., 1.) * min(1., .18 / wq.x);

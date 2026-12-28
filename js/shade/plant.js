@@ -21,19 +21,22 @@ void main() {
   vec2 fw = vec2(length(vec2(dFdx(vW.x), dFdy(vW.x))), length(vec2(dFdx(vW.y), dFdy(vW.y)))) + 1e-4;
   vec4 g = ns(vP.xz * .11 + vP.y * .07), h = ns(vec2(vP.x + vP.z, vP.y) * .31);
   float dirt = .72 + .5 * g.r, run = smoothstep(.50, .75, ns(vec2((vP.x + vP.z) * .9, vP.y * .06)).g);
+  vec2 fwP = fwidth(vP.xz);  // every footprint hoisted: no derivatives inside the branches below (X3595)
+  float fwU = max(fwP.x, fwP.y), fwY = fwidth(vP.y), fwR = fwidth(length(vW));
+  float fwQ = fwidth(vW.x + 9. * vW.y);  // the m == 2 branch's fwidth(q.x + q.y), where q = vW * vec2(1., 9.)
+  vec4 wPool = ns(vP.xz * .21 + uTime * .03);  // the k == 4 pool read, hoisted out of its branch
   if (m == 20) {  // square things
     vec3 T = abs(N.y) > .5 ? vec3(1., 0., 0.) : normalize(vec3(N.z, 0., -N.x));
     float u = dot(vP, T);
     if (k == 0) {  // duct: sheet steel with a flange every 1.2 m
-      float w = length(vec2(dFdx(vW.x), dFdy(vW.x)));
-      a *= dirt * (1. - .35 * pulse(u / 1.2, 0., .07, fwidth(u) / 1.2));
+      a *= dirt * (1. - .35 * pulse(u / 1.2, 0., .07, fwU / 1.2));
       me = .35;
       ro = .5;
     } else if (k == 1 || k == 9) {
       a *= dirt * (1. - .25 * run);
       if (k == 9) ro = .6;
     } else if (k == 2) {
-      if (abs(N.y) < .5) a *= .35 + .65 * pulse(vP.y / .22, 0., .55, fwidth(vP.y) / .22);
+      if (abs(N.y) < .5) a *= .35 + .65 * pulse(vP.y / .22, 0., .55, fwY / .22);
       a *= dirt;
     } else if (k == 3) {
       float q = max(pulse(vP.x / 1.1, 0., .05, .02), pulse(vP.z / 1.1, 0., .05, .02));
@@ -42,14 +45,14 @@ void main() {
       f0 = .08;
     } else if (k == 4) {
       if (N.y > .5) {
-        vec4 w = ns(vP.xz * .21 + uTime * .03);
+        vec4 w = wPool;
         N = normalize(vec3((w.r - .5) * .12, 1., (w.g - .5) * .12));
         a = vec3(.04, .26, .32) * (.8 + .5 * w.b);
         ro = .05;
         e = vec3(.03, .42, .50) * uNight * (.35 + .4 * w.b);  // lamps under water
       }
     } else if (k == 7) {
-      a *= .75 + .35 * pulse(vP.x / .16, 0., .85, fwidth(vP.x) / .16);
+      a *= .75 + .35 * pulse(vP.x / .16, 0., .85, fwP.x / .16);
     } else if (k == 8) {
       e = a * max(uNight, uRain * .4) * 2.4;
       a = vec3(.5);
@@ -60,12 +63,12 @@ void main() {
   } else if (m == 2) {  // bracing: crossed bars with sky between them
     vec2 q = vW * vec2(1., 9.);
     float x = min(abs(fract(q.x + q.y) - .5), abs(fract(q.x - q.y) - .5));
-    if (x > .07 + fwidth(q.x + q.y) * .5 && ign() > .10) discard;
+    if (x > .07 + fwQ * .5 && ign() > .10) discard;
     a = mix(vec3(.55, .05, .03), vec3(.72), step(.5, fract(vW.y * 3.5 + .5)));
   } else if (m == 3) {
     float r = length(vW), t = atan(vW.y, vW.x) + uTime * (4. + vK.y * 3.);
     a = mix(vec3(.05), vec3(.22), step(.5, fract(t * .7958)) * step(.18, r));
-    a = mix(a, vec3(.42), pulse(r * 7., 0., .16, fwidth(r) * 7.) * .8);
+    a = mix(a, vec3(.42), pulse(r * 7., 0., .16, fwR * 7.) * .8);
   } else if (m == 4) {
     a *= .55 + 1.2 * h.a * h.r * 2.;
     N = normalize(N + (vec3(h.r, h.g, h.b) - .5) * 1.4);
@@ -81,7 +84,7 @@ void main() {
     a = mix(vec3(.55, .05, .03), vec3(.75), step(.5, fract(vW.y * 3.5 + .5)));
   } else if (m == 9) {
     vec2 q = vW, b = abs(q);
-    float r = length(q), w = fwidth(r);
+    float r = length(q), w = fwR;
     float l = max(smoothstep(w, -w, abs(r - .84) - .03), max(step(abs(b.x - .26), .045) * step(b.y, .42), step(b.x, .26) * step(b.y, .045)));
     a = mix(mix(vec3(.10, .12, .115), vec3(.05, .15, .09), step(r, .84)) * (.8 + .4 * g.r), vec3(.80), l);
     float n = abs(fract(atan(q.y, q.x) * 1.9099) - .5);  // green lamps around the rim
@@ -138,7 +141,7 @@ void main() {
   int k = int(vK.x + .5);
   bool rail = abs(vM) > .5;
   float ro = .85, me = 0., f0 = .04;
-  vec4 g = ns(vec2(vP.x + vP.z, vP.y) * vec2(.23, .19));
+  vec4 g = ns(vec2(vP.x + vP.z, vP.y) * vec2(.23, .19)), gRun = ns(vec2((vP.x + vP.z) * .5, vP.y * .03));
   a *= .86 + .22 * g.r;
   if (rail && k == 2) {  // glass rail: half the dots are let through, the antialiasing makes it transparent
     if (vW.y < .98 && ign() < .62) discard;
@@ -150,7 +153,7 @@ void main() {
     ro = .45;
     f0 = .08;
   } else
-    a *= 1. - .30 * smoothstep(.55, .80, ns(vec2((vP.x + vP.z) * .5, vP.y * .03)).g);
+    a *= 1. - .30 * smoothstep(.55, .80, gRun.g);
   vec3 c = lit(a, N, vP, mix(ro, ro * .6, uWet), me, f0, N.y < -.5 ? .5 : 1.);
   if (N.y < -.5 && k > 0 && k < 3) c += a * vec3(1., .74, .46) * uNight * .035;  // the flats below light the underside
   gl_FragColor = vec4(c, 1.);

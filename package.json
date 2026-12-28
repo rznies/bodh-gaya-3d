@@ -11,6 +11,7 @@
     "start": "node tools/serve.mjs",
     "build": "node tools/build.mjs",
     "check": "node tools/check.mjs",
+    "check:shaders": "node tools/check-shaders.mjs",
     "check:windows": "bash tools/windows-shaders/run.sh",
     "format": "prettier --print-width 130 --single-quote --write \"js/**/*.js\" \"tools/**/*.mjs\""
   },

@@ -122,16 +122,22 @@ vec3 iY(vec3 y) {
 }
 // Catmull-Rom in five taps: keeps the history sharp while the view drifts
 vec4 past(vec2 u) {
-  if (uStill > .5) return textureLod(tH, u, 0.);
-  vec2 p = u / uHx, c = floor(p - .5) + .5, f = p - c;
-  vec2 w0 = f * (-.5 + f * (1. - .5 * f)), w1 = 1. + f * f * (-2.5 + 1.5 * f), w2 = f * (.5 + f * (2. - 1.5 * f)),
-       w3 = f * f * (-.5 + .5 * f), w = w1 + w2;
-  vec2 a = (c - 1.) * uHx, b = (c + w2 / w) * uHx, d = (c + 2.) * uHx;
-  vec4 m = textureLod(tH, b, 0.);
-  vec3 s = m.rgb * w.x * w.y + textureLod(tH, vec2(a.x, b.y), 0.).rgb * w0.x * w.y +
-           textureLod(tH, vec2(d.x, b.y), 0.).rgb * w3.x * w.y + textureLod(tH, vec2(b.x, a.y), 0.).rgb * w.x * w0.y +
-           textureLod(tH, vec2(b.x, d.y), 0.).rgb * w.x * w3.y;
-  return vec4(max(s / (w.x * w.y + (w0.x + w3.x) * w.y + w.x * (w0.y + w3.y)), 0.), m.a);
+  // X4000 (f_past): one result, one return — no early return for Direct3D to misanalyse.
+  vec4 res = vec4(0.);
+  if (uStill > .5) {
+    res = textureLod(tH, u, 0.);
+  } else {
+    vec2 p = u / uHx, c = floor(p - .5) + .5, f = p - c;
+    vec2 w0 = f * (-.5 + f * (1. - .5 * f)), w1 = 1. + f * f * (-2.5 + 1.5 * f), w2 = f * (.5 + f * (2. - 1.5 * f)),
+         w3 = f * f * (-.5 + .5 * f), w = w1 + w2;
+    vec2 a = (c - 1.) * uHx, b = (c + w2 / w) * uHx, d = (c + 2.) * uHx;
+    vec4 m = textureLod(tH, b, 0.);
+    vec3 s = m.rgb * w.x * w.y + textureLod(tH, vec2(a.x, b.y), 0.).rgb * w0.x * w.y +
+             textureLod(tH, vec2(d.x, b.y), 0.).rgb * w3.x * w.y + textureLod(tH, vec2(b.x, a.y), 0.).rgb * w.x * w0.y +
+             textureLod(tH, vec2(b.x, d.y), 0.).rgb * w.x * w3.y;
+    res = vec4(max(s / (w.x * w.y + (w0.x + w3.x) * w.y + w.x * (w0.y + w3.y)), 0.), m.a);
+  }
+  return res;
 }
 void main() {
   vec3 m = vec3(0.), s = m, c = m;

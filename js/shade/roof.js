@@ -12,7 +12,7 @@ vec4 helipad(vec2 q, float r, float w) {
 // The flat roof of anything too tall to trust the aerial photograph on: slabs, membrane, green paint, gutters, ponding, pipes.
 vec3 towerRoof(vec2 q, vec2 half_, vec3 body, float s, float fw, inout float rough, inout float f0, out float puddle) {
   float e = min(half_.x - abs(q.x), half_.y - abs(q.y)), how = h11(s * 53.);
-  vec4 a = ns(q * .035 + s * 7.), b = ns(q * .19 + s);
+  vec4 a = textureLod(tNoise, q * .035 + s * 7., WLOD(fw, .035)), b = textureLod(tNoise, q * .19 + s, WLOD(fw, .19));
   vec3 c = how < .34   ? vec3(.46, .44, .41)
            : how < .52 ? vec3(.16, .27, .20)
            : how < .70 ? vec3(.34, .34, .35)
@@ -35,10 +35,10 @@ export const ROOF = `
     bool flatR = vS.w <= 0., high = flatR && k > 1.5 && (P.y > 26. || k > 9.5) && k < 10.5 && vS.x > .01;
     bool box = vT.x > .5 || k > 9.5;
     vec2 q = vU;
-    float fw = length(fwidth(q)), puddle = 0.;
+    float fw = max(dist * .002, 1e-4), puddle = 0.;  // metres per pixel from dist: derivatives may not run in this branch (X3595)
     if (uPh.w > .5 && k < 8.5 && !high) {
       vec2 u = (P.xz - uPh.xy) * uPh.z;
-      alb = pow(texture2D(tPhoto, u).rgb, vec3(2.2));
+      alb = pow(textureLod(tPhoto, u, max(0., log2(fw * uPh.z * 2048.))).rgb, vec3(2.2));
       if (!flatR) alb = mix(alb, rc, .12);
       alb *= 1.12;
     } else if (high) {
@@ -72,7 +72,7 @@ export const ROOF = `
       alb = rc;
       if (flatR) {
         vec3 con = mix(vec3(.42, .40, .37), vec3(.58, .56, .52), s2) * (.62 + .5 * nA.r + .25 * nB.g);
-        con *= 1. - .35 * smoothstep(.55, .72, ns(q * .035 + s).b);
+        con *= 1. - .35 * smoothstep(.55, .72, textureLod(tNoise, q * .035 + s, WLOD(fw, .035)).b);
         alb = mix(con, rc * (.75 + .5 * nB.r), .45);
       } else {
         float seam = k > 4.5 && k < 5.5 || s2 > .6 ? .5 : .32;
