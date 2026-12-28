@@ -807,53 +807,141 @@ export const landmarks = [
     y: -29.2,
     f(b) {
       b.at(2005.5, -29.2, 0);
-      // the subtle brick/earth apron round the mound
-      b.ink(0xa58d72, M.plain).loft(
+      // WO-065 (Sprint 2, ticket #66): the excavated Pala-era brick stupa at Bakraur — a manicured
+      // archaeological lawn inside a low boundary wall with an open west gate, three concentric
+      // weathered brick terraces with proud brick-course bands and ruined rim stubs, and a truncated
+      // dome under a broken square harmika. Weathered dusty ochre-terracotta tones throughout.
+      const TONES = [0x8e4f34, 0x9f5d3e, 0x7d452e, 0xb07254];
+      // the lush manicured olive-green archaeological lawn (r ~46 m), a low slab on the Falgu sand;
+      // the nearest surveyed house outline stands ~54 m out, so the lawn clears every building
+      b.ink(0x6f7a42, M.plain).loft(
         [
-          [40, 0],
-          [40, 0.06],
+          [46.2, 0],
+          [46.2, 0.08],
+          [0, 0.08],
         ],
-        32,
+        40,
       );
-      // the smooth 18-point curved weathered brick dome, rising to ~14 m
-      b.ink(0x9e5a3c, M.plain).loft(
+      // the respectful low sandstone boundary wall round the lawn, laid segment by segment with a
+      // brick coping course and an open west entry gate (due -X) framed by two taller gate jambs
+      const RW = 46.3, SEG = 48;
+      for (let i = 0; i < SEG; i++) {
+        if (i === SEG / 2) continue; // the open west entry gate
+        const a = (i / SEG) * Math.PI * 2;
+        b.push()
+          .move(Math.cos(a) * RW, 0, Math.sin(a) * RW)
+          .turn(-(a + Math.PI / 2));
+        b.ink(0xc2a67a, M.plain).box(0, 0, 0, 6.4, 0.85, 0.5);
+        b.ink(0x9f5d3e, M.plain).box(0, 0.85, 0, 6.4, 0.15, 0.72);
+        b.pop();
+      }
+      for (const s of [1, -1]) {
+        const a = Math.PI + (s * Math.PI) / SEG; // the two gate jambs at the gap edges
+        b.push()
+          .move(Math.cos(a) * RW, 0, Math.sin(a) * RW)
+          .turn(-(a + Math.PI / 2));
+        b.ink(0xc2a67a, M.plain).box(0, 0, 0, 1.0, 1.5, 1.0);
+        b.ink(0x9f5d3e, M.plain).box(0, 1.5, 0, 1.2, 0.2, 1.2);
+        b.pop();
+      }
+      // the visitor walkway from the west gate to the first terrace, with subtle sandstone posts
+      b.ink(0xc9b18a, M.plain).box(-39.05, 0.08, 0, 14.3, 0.08, 3.2);
+      b.ink(0xc2a67a, M.plain);
+      for (const px of [-43.5, -39.5, -35.5]) for (const s of [1, -1]) b.box(px, 0.16, s * 2.0, 0.22, 0.85, 0.22);
+      // three distinct concentric stepped excavation terraces (r 32 -> 26 -> 19 m) of weathered brick
+      b.ink(0x9f5d3e, M.plain).loft(
         [
-          [32, 0.06],
-          [31.5, 1.5],
-          [30, 3.5],
-          [27.5, 5.5],
-          [24, 7.5],
-          [20, 9.3],
-          [15.5, 10.8],
-          [11, 12.0],
-          [7, 13.0],
-          [4, 13.6],
-          [2.5, 14.0],
+          [32, 0.08],
+          [32, 2.4],
+          [26, 2.4],
         ],
-        18,
+        36,
       );
-      // a lighter weathered band round the middle of the dome
-      b.ink(0xb06c4c, M.plain).loft(
+      b.ink(0x8e4f34, M.plain).loft(
         [
-          [24.2, 7.4],
-          [23.8, 7.8],
-          [20.2, 9.2],
+          [26, 2.4],
+          [26, 4.6],
+          [19, 4.6],
         ],
-        18,
+        36,
       );
-      // the low ruined brick drum crowning the dome
-      b.ink(0x9e5a3c, M.plain).loft(
+      b.ink(0x7d452e, M.plain).loft(
         [
-          [2.8, 14.0],
-          [2.8, 15.2],
-          [2.2, 15.2],
-          [2.2, 16.0],
-          [1.2, 16.0],
-          [1.2, 16.5],
-          [0, 16.8],
+          [19, 4.6],
+          [19, 6.6],
+          [6.5, 6.6],
         ],
-        18,
+        36,
       );
+      // proud horizontal brick-course bands round each terrace face and the central drum
+      const course = (r, y, seg) =>
+        b.ink(0xb07254, M.plain).loft(
+          [
+            [r, y],
+            [r + 0.14, y + 0.09],
+            [r, y + 0.18],
+          ],
+          seg,
+        );
+      for (const y of [0.8, 1.7]) course(32, y, 36);
+      for (const y of [3.0, 3.9]) course(26, y, 36);
+      for (const y of [5.2, 6.0]) course(19, y, 36);
+      // ruined, notched upper brickwork: broken stubs round each terrace rim (deterministic pattern)
+      for (const [r, y] of [
+        [31.2, 2.4],
+        [25.2, 4.6],
+        [18.2, 6.6],
+      ])
+        for (let i = 0; i < 10; i++) {
+          const a = (i / 10) * Math.PI * 2 + (i % 3) * 0.19;
+          b.push()
+            .move(Math.cos(a) * r, y, Math.sin(a) * r)
+            .turn(-(a + Math.PI / 2));
+          b.ink(TONES[i % 4], M.plain).box(0, 0, 0, 1.0 + (i % 3) * 0.3, 0.3 + (i % 4) * 0.15, 0.55);
+          b.pop();
+        }
+      // the excavated central brick drum
+      b.ink(0x9f5d3e, M.plain).loft(
+        [
+          [6.5, 6.6],
+          [6.5, 9.8],
+        ],
+        24,
+      );
+      for (const y of [7.4, 8.6]) course(6.5, y, 24);
+      // the truncated hemispherical dome, weathered in three tone bands, peaking at ~14.5 m
+      b.ink(0x8e4f34, M.plain).loft(
+        [
+          [6.5, 9.8],
+          [6.3, 10.6],
+          [5.8, 11.4],
+          [5.1, 12.1],
+        ],
+        24,
+      );
+      b.ink(0x9f5d3e, M.plain).loft(
+        [
+          [5.1, 12.1],
+          [4.2, 12.8],
+          [3.2, 13.4],
+        ],
+        24,
+      );
+      b.ink(0xb07254, M.plain).loft(
+        [
+          [3.2, 13.4],
+          [2.6, 14.0],
+          [2.2, 14.5],
+          [0, 14.5],
+        ],
+        24,
+      );
+      // the weathered square harmika remnant: a broken brick plinth crowning the dome at ~16.2 m
+      b.ink(0x7d452e, M.plain).box(0, 14.5, 0, 3.0, 0.9, 3.0);
+      b.ink(0x8e4f34, M.plain).box(0, 15.4, 0, 2.0, 0.8, 2.0);
+      b.ink(0x9f5d3e, M.plain).box(0.5, 16.2, 0.3, 0.8, 0.35, 0.7);
+      b.ink(0xb07254, M.plain).box(-0.6, 16.2, -0.4, 0.7, 0.25, 0.6);
+      b.ink(0x8e4f34, M.plain).box(0.1, 16.2, -0.7, 0.6, 0.3, 0.5);
     },
   },
   {
@@ -862,13 +950,143 @@ export const landmarks = [
     y: -433.3,
     f(b) {
       b.at(137.0, -433.3, 0);
+      // WO-065 (Sprint 2, ticket #66): Wat Thai Buddhagaya — the ordination hall keeps its tiered red
+      // roof with gilded rim, gables and chofa (temple/thaiRoof), and gains a formal stepped east
+      // approach with Naga balustrades, fluted pillars with gold lotus capitals, a gilded arch
+      // doorway, carved bargeboard teeth, stepped corner eave brackets, soaring chofa finials and a
+      // low crimson-and-cream compound plinth with ceremonial lamp urns. All inside the cleared plot
+      // (local x -25..+24, z -27.3..+24.7).
       // the ordination hall: white walls under a stepped red roof with gilded rim, gables and chofa
       temple(b, 30, 26, 25, { rim: GOLD });
-      // the lower entrance porch on the east front
-      b.ink(0xe9e4d8, M.white).box(18.5, 0, 0, 7, 5.5, 12);
-      b.push().move(18.5, 0, 0);
-      thaiRoof(b, 7, 12, 5.5, 3.5, { segs: 2, rim: GOLD });
+      // the lower entrance porch on the east front, pulled back to open room for the approach and
+      // kept clear of the hall's east colonnade (columns at x 13.45..14.15)
+      b.ink(0xe9e4d8, M.white).box(17.4, 0, 0, 5.2, 5.5, 11);
+      b.push().move(17.4, 0, 0);
+      thaiRoof(b, 5.2, 11, 5.5, 3.2, { segs: 2, rim: GOLD });
       b.pop();
+      // the formal stepped entrance approach up the east front (+X): raised plinth, two steps;
+      // the plinth starts east of the hall plinth (edge x 16.5) so no coplanar top faces z-fight
+      b.ink(0xcfc4ae, M.stone).box(18.7, 0, 0, 4.2, 0.9, 12.4); // the porch plinth (x 16.6..20.8, top 0.9)
+      b.ink(0xcfc4ae, M.stone).box(21.3, 0, 0, 1.0, 0.6, 9.0); // step (x 20.8..21.8, top 0.6)
+      b.ink(0xcfc4ae, M.stone).box(22.3, 0, 0, 1.0, 0.3, 7.6); // step (x 21.8..22.8, top 0.3)
+      b.ink(0xcfc4ae, M.stone).box(23.05, 0, 0, 0.5, 0.12, 8.0); // the path slab to the compound gate
+      // twin white Naga balustrades with gilded serpent heads flanking the steps
+      for (const s of [1, -1]) {
+        b.ink(GOLD, M.gold).box(23.0, 0, s * 4.6, 0.55, 0.6, 0.4); // the naga head at the foot
+        b.ink(GOLD, M.gold).box(22.85, 0.6, s * 4.6, 0.3, 0.3, 0.26); // its raised hood
+        b.ink(0xe9e4d8, M.white).rod([22.8, 0.55, s * 4.6], [20.6, 1.4, s * 4.6], 0.15, 0.12, 6); // the rail
+        b.ink(0xe9e4d8, M.white).box(20.6, 0.9, s * 4.6, 0.32, 0.5, 0.32); // the newel post at the top
+        b.ink(GOLD, M.gold).loft([[0.15, 1.4], [0.19, 1.55], [0.09, 1.75], [0, 1.9]], 6, 20.6, 0, s * 4.6);
+      }
+      // slender white fluted pillars with moulded bases and gold lotus capitals framing the doorway
+      for (const s of [1, -1])
+        for (const cz of [2.1, 4.3]) {
+          b.ink(0xf2eee4, M.white).box(20.35, 0.9, s * cz, 0.5, 0.22, 0.5);
+          b.ink(0xf2eee4, M.white).box(20.35, 1.12, s * cz, 0.38, 0.14, 0.38);
+          b.ink(0xf2eee4, M.white).rod([20.35, 1.26, s * cz], [20.35, 4.9, s * cz], 0.17, 0.15, 8);
+          b.ink(GOLD, M.gold).loft(
+            [
+              [0.24, 4.9],
+              [0.3, 5.05],
+              [0.22, 5.2],
+              [0.26, 5.32],
+              [0, 5.42],
+            ],
+            8,
+            20.35,
+            0,
+            s * cz,
+          );
+        }
+      // the recessed dark teak doorway with a vermilion band, gilded jambs, lintel and arch hood
+      b.ink(0x2a1a10, M.plain).box(20.02, 0.9, 0, 0.16, 3.1, 2.7);
+      b.ink(0x1a1210, M.plain).box(20.06, 0.9, 0, 0.1, 3.1, 0.12); // the double-door seam
+      b.ink(0x8c1f2b, M.plain).box(20.05, 4.0, 0, 0.2, 0.45, 3.5);
+      b.ink(GOLD, M.gold).box(20.08, 4.45, 0, 0.24, 0.3, 3.9);
+      for (const s of [1, -1]) {
+        b.ink(GOLD, M.gold).box(20.06, 0.9, s * 1.5, 0.2, 3.1, 0.28);
+        b.ink(GOLD, M.gold).loft([[0.3, 4.75], [0.36, 4.95], [0.2, 5.15], [0, 5.3]], 8, 20.08, 0, s * 1.15);
+      }
+      b.ink(GOLD, M.gold).loft([[0.9, 4.75], [1.0, 4.9], [0.75, 5.1], [0.35, 5.25], [0, 5.3]], 12, 20.08, 0, 0);
+      // carved gold dentils under the porch eave, clear of the pillar capitals and the arch hood
+      b.ink(GOLD, M.gold);
+      for (const dz of [-5.5, -3.3, -1.5, 1.5, 3.3, 5.5]) b.box(20.15, 5.0, dz, 0.35, 0.25, 0.45);
+      // stepped gilded corner eave brackets on the porch roof (eave corners x 14.4/20.4, z +/-5.94, y ~5.24)
+      for (const bx of [14.7, 20.1])
+        for (const s of [1, -1]) {
+          b.box(bx, 4.6, s * 5.5, 0.5, 0.25, 0.5);
+          b.box(bx, 4.85, s * 5.7, 0.7, 0.22, 0.7);
+          b.box(bx, 5.07, s * 5.85, 0.9, 0.2, 0.9);
+        }
+      // stepped gilded corner eave brackets on the ordination hall roof (eave corners +/-15.4, +/-14.04, y 10.5)
+      for (const sx of [1, -1])
+        for (const sz of [1, -1]) {
+          b.box(sx * 14.6, 9.7, sz * 13.2, 0.6, 0.3, 0.6);
+          b.box(sx * 14.9, 10.0, sz * 13.5, 0.8, 0.26, 0.8);
+          b.box(sx * 15.15, 10.26, sz * 13.75, 1.0, 0.24, 1.0);
+        }
+      // carved bargeboard teeth hanging on the gold gable-edge rods of the hall's top roof tier
+      // (tier ridge ends +/-11.5 at y 26.18; rods at x +/-11.5; teeth sit just outboard of the rods)
+      for (const sx of [1, -1])
+        for (const sz of [1, -1])
+          for (const [ty, tz] of [
+            [22.2, 2.6],
+            [16.0, 7.3],
+            [12.3, 11.7],
+          ])
+            b.box(sx * 11.7, ty, sz * tz, 0.35, 0.35, 0.35);
+      // soaring chofa finials continuing the roof horns skyward (hall horn tips +/-12.0 at y ~29.7;
+      // porch horn tips x 20.26/14.54 at y ~10.1)
+      for (const s of [1, -1]) {
+        b.ink(GOLD, M.gold).rod([s * 12.0, 29.5, 0], [s * 12.35, 32.6, 0], 0.07, 0.015, 4);
+        b.ink(GOLD, M.gold).box(s * 12.35, 32.6, 0, 0.14, 0.14, 0.14);
+        b.ink(GOLD, M.gold).rod([17.4 + s * 2.86, 10.0, 0], [17.4 + s * 3.11, 12.3, 0], 0.05, 0.012, 4);
+      }
+      // the low crimson-and-cream perimeter compound plinth, open at the east approach gate
+      b.ink(0xe9e4d8, M.white);
+      b.box(0, 0, -25.5, 46, 0.45, 0.6);
+      b.box(0, 0, 23.9, 46, 0.45, 0.6);
+      b.box(-24.2, 0, -0.8, 0.6, 0.45, 49.4);
+      for (const [cz, cl] of [
+        [-15.35, 20.3],
+        [14.55, 18.7],
+      ])
+        b.box(23.2, 0, cz, 0.6, 0.45, cl);
+      b.ink(CRIMSON, M.plain);
+      b.box(0, 0.45, -25.5, 46.2, 0.18, 0.8);
+      b.box(0, 0.45, 23.9, 46.2, 0.18, 0.8);
+      b.box(-24.2, 0.45, -0.8, 0.8, 0.18, 49.6);
+      for (const [cz, cl] of [
+        [-15.35, 20.5],
+        [14.55, 18.9],
+      ])
+        b.box(23.2, 0.45, cz, 0.8, 0.18, cl);
+      // the east gate jambs with gold finials
+      for (const s of [1, -1]) {
+        b.ink(0xe9e4d8, M.white).box(23.2, 0, s * 5.2, 0.9, 1.3, 0.9);
+        b.ink(CRIMSON, M.plain).box(23.2, 1.3, s * 5.2, 1.1, 0.2, 1.1);
+        b.ink(GOLD, M.gold).loft([[0.3, 1.5], [0.36, 1.65], [0.18, 1.85], [0, 2.0]], 8, 23.2, 0, s * 5.2);
+      }
+      // a pair of golden ceremonial urns / lamp posts flanking the approach path
+      for (const s of [1, -1]) {
+        b.ink(0xcfc4ae, M.stone).box(21.5, 0, s * 5.6, 0.9, 0.35, 0.9);
+        b.ink(GOLD, M.gold).rod([21.5, 0.35, s * 5.6], [21.5, 1.5, s * 5.6], 0.1, 0.08, 6);
+        b.ink(GOLD, M.gold).loft(
+          [
+            [0.16, 1.5],
+            [0.34, 1.62],
+            [0.4, 1.85],
+            [0.28, 2.05],
+            [0.34, 2.18],
+            [0, 2.3],
+          ],
+          8,
+          21.5,
+          0,
+          s * 5.6,
+        );
+        b.ink(0xffe6a8, M.lamp).box(21.5, 2.3, s * 5.6, 0.16, 0.2, 0.16);
+      }
     },
   },
   {
@@ -877,15 +1095,21 @@ export const landmarks = [
     y: 552.5,
     f(b) {
       b.at(-71.7, 552.5, 0);
+      // WO-065 (Sprint 2, ticket #66): an unmistakable Tibetan Karma Kagyu monastery — the gold-roofed
+      // prayer hall behind a deliberate south entrance portico (crimson pillars, layered bepad frieze,
+      // gilded canopy), recessed double doors with twin brass prayer wheels, the gilded Dharma Wheel
+      // and two kneeling deer crest over the facade, corner victory banners, a merlon parapet and an
+      // axial courtyard walkway with a central incense burner. The monk wing splits round the court.
       // the courtyard paving slab
       b.ink(0xc4b8a5, M.stone).box(0, 0, 4, 72, 0.07, 74);
       tibetan(b, 40, 28, 11, 2.4, 4.5); // the gold-roofed prayer hall
-      // a lower wing of monk cells along the south side, white with a crimson band and a flat roof
-      b.ink(WHITE, M.white).box(0, 0, 20, 46, 7.5, 12);
-      b.ink(CRIMSON, M.plain).box(0, 7.5, 20, 46.6, 1.6, 12.6);
-      b.ink(PALE, M.stone).box(0, 9.1, 20, 46.8, 0.4, 12.8);
+      // the monk cells, split into two wings round the open axial court on the south side (+Z)
+      for (const s of [1, -1]) {
+        b.ink(WHITE, M.white).box(s * 15.5, 0, 20, 15, 7.5, 12);
+        b.ink(CRIMSON, M.plain).box(s * 15.5, 7.5, 20, 15.6, 1.6, 12.6);
+        b.ink(PALE, M.stone).box(s * 15.5, 9.1, 20, 15.8, 0.4, 12.8);
+      }
       // two rows of dark recessed Tibetan windows with crimson/saffron lintel awnings
-      // across all four walls of the main hall
       const WIN = 0x1a1210,
         AWN1 = 0x8c1f2b,
         AWN2 = 0xc8690f;
@@ -898,38 +1122,224 @@ export const landmarks = [
             b.ink(i % 2 ? AWN1 : AWN2, M.plain).box(s * 20.1, wy + 1.7, i * 3.5, 0.3, 0.25, 1.5);
           }
         }
-        // north and south walls of the main hall
+        // the north wall of the main hall, and the south wall clear of the entrance portico (|x| = 10 only)
         for (let i = -2; i <= 2; i++) {
-          for (const s of [1, -1]) {
-            b.ink(WIN, M.plain).box(i * 5.0, wy, s * 14.05, 1.1, 1.6, 0.15);
-            b.ink(i % 2 ? AWN2 : AWN1, M.plain).box(i * 5.0, wy + 1.7, s * 14.1, 1.5, 0.25, 0.3);
+          b.ink(WIN, M.plain).box(i * 5.0, wy, -14.05, 1.1, 1.6, 0.15);
+          b.ink(i % 2 ? AWN2 : AWN1, M.plain).box(i * 5.0, wy + 1.7, -14.1, 1.5, 0.25, 0.3);
+          if (Math.abs(i) === 2) {
+            b.ink(WIN, M.plain).box(i * 5.0, wy, 14.05, 1.1, 1.6, 0.15);
+            b.ink(i % 2 ? AWN1 : AWN2, M.plain).box(i * 5.0, wy + 1.7, 14.1, 1.5, 0.25, 0.3);
           }
         }
-        // the south monk wing (46 long, 12 deep, at z=20)
-        for (let i = -4; i <= 4; i++) {
-          b.ink(WIN, M.plain).box(i * 4.5, wy, 26.05, 1.0, 1.4, 0.15);
-          b.ink(i % 2 ? AWN1 : AWN2, M.plain).box(i * 4.5, wy + 1.5, 26.1, 1.4, 0.22, 0.3);
-          b.ink(WIN, M.plain).box(i * 4.5, wy, 13.95, 1.0, 1.4, 0.15);
-          b.ink(i % 2 ? AWN2 : AWN1, M.plain).box(i * 4.5, wy + 1.5, 13.9, 1.4, 0.22, 0.3);
+        // the monk wings: south faces, and the inner faces round the axial court
+        for (const s of [1, -1]) {
+          for (const wx of [-4.5, 0, 4.5]) {
+            b.ink(WIN, M.plain).box(s * 15.5 + wx, wy, 26.05, 1.0, 1.4, 0.15);
+            b.ink(wx ? AWN1 : AWN2, M.plain).box(s * 15.5 + wx, wy + 1.5, 26.1, 1.4, 0.22, 0.3);
+          }
+          for (const wz of [17, 20, 23]) {
+            b.ink(WIN, M.plain).box(s * 8.05, wy, wz, 0.15, 1.4, 1.0);
+            b.ink(wz === 20 ? AWN2 : AWN1, M.plain).box(s * 8.1, wy + 1.5, wz, 0.3, 0.22, 1.4);
+          }
         }
       }
-      // the columned east entrance porch: crimson pillars, gilded lintel, gold Dharma wheel above the door
-      b.ink(0x8c1f2b, M.plain);
-      for (const s of [1, -1]) b.rod([22, 0.07, s * 3.5], [22, 6.5, s * 3.5], 0.4, 0.35, 8);
-      b.ink(GOLD, M.gold).box(22, 6.5, 0, 1.2, 0.6, 8.5);
+      // the deliberate south entrance portico projecting into the axial court (+Z local):
+      // a raised stone platform with three steps down to the courtyard
+      b.ink(PALE, M.stone).box(0, 0, 15.2, 12, 0.9, 2.4); // platform z 14..16.4, top y 0.9
+      b.ink(PALE, M.stone).box(0, 0, 16.9, 10, 0.6, 1.0); // step z 16.4..17.4, top 0.6
+      b.ink(PALE, M.stone).box(0, 0, 17.9, 8, 0.3, 1.0); // step z 17.4..18.4, top 0.3
+      // four painted crimson round pillars with gold-and-saffron stepped capitals
+      for (const px of [-5.1, -1.7, 1.7, 5.1]) {
+        b.ink(0x8c1f2b, M.plain).rod([px, 0.9, 15.9], [px, 6.3, 15.9], 0.32, 0.28, 8);
+        b.ink(0xc8690f, M.plain).box(px, 6.3, 15.9, 0.9, 0.25, 0.9);
+        b.ink(GOLD, M.gold).box(px, 6.55, 15.9, 1.1, 0.2, 1.1);
+        b.ink(0xc8690f, M.plain).box(px, 6.75, 15.9, 0.7, 0.18, 0.7);
+      }
+      // the richly layered maroon/gold/turquoise bracketed frieze (bepad) over the pillars
+      b.ink(0x6e1a24, M.plain).box(0, 6.93, 15.9, 12.6, 0.5, 1.0);
+      b.ink(GOLD, M.gold).box(0, 7.43, 15.9, 12.2, 0.3, 1.2);
+      b.ink(0x2e6f6a, M.plain).box(0, 7.73, 15.9, 11.8, 0.28, 1.1);
+      b.ink(0x6e1a24, M.plain).box(0, 8.01, 15.9, 12.4, 0.35, 1.3);
+      // the stepped gold bracket sets between the pillars
+      b.ink(GOLD, M.gold);
+      for (const px of [-3.4, 0, 3.4]) {
+        b.box(px, 6.3, 15.9, 0.5, 0.21, 0.7);
+        b.box(px, 6.51, 15.9, 0.7, 0.21, 0.9);
+        b.box(px, 6.72, 15.9, 0.9, 0.21, 1.1);
+      }
+      // the gilded canopy overhang on a flat gold soffit, tucked under the main roof eave
+      b.ink(GOLD, M.gold).box(0, 8.36, 15.7, 13.6, 0.14, 3.8);
       b.ink(GOLD, M.gold).loft(
         [
-          [1.5, 7.1],
-          [1.5, 7.5],
-          [1.2, 7.8],
-          [1.2, 8.3],
-          [0, 8.3],
+          [7.0, 8.5],
+          [7.0, 8.72],
+          [3.2, 9.6],
+          [0, 10.1],
+        ],
+        rect(2.0 / 7.0),
+        0,
+        0,
+        15.7,
+      );
+      // the recessed dark double monastery doors with carved gold/vermilion lintel ornament
+      b.ink(0x1a1210, M.plain).box(0, 0.9, 14.06, 3.4, 3.4, 0.16);
+      b.ink(0x2a1a10, M.plain).box(-0.85, 0.9, 14.1, 1.55, 3.2, 0.1);
+      b.ink(0x241812, M.plain).box(0.85, 0.9, 14.1, 1.55, 3.2, 0.1);
+      b.ink(0x8c1f2b, M.plain).box(0, 4.3, 14.08, 4.6, 0.5, 0.2);
+      b.ink(GOLD, M.gold).box(0, 4.8, 14.1, 5.0, 0.3, 0.24);
+      for (const s of [1, -1]) {
+        b.ink(GOLD, M.gold).box(s * 1.85, 0.9, 14.08, 0.3, 3.4, 0.2);
+        b.ink(GOLD, M.gold).loft([[0.26, 4.35], [0.32, 4.5], [0.18, 4.65], [0, 4.75]], 8, s * 1.6, 0, 14.14);
+      }
+      // twin brass prayer wheels on low stone plinths flanking the doors
+      for (const s of [1, -1]) {
+        b.ink(PALE, M.stone).box(s * 3.6, 0.9, 15.0, 1.0, 0.45, 1.0);
+        b.ink(0xb08d3e, M.gold).loft(
+          [
+            [0.42, 1.35],
+            [0.42, 2.35],
+            [0.36, 2.45],
+            [0.36, 2.6],
+            [0, 2.7],
+          ],
+          10,
+          s * 3.6,
+          0,
+          15.0,
+        );
+        b.ink(0xb08d3e, M.gold).rod([s * 4.02, 1.9, 15.0], [s * 4.32, 1.9, 15.0], 0.05, 0.04, 4);
+      }
+      // the rooftop gilded Dharma Wheel flanked by two stylized kneeling golden deer, centred
+      // prominently over the main prayer hall facade, on a plinth bedded into the south roof slope
+      b.ink(0x6e1a24, M.plain).box(0, 15.9, 9.5, 7.4, 0.5, 1.6);
+      const WY = 18.0, WZ = 9.5, WR = 1.5;
+      b.ink(GOLD, M.gold);
+      for (let i = 0; i < 12; i++) {
+        const a0 = (i / 12) * Math.PI * 2,
+          a1 = ((i + 1) / 12) * Math.PI * 2;
+        b.rod(
+          [Math.cos(a0) * WR, WY + Math.sin(a0) * WR, WZ],
+          [Math.cos(a1) * WR, WY + Math.sin(a1) * WR, WZ],
+          0.09,
+          0.09,
+          4,
+        );
+      }
+      b.rod([0, WY, WZ - 0.25], [0, WY, WZ + 0.25], 0.24, 0.24, 8); // the hub
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2;
+        b.rod(
+          [Math.cos(a) * 0.24, WY + Math.sin(a) * 0.24, WZ],
+          [Math.cos(a) * (WR - 0.08), WY + Math.sin(a) * (WR - 0.08), WZ],
+          0.05,
+          0.05,
+          4,
+        );
+      }
+      for (const s of [1, -1]) {
+        // the two kneeling deer, nosing inward toward the wheel
+        b.ink(GOLD, M.gold).box(s * 2.75, 16.75, WZ, 1.2, 0.45, 0.42); // the body
+        b.ink(GOLD, M.gold).box(s * 3.25, 16.4, WZ, 0.5, 0.8, 0.38); // the haunch
+        b.ink(GOLD, M.gold).box(s * 2.2, 16.4, WZ, 0.55, 0.35, 0.34); // the folded forelegs
+        b.ink(GOLD, M.gold).rod([s * 2.25, 16.95, WZ], [s * 2.0, 17.6, WZ], 0.13, 0.1, 6); // the neck
+        b.ink(GOLD, M.gold).box(s * 1.92, 17.6, WZ, 0.36, 0.24, 0.22); // the head
+        b.ink(GOLD, M.gold).rod([s * 1.95, 17.84, WZ - 0.08], [s * 1.88, 18.15, WZ - 0.12], 0.03, 0.02, 4); // the ears
+        b.ink(GOLD, M.gold).rod([s * 1.95, 17.84, WZ + 0.08], [s * 1.88, 18.15, WZ + 0.12], 0.03, 0.02, 4);
+      }
+      // corner rooftop gilded victory banners (gyaltsen) at all four eave corners
+      for (const sx of [1, -1])
+        for (const sz of [1, -1]) {
+          const bx = sx * 20.75, bz = sz * 14.45;
+          b.ink(0x6e1a24, M.plain).box(bx, 14.5, bz, 0.8, 0.3, 0.8);
+          b.ink(GOLD, M.gold).loft(
+            [
+              [0.3, 14.8],
+              [0.3, 14.95],
+              [0.36, 15.1],
+              [0.28, 16.3],
+              [0.32, 16.5],
+              [0.2, 16.7],
+              [0.24, 16.85],
+              [0, 17.05],
+            ],
+            8,
+            bx,
+            0,
+            bz,
+          );
+        }
+      // the tiered carved parapet: a crimson rail with gilded merlons round the eave line (y 14.5)
+      b.ink(CRIMSON, M.plain);
+      b.box(0, 14.5, 14.63, 41.8, 0.14, 0.3);
+      b.box(0, 14.5, -14.63, 41.8, 0.14, 0.3);
+      b.box(20.9, 14.5, 0, 0.3, 0.14, 29.26);
+      b.box(-20.9, 14.5, 0, 0.3, 0.14, 29.26);
+      b.ink(GOLD, M.gold);
+      for (let i = -5; i <= 5; i++) {
+        b.box(i * 3.8, 14.64, 14.63, 0.55, 0.42, 0.4);
+        b.box(i * 3.8, 14.64, -14.63, 0.55, 0.42, 0.4);
+      }
+      for (let i = -3; i <= 3; i++) {
+        b.box(20.9, 14.64, i * 3.8, 0.4, 0.42, 0.55);
+        b.box(-20.9, 14.64, i * 3.8, 0.4, 0.42, 0.55);
+      }
+      // the subtle stone axial walkway from the portico steps out through the court, and the
+      // central incense burner (sang bum) on its round stone pad
+      b.ink(0xcfc4ae, M.stone).box(0, 0.07, 29.45, 3.4, 0.06, 22.1); // z 18.4..40.5
+      b.ink(PALE, M.stone).loft(
+        [
+          [2.2, 0.07],
+          [2.2, 0.22],
+          [0, 0.22],
         ],
         16,
-        22,
         0,
         0,
+        33,
       );
+      b.ink(0x8c7f70, M.stone).loft(
+        [
+          [0.95, 0.22],
+          [0.95, 0.55],
+          [0.7, 0.68],
+        ],
+        10,
+        0,
+        0,
+        33,
+      );
+      b.ink(0x6e5f4e, M.stone).loft(
+        [
+          [0.78, 0.68],
+          [0.88, 0.95],
+          [0.72, 1.2],
+          [0.5, 1.3],
+        ],
+        10,
+        0,
+        0,
+        33,
+      );
+      b.ink(GOLD, M.gold).loft(
+        [
+          [0.52, 1.3],
+          [0.56, 1.38],
+          [0.4, 1.44],
+        ],
+        10,
+        0,
+        0,
+        33,
+      );
+      // three smouldering incense sticks with glowing ember tips
+      for (const [dx, dz, tilt] of [
+        [0.12, 0.05, 0.06],
+        [-0.1, 0.08, -0.05],
+        [0.02, -0.12, 0.03],
+      ]) {
+        b.ink(0x5a4a3a, M.plain).rod([dx, 1.4, 33 + dz], [dx + tilt, 2.3, 33 + dz + tilt], 0.025, 0.02, 4);
+        b.ink(0xffe6a8, M.lamp).box(dx + tilt, 2.3, 33 + dz + tilt, 0.06, 0.08, 0.06);
+      }
       // prayer-flag strings: rod poles with tiny multi-colour boxes in blue/white/red/green/yellow
       const FLAGS = [0x2b3f8f, 0xe8e4da, 0xb03030, 0x2f7a3f, 0xd4a017];
       for (const [px, pz, tx, tz] of [
