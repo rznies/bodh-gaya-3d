@@ -10,6 +10,7 @@ import { initLotuses, updateLotuses, getPassport } from './lotuses.js';
 import { initMahabodhiComplex, updateMahabodhiComplex } from './mahabodhi-complex.js';
 import { initMahabodhiCorridor, updateMahabodhiCorridor } from './mahabodhi-corridor.js';
 import { initFareWorld, updateFareWorld } from './fare-world.js';
+import { initAtmosphere, updateAtmosphere } from './atmosphere.js';
 import * as THREE from 'three';
 import { mat, scene } from '../../engine.js';
 import { COMMON } from '../../glsl.js';
@@ -227,6 +228,12 @@ export const mods = {
   fareWorld: {
     init: initFareWorld,
     update: updateFareWorld,
+  },
+  // WO-055 (Tier 5B): the winter dusk atmosphere — warm lantern ground pools and floating golden incense
+  // motes (atmosphere.js), additive, scaled by the scene-wide uNight, culled past 1400 m from the Mahabodhi.
+  atmosphere: {
+    init: initAtmosphere,
+    update: updateAtmosphere,
   },
 };
 

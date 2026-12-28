@@ -23,6 +23,8 @@
 // minimap-data.js store through lazy hooks.cell/hooks.drop wiring), the Settings (⚙) drawer with engine
 // quality presets and the touch-controls toggle, and the mobile virtual thumbstick + action buttons that
 // talk to street-mode's setMobileInput (WO-049) through optional chaining only.
+// WO-056 (Tier 5B) added the Sound Volume slider (0-100%, default 80%) to the Settings drawer, persisted
+// in localStorage 'bodhgaya-volume' and applied to mods.sound?.volume?.(v) on input and once on boot.
 import { Vector3 } from 'three';
 import { LOTUSES, bearingDegrees } from './passport.js';
 import { FARE_ROUTES } from './fares.js';
@@ -445,8 +447,42 @@ export function initGameHud({
     tBtns[key] = b;
     tGroup.append(b);
   }
-  settingsDrawer.append(sHead, qGroup, tGroup);
+  // WO-056 (Tier 5B): the sound volume slider — 0-100%, default 80%, persisted in localStorage and
+  // driving the shared sound mod (js/mod/sound.js volume(v), 0..1) through optional chaining only
+  const sGroup = el('div', 'setGroup');
+  sGroup.append(el('h3', null, null, 'Sound volume'));
+  const sRange = el('input', 'volRange'),
+    sLabel = el('span', 'volLabel', null, '80%');
+  sRange.type = 'range';
+  sRange.min = '0';
+  sRange.max = '100';
+  sRange.step = '1';
+  sRange.value = '80';
+  sRange.setAttribute('aria-label', 'Sound volume');
+  // inline styling: style.css is outside this ticket's allowed files
+  sRange.style.cssText = 'width: 100%; accent-color: #d9136e; cursor: pointer;';
+  sRange.addEventListener('input', () => {
+    const v = Math.max(0, Math.min(1, +sRange.value / 100));
+    sLabel.textContent = `${Math.round(v * 100)}%`;
+    try {
+      localStorage.setItem('bodhgaya-volume', String(Math.round(v * 100)));
+    } catch {}
+    mods.sound?.volume?.(v);
+  });
+  sGroup.append(sRange, sLabel);
+  settingsDrawer.append(sHead, qGroup, tGroup, sGroup);
   body.append(settingsDrawer);
+
+  // WO-056: a saved volume applies on boot too, once
+  try {
+    const saved = localStorage.getItem('bodhgaya-volume');
+    if (saved !== null) {
+      const v = Math.max(0, Math.min(1, +saved / 100));
+      sRange.value = String(Math.round(v * 100));
+      sLabel.textContent = `${Math.round(v * 100)}%`;
+      mods.sound?.volume?.(v);
+    }
+  } catch {}
 
   let settingsOpen = false;
   const openSettings = () => {
