@@ -11,6 +11,7 @@ import { initMahabodhiComplex, updateMahabodhiComplex } from './mahabodhi-comple
 import { initMahabodhiCorridor, updateMahabodhiCorridor } from './mahabodhi-corridor.js';
 import { initFareWorld, updateFareWorld } from './fare-world.js';
 import { initAtmosphere, updateAtmosphere } from './atmosphere.js';
+import { initGreatBuddha, updateGreatBuddha } from './great-buddha.js';
 import * as THREE from 'three';
 import { mat, scene } from '../../engine.js';
 import { COMMON } from '../../glsl.js';
@@ -19,10 +20,6 @@ import { COMMON } from '../../glsl.js';
 // before the first picture and before ?still screenshots, so the GLB is in the scene whenever the city is seen; if the
 // load fails, glbReady stays false and f(b) builds the procedural tower as the fallback.
 let glbReady = false;
-// WO-024: same pattern for the Great Buddha Statue — when the CC0 Pala Buddha GLB loads, it stands on the lotus
-// pedestal and f(b) skips only the procedural seated figure; buddhaGlbReady stays false and the figure is built
-// as the fallback if the load fails.
-let buddhaGlbReady = false;
 
 // WO-017: the Dungeshwari (Pragbodhi) Hills, the gentle sandstone ridge northeast of Bodh Gaya across the Falgu
 // Sandbar (GLOSSARY.md). The scene holds no THREE.Light, so the hills are shaded with the engine's own light model: a
@@ -139,26 +136,13 @@ export const mods = {
       }
     },
   },
-  // WO-024 + WO-026: the CC0 Cleveland Museum Pala Buddha (data/models/pala-buddha.glb) stands on the Great Buddha
-  // Statue's lotus pedestal — since WO-026 the GLB carries its own baked matte Chunar sandstone albedo, so no tint
-  // override; the procedural seated figure in f(b) below is the fallback when the load fails.
-  greatBuddhaGlb: {
-    async init() {
-      try {
-        await loadLitGlb('data/models/pala-buddha.glb', {
-          east: -191.4,
-          north: -823.6,
-          footY: 3.6, // WO-026: sunk 0.9 m into the pedestal top (4.5 m) so the rounded stone base never hovers on the rim
-          targetHeight: 21.4, // total monument height = 3.6 + 21.4 = 25.0 m, unchanged
-          rotY: Math.PI / 2, // glTF +Z faces east (+X) toward the approach plaza
-          uplightHeight: 26.0, // WO-047: dusk uplight scaled to the 25 m statue, so the head never blows out
-          uplightStrength: 0.42,
-          onReady: () => (buddhaGlbReady = true),
-        });
-      } catch (e) {
-        console.error('greatBuddhaGlb: keeping the procedural Great Buddha:', e.message || e);
-      }
-    },
+  // WO-063 (Sprint 2, ticket #64): the freestanding colossal Great Buddha in dhyana mudra on its sculpted
+  // double-lotus cushion, with the 10 principal disciples standing round the plaza (great-buddha.js) —
+  // replaces the CMA Pala relief stele (the retired greatBuddhaGlb) and its flat backing arch. page.js
+  // keeps the circular plaza, the railing and the stepped pedestal base below y = 4.5.
+  greatBuddha: {
+    init: initGreatBuddha,
+    update: updateGreatBuddha,
   },
   // WO-017: the Dungeshwari horizon — a wide curved ridgeline northeast across the Falgu Sandbar (east 5200..7800,
   // north 2200..6800, peak 140 m) with a softer low spur slightly north of it (east 3600..5200, north 5600..7400,
@@ -811,140 +795,10 @@ export const landmarks = [
           Math.sin(a) * 8.05,
         );
       }
-      // WO-024: when the CC0 Pala Buddha GLB stands on the pedestal (mods.greatBuddhaGlb above), only this
-      // procedural seated figure above the lotus base (y = 4.5) is left out — the plaza, railing, lotus base and
-      // flanking plinths are built either way. If the load failed, this figure is the fallback.
-      if (!buddhaGlbReady) {
-        // the seated sandstone figure, facing east: 25 m in all, smooth 16-sided curves
-        b.ink(0xb9a894, M.stone);
-        // the crossed legs: a wide rounded base with knee lobes
-        b.loft(
-          [
-            [5.5, 4.5],
-            [5.8, 5.5],
-            [5.5, 7.0],
-            [4.8, 8.2],
-            [3.8, 9.0],
-          ],
-          16,
-        );
-        for (const s of [1, -1]) b.loft([[1.8, 5.0], [2.0, 6.0], [1.5, 7.2], [0, 7.8]], 10, 0.5, 0, s * 3.8);
-        // the tapered meditating waist and broad rounded shoulders
-        b.loft(
-          [
-            [3.2, 9.0],
-            [3.0, 11.0],
-            [3.3, 13.5],
-            [3.8, 15.5],
-            [4.05, 16.9],
-            [3.95, 17.9],
-            [3.45, 18.7],
-            [2.5, 19.15],
-            [1.4, 19.4],
-          ],
-          16,
-        );
-        // the curved draping robe ridge across the torso
-        b.ink(0xae9c88, M.stone).loft(
-          [
-            [3.95, 12.0],
-            [4.15, 13.5],
-            [3.85, 15.2],
-          ],
-          16,
-        );
-        b.ink(0xb9a894, M.stone);
-        // the smooth rounded arms: right hand reaching down over the knee (bhumisparsha), left resting in the lap (dhyana)
-        b.rod([1.5, 17.5, 3.2], [4.2, 8.5, 4.2], 0.65, 0.5, 8);
-        b.loft([[0.8, 7.8], [0.9, 8.3], [0.5, 8.8], [0, 9.0]], 8, 4.3, 0, 4.3);
-        b.rod([-1.5, 17.5, -3.2], [0.8, 11.5, -1.8], 0.65, 0.5, 8);
-        b.loft([[0.9, 10.8], [1.0, 11.3], [0.6, 11.8], [0, 12.0]], 8, 1.0, 0, -1.5);
-        // the serene rounded head with elongated ears and the curled ushnisha
-        b.loft(
-          [
-            [1.3, 19.4],
-            [1.6, 20.2],
-            [1.7, 21.5],
-            [1.5, 22.8],
-            [1.0, 23.8],
-            [0.5, 24.4],
-            [0.3, 24.7],
-            [0, 25],
-          ],
-          16,
-        );
-        for (const s of [1, -1]) b.rod([s * 1.5, 22.5, 0], [s * 1.7, 20.0, 0], 0.22, 0.18, 6);
-        // the weathered dark hair cap and curled ushnisha, distinct from the sandstone face
-        b.ink(0x4a4138, M.plain).loft(
-          [
-            [1.78, 21.3],
-            [1.72, 22.6],
-            [1.35, 23.6],
-            [0.88, 24.25],
-            [0.5, 24.7],
-            [0, 25.02],
-          ],
-          16,
-        );
-        b.ink(0x4a4138, M.plain).loft(
-          [
-            [0.48, 24.6],
-            [0.55, 24.95],
-            [0.35, 25.25],
-            [0, 25.4],
-          ],
-          10,
-        );
-      } else {
-        // Weathered Chunar sandstone backing arch and stepped buttress for the GLB stele.
-        b.ink(0x8e6f56, M.stone).box(-2.95, 4.0, 0, 1.6, 11.5, 11.2);
-        b.ink(0x8e6f56, M.stone).box(-2.85, 15.5, 0, 1.5, 5.0, 9.6);
-        b.ink(0x8e6f56, M.stone);
-        b.push()
-          .move(-2.85, 20.5, 0)
-          .size(0.16, 1, 1)
-          .loft(
-            [
-              [4.8, 0],
-              [4.5, 1.4],
-              [3.6, 2.5],
-              [2.2, 3.2],
-              [0, 3.6],
-            ],
-            10,
-          )
-          .pop();
-        b.ink(0x8e6f56, M.stone).box(-3.75, 4.0, 0, 0.8, 10.5, 1.4);
-        b.ink(0x8e6f56, M.stone).box(-3.65, 14.5, 0, 0.6, 6.0, 1.0);
-        for (const s of [1, -1]) {
-          b.ink(0x8e6f56, M.stone).box(-2.9, 4.0, s * 5.0, 0.8, 12.5, 0.9);
-          b.ink(0x765a45, M.stone).box(-2.9, 16.5, s * 5.0, 1.0, 0.3, 1.1);
-        }
-        b.ink(0x765a45, M.stone).box(-2.95, 9.0, 0, 1.7, 0.18, 11.4);
-        b.ink(0x765a45, M.stone).box(-2.95, 14.2, 0, 1.7, 0.18, 11.4);
-        b.ink(0x765a45, M.stone).box(-2.85, 18.8, 0, 1.6, 0.18, 9.8);
-      }
-      // 10 small flanking pedestal plinths with seated statues, 5 north and 5 south
-      for (const s of [1, -1])
-        for (let i = 0; i < 5; i++) {
-          const px = -8 + i * 4,
-            pz = s * 14;
-          b.ink(0xa67a63, M.stone).box(px, 0.08, pz, 2.0, 1.2, 2.0);
-          b.ink(0xb9a894, M.stone);
-          b.loft(
-            [
-              [0.7, 1.28],
-              [0.8, 1.8],
-              [0.6, 2.4],
-              [0.35, 2.9],
-              [0, 3.2],
-            ],
-            8,
-            px,
-            0,
-            pz,
-          );
-        }
+      // WO-063 (Sprint 2): the freestanding dhyana-mudra Buddha, the sculpted double-lotus cushion above this
+      // pedestal (y = 4.5..7.0) and the 10 disciples round the plaza are built by great-buddha.js
+      // (mods.greatBuddha) — the CMA Pala relief stele and its flat backing arch are retired. Only the
+      // plaza, railing and stepped red-sandstone pedestal base (y = 0.08..4.5) remain here.
     },
   },
   {

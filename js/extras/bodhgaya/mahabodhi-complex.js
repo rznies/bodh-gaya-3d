@@ -8,7 +8,9 @@
 // these shaders (the Windows ANGLE rule); the only branch is the viewer-facing normal ternary both files use.
 // Geometry is baked directly in scene world space (x = east, y = up, z = -north) and merged into THREE meshes —
 // opaque stone/brick/foliage and gilt bronze via the aCol vertex colour, plus one warm emissive mesh for every
-// butter-lamp flame and lantern. WO-046 (Tier 4C): the stone and gilt meshes also stand in shadowScene as
+// butter-lamp flame and lantern. WO-054 (Sprint 2, issue #55): week6's Naga throne, seated Buddha, seven-hood
+// canopy and lotus clusters are smooth-normal THREE lathe/torus/sphere/CatmullRom geometry merged into the same
+// builders (mergeGeo/lathe/blob/flute below) — still three draw calls. WO-046 (Tier 4C): the stone and gilt meshes also stand in shadowScene as
 // depth-only sun-shadow casters sharing their geometry (the lamp flames stay out). updateMahabodhiComplex(dt, eye)
 // advances one shared uTime clock for the subtle butter-lamp flicker and hides the whole complex past 1400 m
 // from the Mahabodhi Temple.
@@ -47,8 +49,16 @@ const BRICK = 0xb86b43,
   RED_SAND = 0xa8603c,
   GOLD = 0xc9a24a,
   BRASS = 0xb08d3e,
-  BUDDHA = 0xc09a4a,
-  NAGA = 0x4e5f4a,
+  BUDDHA = 0xc8a048, // WO-054: warm burnished bronze-gold
+  NAGA = 0x3e4f3d, // WO-054: weathered dark-bronze green patina, deep -> light
+  NAGA_M = 0x45573f,
+  NAGA_L = 0x4c5d46,
+  NAGA_D = 0x3a4a38,
+  HOOD = 0x3d4e3c,
+  HOOD_L = 0x42543e,
+  HOOD_D = 0x36452f,
+  HAIR = 0x6b5326,
+  LOTUS_HEART = 0xe8c86a,
   DARK = 0x2d1e15,
   WOOD = 0x5a4a3a,
   MARBLE = 0xe8e4da,
@@ -186,53 +196,124 @@ const bar = (b, x0, z0, x1, z1, y, hy, hp) => {
   b.box((x0 + x1) / 2, y, (z0 + z1) / 2, len / 2 + hp, hy, hp, Math.atan2(-dz, dx));
 };
 
-// a round tube through 3D points [x, y, z, radius]: rings perpendicular to the path, stitched with quads —
-// the curved Naga neck and the seven cobra hoods need this (a plain loft revolves about one vertical axis)
-const tube = (b, pts, seg) => {
-  const rings = pts.map((p, i) => {
-    const q = pts[Math.min(i + 1, pts.length - 1)],
+// ---- WO-054 smooth-normal geometry helpers: THREE lathe/torus/sphere geometries and elliptical-section
+// CatmullRom tubes keep their smooth vertex normals and merge into the same flat builders (one draw call per
+// material), so the Naga throne, the Buddha, the hood canopy and the lotus clusters sculpt smoothly ----
+
+// merge an indexed THREE geometry into a builder, transformed by m4 into world space; col is a hex or a
+// per-vertex [r, g, b] array (colours linearised through THREE.Color, the file convention)
+const mergeGeo = (b, geo, col, m4) => {
+  const pos = geo.attributes.position,
+    nor = geo.attributes.normal,
+    idx = geo.index,
+    nm = m4 ? new THREE.Matrix3().getNormalMatrix(m4) : null,
+    uni = typeof col === 'number' ? new THREE.Color(col) : null,
+    v = new THREE.Vector3(),
+    n = new THREE.Vector3(),
+    put = (i) => {
+      v.fromBufferAttribute(pos, i);
+      n.fromBufferAttribute(nor, i);
+      if (m4) {
+        v.applyMatrix4(m4);
+        n.applyMatrix3(nm).normalize();
+      }
+      b.p.push(v.x, v.y, v.z);
+      b.n.push(n.x, n.y, n.z);
+      if (uni) b.c.push(uni.r, uni.g, uni.b);
+      else b.c.push(col[i * 3], col[i * 3 + 1], col[i * 3 + 2]);
+    };
+  if (idx) for (let i = 0; i < idx.count; i++) put(idx.getX(i));
+  else for (let i = 0; i < pos.count; i++) put(i);
+};
+
+const smooth = (b, geo, hex, m4) => mergeGeo(b, geo, hex, m4);
+
+// a smooth surface of revolution from a [[r, y], ...] profile (THREE.LatheGeometry), placed by matrix m;
+// phiLength < 2*PI leaves a radial notch (the lily pads)
+const lathe = (b, prof, seg, hex, m, phiStart = 0, phiLength = Math.PI * 2) =>
+  smooth(b, new THREE.LatheGeometry(prof.map(([r, y]) => new THREE.Vector2(r, y)), seg, phiStart, phiLength), hex, m);
+
+// a smooth ellipsoid (unit sphere scaled by m) — knees, hands, ears, lotus petals
+const blob = (b, hex, m, wSeg = 8, hSeg = 6) => smooth(b, new THREE.SphereGeometry(1, wSeg, hSeg), hex, m);
+
+// piecewise-smoothstep interpolation through [t, v] control points
+const prof1d = (pts) => (t) => {
+  if (t <= pts[0][0]) return pts[0][1];
+  for (let i = 0; i < pts.length - 1; i++) {
+    const [t0, v0] = pts[i],
+      [t1, v1] = pts[i + 1];
+    if (t <= t1) {
+      const k = (t - t0) / (t1 - t0),
+        s = k * k * (3 - 2 * k);
+      return v0 + (v1 - v0) * s;
+    }
+  }
+  return pts[pts.length - 1][1];
+};
+
+// a smooth elliptical-section tube along a CatmullRom spine (world space), baked straight into a builder:
+// the tapering Naga neck, the seven flared cobra-hood blades, the Buddha's arms and robe folds. w(t) and d(t)
+// are the half-width (kept in the plane normal to `up`) and half-thickness; colFn(t, a) colours each vertex by
+// spine parameter t and ring angle a (with up = +Z, a = -PI/2 faces front, -z)
+const flute = (b, spine, samples, segs, w, d, colFn, up = [0, 0, 1]) => {
+  const wf = typeof w === 'function' ? w : () => w,
+    df = typeof d === 'function' ? d : () => d,
+    curve = new THREE.CatmullRomCurve3(spine.map((p) => new THREE.Vector3(p[0], p[1], p[2]))),
+    pts = curve.getPoints(samples - 1),
+    pos = [],
+    col = [],
+    index = [],
+    T = new THREE.Vector3(),
+    W = new THREE.Vector3(),
+    D = new THREE.Vector3(),
+    U = new THREE.Vector3(up[0], up[1], up[2]);
+  for (let i = 0; i < pts.length; i++) {
+    const t = i / (pts.length - 1),
+      p = pts[i],
+      q = pts[Math.min(i + 1, pts.length - 1)],
       o = pts[Math.max(i - 1, 0)];
-    let tx = q[0] - o[0],
-      ty = q[1] - o[1],
-      tz = q[2] - o[2];
-    const tl = Math.hypot(tx, ty, tz) || 1;
-    tx /= tl;
-    ty /= tl;
-    tz /= tl;
-    // a reference vector not parallel to the tangent; u = normalize(t x ref), v = t x u
-    const rx = Math.abs(ty) > 0.9 ? 1 : 0,
-      ry = rx ? 0 : 1;
-    let ax = -tz * ry,
-      ay = tz * rx,
-      az = tx * ry - ty * rx;
-    const al = Math.hypot(ax, ay, az) || 1;
-    ax /= al;
-    ay /= al;
-    az /= al;
-    const bx = ty * az - tz * ay,
-      by = tz * ax - tx * az,
-      bz = tx * ay - ty * ax,
-      ring = [];
-    for (let j = 0; j < seg; j++) {
-      const a = (j / seg) * Math.PI * 2,
-        ca = Math.cos(a) * p[3],
-        sa = Math.sin(a) * p[3];
-      ring.push([p[0] + ax * ca + bx * sa, p[1] + ay * ca + by * sa, p[2] + az * ca + bz * sa]);
+    T.subVectors(q, o).normalize();
+    W.crossVectors(T, U);
+    if (W.lengthSq() < 1e-8) W.set(1, 0, 0);
+    else W.normalize();
+    D.crossVectors(W, T).normalize();
+    const hw = wf(t),
+      hd = df(t);
+    for (let j = 0; j < segs; j++) {
+      const a = (j / segs) * Math.PI * 2,
+        ca = Math.cos(a) * hw,
+        sa = Math.sin(a) * hd,
+        c = new THREE.Color(colFn(t, a));
+      pos.push(p.x + W.x * ca + D.x * sa, p.y + W.y * ca + D.y * sa, p.z + W.z * ca + D.z * sa);
+      col.push(c.r, c.g, c.b);
     }
-    return ring;
-  });
-  for (let i = 0; i < rings.length - 1; i++)
-    for (let j = 0; j < seg; j++) {
-      const j2 = (j + 1) % seg,
-        m = rings[i][j],
-        m2 = rings[i][j2];
-      // outward hint: the radial direction at the middle of the quad's lower ring
-      b.quad(m, m2, rings[i + 1][j2], rings[i + 1][j], [
-        (m[0] + m2[0]) / 2 - pts[i][0],
-        (m[1] + m2[1]) / 2 - pts[i][1],
-        (m[2] + m2[2]) / 2 - pts[i][2],
-      ]);
+  }
+  for (let i = 0; i < pts.length - 1; i++)
+    for (let j = 0; j < segs; j++) {
+      const j2 = (j + 1) % segs,
+        r0 = i * segs,
+        r1 = (i + 1) * segs;
+      index.push(r0 + j, r0 + j2, r1 + j2, r0 + j, r1 + j2, r1 + j);
     }
+  // close both ends with a centre fan so no open tube shows its interior
+  for (const end of [0, 1]) {
+    const i = end ? pts.length - 1 : 0,
+      c = new THREE.Color(colFn(end, 0)),
+      ctr = pos.length / 3,
+      p = pts[i];
+    pos.push(p.x, p.y, p.z);
+    col.push(c.r, c.g, c.b);
+    for (let j = 0; j < segs; j++) {
+      const j2 = (j + 1) % segs;
+      if (end) index.push(ctr, i * segs + j, i * segs + j2);
+      else index.push(ctr, i * segs + j2, i * segs + j);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setIndex(index);
+  geo.computeVertexNormals();
+  mergeGeo(b, geo, col, null);
 };
 
 // a local frame at world (cx, cz) turned by yaw: local +Z maps to world (sin yaw, cos yaw) — the "front"
@@ -658,11 +739,30 @@ const week5 = (B) => {
 };
 
 // ---- Week 6: the Muchalinda Lotus Pond centrepiece (scene 786.5, 370.9, the surveyed open-water centre) ----
+// WO-054 (Sprint 2, issue #55): smooth-normal sculpted upgrade — the coiled Naga throne, the seated
+// dhyana-mudra Buddha, the seven-hooded cobra canopy and the lotus clusters are THREE lathe/torus/sphere
+// geometries and elliptical-section CatmullRom tubes whose smooth vertex normals merge into the same
+// stone/gold builders (still 3 draw calls + 2 shadow casters). Exact anchors unchanged: plinth foundation
+// -2.0, water plane WL = -1.6, ghat treads to -1.65, lotus pads flush at -1.59. Local +Z is the north-facing
+// front (toward the temple); the Naga rises at world +Z, behind the Buddha's back.
 
 const week6 = (B) => {
   const px = POND[0],
     pz = POND[1],
-    F = frame(px, pz, Math.PI); // the Buddha faces north (-z), back toward the Mahabodhi Temple
+    F = frame(px, pz, Math.PI), // the Buddha faces north (-z), back toward the Mahabodhi Temple
+    FM = new THREE.Matrix4().makeRotationY(Math.PI).setPosition(px, 0, pz), // F's local -> world matrix
+    mat4 = (x, y, z, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1) =>
+      new THREE.Matrix4().compose(
+        new THREE.Vector3(x, y, z),
+        new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)),
+        new THREE.Vector3(sx, sy, sz),
+      ),
+    M = (lx, ly, lz, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1) =>
+      new THREE.Matrix4().multiplyMatrices(FM, mat4(lx, ly, lz, rx, ry, rz, sx, sy, sz)),
+    W3 = (lx, ly, lz) => {
+      const [x, z] = F.pt(lx, lz);
+      return [x, ly, z];
+    };
   // the carved circular grey-sandstone stepped water plinth, r = 4.6 m, y = -2.0..1.8: the base course reaches
   // below the real stenciled water plane (engine.js WL = -1.6), so the island rises solidly out of the water
   // with no air gap from low angles; the upper steps and the Buddha height are unchanged
@@ -701,139 +801,250 @@ const week6 = (B) => {
     false,
     true,
   );
-  // the golden-bronze seated meditating Buddha, y = 1.8..5.6, facing the temple
-  B.gold.ink(BUDDHA);
-  F.loft(
+  // WO-054 item 5: carved recessed water-step lotus moulding around the plinth top rim (y = 1.55..1.85) and
+  // the lower base (y = -1.7..-1.3, straddling the waterline) — double-bead profiles sunk into the walls
+  lathe(
+    B.stone,
+    [
+      [3.16, 1.55],
+      [3.36, 1.61],
+      [3.36, 1.67],
+      [3.24, 1.71],
+      [3.36, 1.75],
+      [3.36, 1.81],
+      [3.16, 1.85],
+    ],
+    24,
+    PALE,
+    mat4(px, 0, pz),
+  );
+  lathe(
+    B.stone,
+    [
+      [4.56, -1.7],
+      [4.74, -1.64],
+      [4.74, -1.56],
+      [4.62, -1.5],
+      [4.74, -1.44],
+      [4.74, -1.36],
+      [4.56, -1.3],
+    ],
+    28,
+    PALE,
+    mat4(px, 0, pz),
+  );
+
+  // WO-054 item 2: the coiled serpent throne — three plump, tightly stacked bronze-patina coils (tube
+  // r ~0.38 m, ring radii 2.15 -> 1.95 -> 1.75 m, rising y = 1.8..3.1) around a domed body mass that seats
+  // the Buddha
+  smooth(B.gold, new THREE.TorusGeometry(2.15, 0.38, 12, 32), NAGA, mat4(px, 2.12, pz, Math.PI / 2));
+  smooth(B.gold, new THREE.TorusGeometry(1.95, 0.38, 12, 32), NAGA_M, mat4(px, 2.42, pz, Math.PI / 2));
+  smooth(B.gold, new THREE.TorusGeometry(1.75, 0.38, 12, 32), NAGA_L, mat4(px, 2.72, pz, Math.PI / 2));
+  lathe(
     B.gold,
     [
-      [1.45, 1.8],
-      [1.65, 2.05],
-      [1.55, 2.45],
-      [1.25, 2.75],
-      [0.95, 2.95],
+      [0, 1.78],
+      [1.72, 1.78],
+      [1.6, 2.2],
+      [1.42, 2.65],
+      [1.15, 2.95],
+      [0.8, 3.1],
+      [0.4, 3.15],
+      [0, 3.17],
     ],
+    20,
+    NAGA_D,
+    mat4(px, 0, pz),
+  );
+
+  // the sculpted tapering serpent body rising cleanly behind the Buddha's back (world +z, away from his
+  // north-facing front), subtle banded patina, sprouting the hood fan at y ~5.9
+  flute(
+    B.gold,
+    [
+      [px, 2.7, pz + 1.5],
+      [px, 3.6, pz + 1.44],
+      [px, 4.5, pz + 1.3],
+      [px, 5.25, pz + 1.08],
+      [px, 5.78, pz + 0.9],
+      [px, 5.95, pz + 0.85],
+    ],
+    16,
     12,
-    0,
-    0,
-  ); // the crossed legs
-  F.loft(
-    B.gold,
-    [
-      [0.85, 2.95],
-      [0.78, 3.4],
-      [0.88, 3.9],
-      [1.0, 4.3],
-      [0.92, 4.6],
-      [0.66, 4.8],
-    ],
-    12,
-    0,
-    0,
-  ); // the torso
-  for (const s of [-1, 1]) {
-    F.loft(
-      B.gold,
-      [
-        [0.16, 3.05],
-        [0.18, 3.6],
-        [0.16, 4.35],
-        [0.13, 4.55],
-      ],
-      6,
-      s * 1.02,
-      0.05,
-    ); // the arms
-    F.loft(
-      B.gold,
-      [
-        [0.2, 2.9],
-        [0.22, 3.0],
-        [0.14, 3.12],
-        [0, 3.18],
-      ],
-      6,
-      s * 1.05,
-      0.28,
-    ); // the hands resting on the knees
-  }
-  F.loft(
-    B.gold,
-    [
-      [0.28, 4.8],
-      [0.4, 5.0],
-      [0.44, 5.2],
-      [0.36, 5.42],
-      [0.2, 5.54],
-      [0, 5.6],
-    ],
-    10,
-    0,
-    0.02,
-  ); // the head
-  // Muchalinda: the layered coiled base around the seated figure
-  B.gold.ink(NAGA);
-  B.gold.loft(
-    [
-      [1.9, 1.85],
-      [2.05, 2.0],
-      [1.9, 2.15],
-    ],
-    14,
-    px,
-    pz,
+    prof1d([
+      [0, 0.36],
+      [0.35, 0.3],
+      [0.7, 0.22],
+      [1, 0.13],
+    ]),
+    prof1d([
+      [0, 0.36],
+      [0.35, 0.3],
+      [0.7, 0.22],
+      [1, 0.13],
+    ]),
+    (t) => (Math.sin(t * 34) > 0.55 ? NAGA_L : NAGA_M),
   );
-  B.gold.loft(
-    [
-      [1.75, 2.25],
-      [1.9, 2.4],
-      [1.75, 2.55],
-    ],
-    14,
-    px,
-    pz,
-  );
-  B.gold.loft(
-    [
-      [1.5, 2.65],
-      [1.65, 2.8],
-      [1.5, 2.95],
-    ],
-    14,
-    px,
-    pz,
-  );
-  // the sturdy curved serpent neck rising straight up behind the Buddha's back (+z, away from his front face),
-  // tapering to a closed rounded top the hood fan sprouts from
-  tube(
-    B.gold,
-    [
-      [px, 1.8, pz + 1.4, 0.5],
-      [px, 2.7, pz + 1.38, 0.44],
-      [px, 3.6, pz + 1.3, 0.4],
-      [px, 4.4, pz + 1.18, 0.37],
-      [px, 5.15, pz + 0.98, 0.34],
-      [px, 5.45, pz + 0.9, 0],
-    ],
-    8,
-  );
-  // the seven slender elongated teardrop cobra hoods fanning in a tight tall upright semicircle behind the
-  // Buddha — total width ~2.3 m, the tips curving forward gently overhead to y ~6.1 m
+
+  // WO-054 item 4: the iconic seven-hooded cobra canopy — smooth, curved, flared blades with flattened wide
+  // oval cross-sections fanning in a regal protective mandala halo behind the Buddha's head, arching over and
+  // slightly forward. Total width ~3.8 m, the centre tip peaking at y ~7.2; deep weathered bronze-green
+  // exterior with warm antique-gold inner hood rim/rib accents
   for (let k = 0; k < 7; k++) {
-    const phi = (k - 3) * 0.38, // fan angle from vertical: +/-65 degrees
+    const phi = (k - 3) * (Math.PI / 7.2), // fan angles: -75..+75 degrees
       sp = Math.sin(phi),
-      cp = Math.cos(phi),
-      rings = [];
-    for (let i = 0; i <= 4; i++) {
-      const t = i / 4;
-      rings.push([
-        px + (0.15 + 1.1 * t) * sp,
-        5.15 + 0.1 * cp + (1.15 * cp - 0.3) * t,
-        pz + 0.9 - 0.55 * t * t,
-        [0.08, 0.17, 0.15, 0.08, 0][i], // slender elongated teardrop profile
-      ]);
-    }
-    tube(B.gold, rings, 6);
+      cp = Math.cos(phi);
+    flute(
+      B.gold,
+      [
+        [px + 0.1 * sp, 5.8, pz + 0.88],
+        [px + 0.55 * sp, 6.3 + 0.25 * cp, pz + 0.62],
+        [px + 1.15 * sp, 6.55 + 0.55 * cp, pz + 0.3],
+        [px + 1.7 * sp, 5.88 + 1.24 * cp, pz + 0.02],
+        [px + 1.85 * sp, 5.8 + 1.3 * cp, pz - 0.14],
+      ],
+      14,
+      10,
+      prof1d([
+        [0, 0.09],
+        [0.35, 0.24],
+        [0.7, 0.4],
+        [0.9, 0.34],
+        [1, 0.1],
+      ]),
+      prof1d([
+        [0, 0.07],
+        [0.5, 0.1],
+        [0.85, 0.09],
+        [1, 0.05],
+      ]),
+      (t, a) => {
+        const s = Math.sin(a); // a = -PI/2 faces front (-z): the concave inner hood face
+        if (s < -0.2 && (t > 0.72 || s < -0.85)) return BRASS; // antique-gold inner rim & centre rib
+        if (t < 0.15) return HOOD_D; // shadowed root
+        return k % 2 ? HOOD : HOOD_L;
+      },
+    );
   }
+
+  // WO-054 item 3: the graceful seated meditating Buddha (warm burnished bronze-gold 0xc8a048), sitting
+  // comfortably atop the top serpent coil at y = 3.05..6.1, facing north toward the temple
+  lathe(
+    B.gold,
+    [
+      [0, 2.98],
+      [0.9, 2.98],
+      [1.5, 2.98],
+      [1.6, 3.04],
+      [1.58, 3.3],
+      [1.35, 3.48],
+      [1.0, 3.6],
+      [0.6, 3.68],
+      [0, 3.72],
+    ],
+    20,
+    BUDDHA,
+    M(0, 0, 0, 0, 0, 0, 1, 1, 0.8),
+  ); // the broad crossed legs (padmasana), skirt sunk into the top coil
+  blob(B.gold, BUDDHA, M(1.05, 3.3, 0.75, 0, -0.5, 0, 0.42, 0.2, 0.26)); // the crossed knees
+  blob(B.gold, BUDDHA, M(-1.05, 3.3, 0.75, 0, 0.5, 0, 0.42, 0.2, 0.26));
+  lathe(
+    B.gold,
+    [
+      [0, 3.56],
+      [0.52, 3.58],
+      [0.58, 3.82],
+      [0.54, 4.05],
+      [0.64, 4.35],
+      [0.76, 4.62],
+      [0.8, 4.82],
+      [0.72, 4.98],
+      [0.5, 5.08],
+      [0.24, 5.14],
+      [0, 5.16],
+    ],
+    18,
+    BUDDHA,
+    M(0, 0, 0, 0, 0, 0, 1, 1, 0.82),
+  ); // the tapered waist & broad rounded shoulders
+  // the draped robe contour: a diagonal fold across the chest
+  flute(
+    B.gold,
+    [W3(-0.5, 4.9, 0.5), W3(-0.28, 4.6, 0.62), W3(0, 4.3, 0.56), W3(0.26, 4.05, 0.43), W3(0.46, 3.86, 0.29)],
+    10,
+    6,
+    0.05,
+    0.05,
+    () => BRASS,
+  );
+  // the curved arms descending into dhyana mudra — hands folded palm-up inside the lap
+  for (const s of [-1, 1]) {
+    flute(
+      B.gold,
+      [W3(s * 0.7, 4.86, 0.04), W3(s * 0.84, 4.34, 0.1), W3(s * 0.86, 4.0, 0.22), W3(s * 0.58, 3.82, 0.38), W3(s * 0.2, 3.78, 0.44)],
+      12,
+      10,
+      prof1d([
+        [0, 0.16],
+        [0.5, 0.13],
+        [1, 0.085],
+      ]),
+      prof1d([
+        [0, 0.16],
+        [0.5, 0.13],
+        [1, 0.085],
+      ]),
+      () => BUDDHA,
+    );
+    blob(B.gold, BUDDHA, M(s * 0.14, 3.77 + (s > 0 ? 0.05 : 0), 0.44, 0, 0, 0, 0.15, 0.055, 0.11)); // the folded hands
+  }
+  // the serene oval head, elongated ears, curved hair cap and the distinct ushnisha topknot
+  lathe(
+    B.gold,
+    [
+      [0, 5.12],
+      [0.17, 5.16],
+      [0.25, 5.26],
+      [0.31, 5.4],
+      [0.33, 5.54],
+      [0.31, 5.66],
+      [0.25, 5.78],
+      [0.14, 5.86],
+      [0, 5.89],
+    ],
+    16,
+    BUDDHA,
+    M(0, 0, 0, 0, 0, 0, 1, 1, 0.95),
+  );
+  lathe(
+    B.gold,
+    [
+      [0.3, 5.58],
+      [0.345, 5.64],
+      [0.335, 5.74],
+      [0.27, 5.84],
+      [0.15, 5.9],
+      [0, 5.92],
+    ],
+    16,
+    HAIR,
+    M(0, 0, 0, 0, 0, 0, 1, 1, 0.95),
+  ); // the curved hair cap
+  lathe(
+    B.gold,
+    [
+      [0, 5.88],
+      [0.11, 5.9],
+      [0.135, 5.98],
+      [0.08, 6.06],
+      [0, 6.1],
+    ],
+    12,
+    BUDDHA,
+    M(0, 0, 0, 0, 0, 0, 1, 1, 0.95),
+  ); // the ushnisha topknot
+  for (const s of [-1, 1]) blob(B.gold, BUDDHA, M(s * 0.31, 5.4, 0.02, 0, 0, s * 0.12, 0.045, 0.15, 0.03)); // elongated ears
+  blob(B.gold, BUDDHA, M(0, 5.42, 0.3, 0, 0, 0, 0.05, 0.075, 0.045)); // the nose
   // the north-bank ghat (WO-046): a landing whose foundation reaches below the real water plane (WL = -1.6) and
   // eight sandstone treads descending from y = +0.55 right into the water at y = -1.65 across scene
   // z = 327.0..331.4, at the pond's real north bank edge (the surveyed waterline lies at z ~325.8), with the low
@@ -855,24 +1066,83 @@ const week6 = (B) => {
     B.stone.ink(STONE);
     B.stone.box(lx, 1.63, 326.5, 0.26, 0.05, 0.26);
   }
-  // the festive single ring of floating pink/white lotus blossoms around the plinth (WO-046), sitting flush on
-  // the real stenciled water plane WL = -1.6: a slightly wider leaf-pad base at -1.59 with the blossom bud
-  // resting right on the water, tips at -1.44
-  for (let i = 0; i < 18; i++) {
-    const a = (i / 18) * Math.PI * 2;
-    B.stone.ink(i % 2 ? PINK : BLOSSOM);
-    B.stone.loft(
+  // WO-054 item 5: lush multi-pad floating lotus clusters replacing the 18 isolated dots — 11 clusters ringing
+  // the plinth at r = 5.6..8.2 m plus 4 drifting nearer the north ghat corners. Each cluster has 3-5 broad
+  // notched lily pads flush on the water at y = -1.59 and 1-2 blooming multi-petal pink/white blossoms
+  // (y = -1.56..-1.32). Placement is deterministic (a fixed hash, no Math.random)
+  const rnd = (i) => {
+    const x = Math.sin(i * 127.1 + 311.7) * 43758.5453;
+    return x - Math.floor(x);
+  };
+  const pad = (x, z, r, rot, ci) =>
+    lathe(
+      B.stone,
       [
-        [0.18, -1.59],
-        [0.24, -1.53],
-        [0.13, -1.46],
-        [0, -1.44],
+        [0, -1.592],
+        [r * 0.6, -1.59],
+        [r * 0.95, -1.586],
+        [r, -1.582],
+        [r, -1.574],
+        [r * 0.9, -1.576],
+        [0, -1.58],
       ],
-      6,
-      px + Math.cos(a) * 6.2,
-      pz + Math.sin(a) * 6.2,
-    );
+      12,
+      GREENS[ci % 3],
+      mat4(x, 0, z),
+      rot,
+      Math.PI * 2 - 0.7,
+    ); // the classic radial notch
+  const petalM = (x, y, z, a, tilt, len, sx, sy, sz) => {
+    const m = mat4(x, y, z, 0, Math.PI / 2 - a, 0);
+    m.multiply(new THREE.Matrix4().makeRotationX(tilt));
+    m.multiply(new THREE.Matrix4().makeTranslation(0, len, 0));
+    m.multiply(new THREE.Matrix4().makeScale(sx, sy, sz));
+    return m;
+  };
+  const blossom = (x, z, hex, seed) => {
+    for (let i = 0; i < 8; i++)
+      blob(B.stone, hex, petalM(x, -1.56, z, (i / 8) * Math.PI * 2 + seed, 0.95, 0.16, 0.085, 0.16, 0.032), 6, 4);
+    for (let i = 0; i < 6; i++)
+      blob(B.stone, hex === PINK ? BLOSSOM : PINK, petalM(x, -1.56, z, (i / 6) * Math.PI * 2 + seed + 0.4, 0.55, 0.13, 0.07, 0.13, 0.03), 6, 4);
+    blob(B.stone, LOTUS_HEART, mat4(x, -1.5, z, 0, 0, 0, 0.055, 0.06, 0.055), 6, 4);
+  };
+  const cluster = (x, z, seed) => {
+    const nPads = 3 + Math.floor(rnd(seed * 3 + 1) * 3),
+      nFlowers = 1 + Math.floor(rnd(seed * 5 + 2) * 2);
+    for (let i = 0; i < nPads; i++) {
+      const a = rnd(seed * 7 + i * 13) * Math.PI * 2,
+        d = 0.3 + rnd(seed * 11 + i * 17) * 0.6;
+      let fx = x + Math.cos(a) * d,
+        fz = z + Math.sin(a) * d;
+      const dx = fx - px,
+        dz = fz - pz,
+        dist = Math.hypot(dx, dz);
+      if (dist < 5.5) {
+        // keep every pad clear of the plinth wall and its moulding
+        const kk = 5.5 / (dist || 1);
+        fx = px + dx * kk;
+        fz = pz + dz * kk;
+      }
+      pad(fx, fz, 0.42 + rnd(seed * 13 + i * 19) * 0.22, rnd(seed * 17 + i * 23) * Math.PI * 2, seed + i);
+    }
+    for (let i = 0; i < nFlowers; i++) {
+      const a = rnd(seed * 23 + i * 29) * Math.PI * 2,
+        d = rnd(seed * 31 + i * 37) * 0.3;
+      blossom(x + Math.cos(a) * d, z + Math.sin(a) * d, i % 2 ? PINK : BLOSSOM, rnd(seed * 41 + i * 43) * Math.PI * 2);
+    }
+  };
+  for (let i = 0; i < 11; i++) {
+    const a = (i / 11) * Math.PI * 2 + 0.35,
+      r = 5.6 + rnd(i * 43 + 7) * 2.6;
+    cluster(px + Math.cos(a) * r, pz + Math.sin(a) * r, i + 1);
   }
+  for (const [dx, dz, seed] of [
+    [-4.2, -38.4, 101],
+    [4.2, -38.4, 102],
+    [-6.8, -34.4, 103],
+    [6.8, -34.4, 104],
+  ])
+    cluster(px + dx, pz + dz, seed);
 };
 
 // ---- Week 7: Rajayatana Tree Shrine (local +20, +25 -> scene 807.8, 257.6) ----
