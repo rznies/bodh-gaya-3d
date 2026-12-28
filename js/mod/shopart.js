@@ -1,6 +1,7 @@
 // Artwork for the low city, painted on canvases at start-up: 48 wide shop signs, 16 upright ones, and the insides of 16 kinds of shop.
 // Every business here is invented. The order matters: wide signs come in threes, one trio per kind of shop in ROOMS.
 import { word } from '../words.js';
+import { CITY } from '../city.js';
 const TH = 'Kanit, Loma, sans-serif',
   FAT = '"Chonburi", Kanit, Loma, serif',
   SOFT = 'Mitr, Kanit, Loma, sans-serif',
@@ -105,11 +106,17 @@ export const TALL = [
 export async function fonts(ms = 6000, text = JSON.stringify(WIDE) + JSON.stringify(TALL) + '金') {
   const han = [...new Set(String(text).replace(/[^\u4e00-\u9fff]/g, ''))].join('') || '金',
     dev = [...new Set(('बोधगयाहोटलचायमठ' + String(text)).replace(/[^\u0900-\u097F]/g, ''))].join('');
-  const css = [
-    'https://fonts.googleapis.com/css2?family=Chonburi&family=Kanit:wght@700;800&family=Mitr:wght@600&family=Sriracha&display=swap',
-    'https://fonts.googleapis.com/css2?family=Noto+Serif+TC:wght@900&display=swap&text=' + encodeURIComponent(han),
-    'https://fonts.googleapis.com/css2?family=Noto+Sans+Devanagari:wght@600;700;800&display=swap',
-  ];
+  // WO-062b: the Thai display faces only matter where Thai letters actually reach the canvas — word() strips
+  // them in every non-Thai city (Bodh Gaya: CITY.lang 'hi'), so skip the Chonburi/Mitr/Sriracha request there
+  // and fetch Kanit + Noto Sans Devanagari only (index.html already boots both)
+  const thai = CITY.lang === 'th',
+    css = [
+      thai
+        ? 'https://fonts.googleapis.com/css2?family=Chonburi&family=Kanit:wght@700;800&family=Mitr:wght@600&family=Sriracha&display=swap'
+        : 'https://fonts.googleapis.com/css2?family=Kanit:wght@700;800&display=swap',
+      'https://fonts.googleapis.com/css2?family=Noto+Serif+TC:wght@900&display=swap&text=' + encodeURIComponent(han),
+      'https://fonts.googleapis.com/css2?family=Noto+Sans+Devanagari:wght@600;700;800&display=swap',
+    ];
   const wait = (p) => Promise.race([p, new Promise((r) => setTimeout(r, ms))]);
   await wait(
     Promise.all(
@@ -127,9 +134,13 @@ export async function fonts(ms = 6000, text = JSON.stringify(WIDE) + JSON.string
     Promise.allSettled([
       document.fonts.load('800 64px Kanit', s),
       document.fonts.load('700 64px Kanit', s),
-      document.fonts.load('64px Chonburi', s),
-      document.fonts.load('600 64px Mitr', s),
-      document.fonts.load('64px Sriracha', s),
+      ...(thai
+        ? [
+            document.fonts.load('64px Chonburi', s),
+            document.fonts.load('600 64px Mitr', s),
+            document.fonts.load('64px Sriracha', s),
+          ]
+        : []),
       document.fonts.load('900 64px "Noto Serif TC"', han),
       document.fonts.load('600 64px "Noto Sans Devanagari"', dev),
       document.fonts.load('700 64px "Noto Sans Devanagari"', dev),

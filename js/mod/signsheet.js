@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { word } from '../words.js';
 import { spent } from '../hooks.js';
+import { CITY } from '../city.js';
 const W = 2048,
   H = 1024;
 // blocks of equal cells: x, y, width, height, cells per row, count
@@ -438,8 +439,10 @@ export function signSheet() {
   tex.anisotropy = 8;
   tex.minFilter = THREE.LinearMipmapLinearFilter;
   tex.generateMipmaps = true;
-  // drawn again once the web font is in, if it was not already
-  document.fonts?.load(`600 40px Kanit`, 'กA').then(
+  // drawn again once the web font is in, if it was not already; WO-062b: sample the script this city actually
+  // draws (word() strips Thai letters outside Thailand), so a Thai font that is never fetched can neither
+  // fail nor stall the sheet — the load always settles (empty match or rejection) and spent() fires either way
+  document.fonts?.load(`600 40px Kanit`, CITY.lang === 'th' ? 'กA' : 'A').then(
     (f) => {
       if (f.length) draw(c);
       spent(tex);

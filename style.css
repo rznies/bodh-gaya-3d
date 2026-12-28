@@ -1694,7 +1694,7 @@ body.street-on #settingsBtn {
   bottom: 46px;
   transform: translateX(-50%);
   z-index: 6;
-  width: min(560px, calc(100vw - 2 * var(--edge)));
+  width: min(600px, calc(100vw - 2 * var(--edge)));
   padding: 22px 26px 20px;
   border-radius: 14px;
   border: 1px solid rgba(255, 255, 255, 0.14);
@@ -1726,11 +1726,12 @@ body.street-on #settingsBtn {
 #onboardActions {
   display: flex;
   flex-wrap: wrap;
+  justify-content: center;
   gap: 10px;
 }
 #onboardActions button {
   height: 44px;
-  padding: 0 18px;
+  padding: 0 16px;
   border-radius: 999px;
   border: 1px solid rgba(255, 255, 255, 0.16);
   background: rgba(255, 255, 255, 0.07);

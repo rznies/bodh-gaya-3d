@@ -848,6 +848,16 @@ export async function enterDrive(opts = {}) {
     state.braking = false;
     camPos = null; // the chase camera snaps in behind on the first frame
     driveOrbit = 0; // ...and centred, until a pointer drag swings it around the chassis
+    // WO-062b: frame 0 must already frame the upright BR-02 dead-centre — snap the camera behind the fresh
+    // chassis HERE, before C.hold() below clones the camera pose (a hold captured from the old map view would
+    // ease in from far away and leave the rickshaw out of frame until the first drag-orbit)
+    const t0 = body.translation(),
+      cam0 = ctx.E.camera;
+    if (cam0) {
+      cam0.position.set(t0.x + Math.sin(yaw) * 7.6, t0.y + 3.2, t0.z + Math.cos(yaw) * 7.6);
+      cam0.up.set(0, 1, 0);
+      cam0.lookAt(t0.x, t0.y + 1.0, t0.z);
+    }
     baseFov ??= ctx.E.camera?.fov || 50; // WO-032/043: the map camera's own FOV, restored by restoreFov() on leave — ??= saves it on EVERY entry (respawn teleports included) yet never re-captures mid-session, so the pull cannot ratchet
     rickshaw().visible = true;
     shakeT = 0; // WO-038: no leftover bump shake on a fresh chassis
@@ -1130,9 +1140,10 @@ function stepDrive(dt) {
     cam.position.z += (Math.random() * 2 - 1) * s;
   }
   cam.up.set(0, 1, 0);
-  // look just ahead of the chassis; the 2 m ahead-bias fades as the orbit swings round so the car stays framed
+  // WO-062b: aim at the chassis centre (not the road beneath it) with the subtle forward lead, which fades as
+  // the orbit swings round — the rickshaw stays framed dead-centre and never drifts off-edge
   const ahead = 2.0 * Math.cos(driveOrbit);
-  cam.lookAt(t.x + f.x * ahead, t.y + 0.65, t.z + f.z * ahead);
+  cam.lookAt(t.x + f.x * ahead, t.y + 0.9, t.z + f.z * ahead);
   // the visual rides the body exactly
   const m = rickshaw();
   m.position.set(t.x, t.y, t.z);

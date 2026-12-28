@@ -341,6 +341,13 @@ export function initGameHud({
   // street teleports, the passport drawer, or the ui.js hooks (visit / clock / sky / fly).
   const runActivity = (a) => {
     if (!a) return;
+    // WO-062b: a fresh Activity teleport never silently drags a stale G-paused fare across town — end it with
+    // a brief toast first (plain G -> V still pauses & resumes normally; a 'fare' activity's own start()
+    // already clears any pause, so only the walk-at / drive-at teleports need this)
+    if ((a.kind === 'walk-at' || a.kind === 'drive-at') && getFares?.()?.isPaused?.()) {
+      getFares().stop?.();
+      showToast('Previous fare ended', { gold: false, ms: 2400 });
+    }
     switch (a.kind) {
       case 'fare': {
         // WO-061: every Activities fare starts with the observable boarding beat at the pickup stand
