@@ -18,6 +18,9 @@
 // chase camera trailing the rickshaw cannot miss a lotus), hides collected blossoms in the same frame, and rings
 // the synthesized bronze temple bell (mod/sound.js, dynamic import, fire-and-forget, never throws) on every
 // 'spot'/'lotus'/'complete' event.
+// WO-064 (Sprint 2): the shared passport now runs with autoStamp: false (spotRadius 32, maxStampHeight 28) —
+// proximity records a passive 'seen' (which never rings the bell), and spot stamps happen only through the
+// intentional Stamp button in the Passport drawer (game-hud.js).
 //
 // Exports: initLotuses(ctx), updateLotuses(dt, eye), getPassport() (the initialized passport, or null before init).
 import * as THREE from 'three';
@@ -178,8 +181,12 @@ export async function initLotuses(ctx) {
   // streetMode.getTelemetry() for the player position while Walk/Drive is live
   const M = await import('../../mods.js').catch(() => null);
   modsRef = M && M.mods;
-  // CITY.spots tuples are MAP coords [id, name, local, east, north]; createPassport flips them to scene points
-  passport = createPassport({ spots: CITY.spots, lotuses: LOTUSES });
+  // CITY.spots tuples are MAP coords [id, name, local, east, north]; createPassport flips them to scene points.
+  // WO-064: the LIVE game passport never auto-stamps — check() only records a passive 'seen' when the pilgrim
+  // is within an honest on-foot envelope (32 m, at or below 28 m), so flying past a landmark no longer stamps
+  // it. Stamping is intentional: the Passport drawer's Stamp button (game-hud.js) calls stampSpot() directly.
+  // Lotuses stay proximity collectibles, exactly as WO-030 designed them.
+  passport = createPassport({ spots: CITY.spots, lotuses: LOTUSES, autoStamp: false, spotRadius: 32, maxStampHeight: 28 });
   // the synthesized bronze temple bell on every unlock — dynamic import, fire-and-forget, never throws.
   // WO-043: ring only while the Sound mod is playing (the #snd mute wins); bell() itself no-ops when muted,
   // so a missing mod or blocked audio stays a silent, gentle no-op

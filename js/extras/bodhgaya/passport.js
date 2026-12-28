@@ -4,22 +4,32 @@
 //
 //   LOTUSES               the 12 Golden Lotuses as Scene Points { id, name, x, y, z, hint }
 //   bearingDegrees(dx, dz)   scene delta -> compass bearing in [0, 360): 0 = north (-Z), 90 = east (+X)
-//   createPassport({ spots, lotuses, storage, storageKey, spotRadius, lotusRadius, maxStampHeight }) -> passport
-//     check(x, y, z, { isFlying })     stamp spots in range + collect lotuses in range -> new unlock events
+// WO-064 (Sprint 2): intentional stamping — createPassport gained `autoStamp` (default true, so every WO-030
+// unit test keeps its exact semantics) and a separate passive `seen` set. With `autoStamp: false` (the live
+// game passport in lotuses.js), check() records proximity as a 'seen' event instead of stamping: flying past
+// a landmark never stamps it — the pilgrim stamps intentionally from the Passport drawer's Stamp button
+// (game-hud.js). `seen` persists alongside `visited` (only while non-empty, so the WO-030 storage shape is
+// byte-identical) and clears on reset().
+//
+//   createPassport({ spots, lotuses, storage, storageKey, spotRadius, lotusRadius, maxStampHeight, autoStamp }) -> passport
+//     check(x, y, z, { isFlying, autoStamp })   stamp (or passively see) spots in range + collect lotuses
+//                                                 in range -> new 'spot'/'seen'/'lotus' events
 //     stampSpot(id) / collectLotus(id)   explicit idempotent unlocks (known ids only) -> event or null
 //     getState()                      { visited, lotuses, visitedCount, totalSpots, lotusCount, totalLotuses }
 //     hasSpot(id) / hasLotus(id)      membership tests
+//     hasSeen(id)                     passive-proximity membership test (WO-064)
 //     nearestUnvisitedSpot(x, z)      { id, name, local, x, z, dist, bearingDeg } or null when all stamped
 //     nearestLotus(x, y, z)           { id, name, x, y, z, dist, bearingDeg } or null when all collected
-//     reset()                         clear both sets, persist, fire { type: 'reset' }
+//     reset()                         clear all sets, persist, fire { type: 'reset' }
 //     onEvent(fn)                     subscribe -> unsubscribe; events: 'spot', 'lotus', 'complete', 'reset'
 //
 // Coordinates: CITY.spots tuples are MAP coords [id, name, local, east, north, ...]; Scene Points flip z = -north.
 // LOTUSES below are already Scene Points (x = east, y = up, z = -north), so lotuses.js & game-hud.js consume them
-// directly with zero flip bugs. check() returns only the newly unlocked 'spot'/'lotus' events; 'complete' and
-// 'reset' are notifications for onEvent listeners. State persists as JSON { visited: [], lotuses: [] } through the
-// injected storage, else globalThis.localStorage, else this instance's memory only — every storage failure is
-// swallowed (private mode) and one broken listener never silences the others.
+// directly with zero flip bugs. check() returns only the newly unlocked 'spot'/'seen'/'lotus' events; 'complete'
+// and 'reset' are notifications for onEvent listeners. State persists as JSON { visited: [], lotuses: [] }
+// (plus an optional `seen: []` once any spot was passively seen) through the injected storage, else
+// globalThis.localStorage, else this instance's memory only — every storage failure is swallowed (private
+// mode) and one broken listener never silences the others.
 
 // The 12 Golden Lotuses, verified against CITY.spots / docs/bodh-gaya/LANDMARKS.md plots. Scene Points:
 // x = east, y = up, z = -north, metres from CITY.origin. Ground lotuses sit at eye height y = 1.8; the crown,
@@ -54,6 +64,7 @@ export function createPassport({
   spotRadius = 85,
   lotusRadius = 10,
   maxStampHeight = 140,
+  autoStamp = true, // WO-064: false -> check() records a passive 'seen', never a stamp
 } = {}) {
   // Spots normalised to Scene Points { id, name, local, x, z }: tuples flip [east, north] -> x = east, z = -north;
   // plain objects are taken as scene { x, z } or map { east, north }. Anything without a usable id/coords is dropped.
@@ -92,37 +103,45 @@ export function createPassport({
     }
 
   // One read at creation. A blocked getItem kills the backend; corrupt JSON reads as empty but keeps the backend
-  // so the next persist heals it. Anything that is not a plain { visited: [], lotuses: [] } shape reads as empty.
+  // so the next persist heals it. Anything that is not a plain { visited: [], lotuses: [] } shape reads as empty
+  // (WO-064: an optional `seen` array rides along when present).
+  const empty = () => ({ visited: [], lotuses: [], seen: [] });
   const read = () => {
-    if (!backend) return { visited: [], lotuses: [] };
+    if (!backend) return empty();
     let raw = null;
     try {
       raw = backend.getItem(storageKey);
     } catch {
       backend = null;
-      return { visited: [], lotuses: [] };
+      return empty();
     }
-    if (typeof raw !== 'string' || !raw) return { visited: [], lotuses: [] };
+    if (typeof raw !== 'string' || !raw) return empty();
     try {
       const data = JSON.parse(raw);
       return {
         visited: Array.isArray(data?.visited) ? data.visited.filter((v) => typeof v === 'string') : [],
         lotuses: Array.isArray(data?.lotuses) ? data.lotuses.filter((v) => typeof v === 'string') : [],
+        seen: Array.isArray(data?.seen) ? data.seen.filter((v) => typeof v === 'string') : [],
       };
     } catch {
-      return { visited: [], lotuses: [] };
+      return empty();
     }
   };
 
   const initial = read(),
     visited = new Set(initial.visited),
     collected = new Set(initial.lotuses),
+    seen = new Set(initial.seen), // WO-064: passive proximity, never a stamp
     listeners = new Set();
 
   const persist = () => {
     if (!backend) return; // no storage: the sets in this instance are the whole state
     try {
-      backend.setItem(storageKey, JSON.stringify({ visited: [...visited], lotuses: [...collected] }));
+      // WO-064: `seen` is written only while non-empty, so a passport that never passively saw anything
+      // persists the byte-identical WO-030 shape { visited, lotuses }
+      const data = { visited: [...visited], lotuses: [...collected] };
+      if (seen.size) data.seen = [...seen];
+      backend.setItem(storageKey, JSON.stringify(data));
     } catch {
       backend = null; // blocked write: keep the session in memory only
     }
@@ -163,16 +182,27 @@ export function createPassport({
     return event;
   };
 
-  // One position sample: stamps every unvisited spot within spotRadius horizontally and at or below
-  // maxStampHeight, and collects every uncollected lotus within lotusRadius in 3D (x1.8 while flying).
-  // Returns the newly unlocked 'spot'/'lotus' events, spots first; 'complete' goes to onEvent listeners only.
-  const check = (x, y, z, { isFlying = false } = {}) => {
+  // One position sample: with autoStamp (the default) stamps every unvisited spot within spotRadius
+  // horizontally and at or below maxStampHeight; with autoStamp: false (WO-064, the live game passport)
+  // records each in-range spot once in the passive `seen` set and fires a 'seen' event instead — flying
+  // past a landmark never stamps it. Collects every uncollected lotus within lotusRadius in 3D (x1.8 while
+  // flying) either way. Returns the newly unlocked 'spot'/'seen'/'lotus' events, spots first; 'complete'
+  // goes to onEvent listeners only. A per-call `autoStamp` overrides the instance default.
+  const check = (x, y, z, { isFlying = false, autoStamp: stamp = autoStamp } = {}) => {
     const events = [];
     for (const spot of spotList) {
       if (visited.has(spot.id)) continue;
       if (y <= maxStampHeight && Math.hypot(x - spot.x, z - spot.z) <= spotRadius) {
-        const event = unlockSpot(spot.id);
-        if (event) events.push(event);
+        if (stamp) {
+          const event = unlockSpot(spot.id);
+          if (event) events.push(event);
+        } else if (!seen.has(spot.id)) {
+          seen.add(spot.id);
+          persist();
+          const event = { type: 'seen', item: spot };
+          fire(event);
+          events.push(event);
+        }
       }
     }
     const radius = isFlying ? lotusRadius * 1.8 : lotusRadius;
@@ -187,7 +217,8 @@ export function createPassport({
   };
 
   const hasSpot = (id) => visited.has(id),
-    hasLotus = (id) => collected.has(id);
+    hasLotus = (id) => collected.has(id),
+    hasSeen = (id) => seen.has(id); // WO-064: passive proximity membership
 
   // Plain arrays, serialization-friendly; counts are the raw set sizes, totals the injected list sizes.
   const getState = () => ({
@@ -241,6 +272,7 @@ export function createPassport({
   const reset = () => {
     visited.clear();
     collected.clear();
+    seen.clear(); // WO-064: a reset pilgrim has not even seen the sites yet
     persist();
     fire({ type: 'reset' });
   };
@@ -258,6 +290,7 @@ export function createPassport({
     getState,
     hasSpot,
     hasLotus,
+    hasSeen,
     nearestUnvisitedSpot,
     nearestLotus,
     reset,

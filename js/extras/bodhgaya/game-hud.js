@@ -30,6 +30,12 @@
 // the crisp payment-breakdown complete toast, the golden road-following fare route on #streetRadar
 // (findRoadRoute, recomputed on fare start or >45 m deviation, throttled) and the next-turn hint in the
 // street target pill (nextTurnHint within 140 m).
+// WO-064 (Sprint 2) added the Seven Sacred Weeks guided journey: seven-weeks.js is lazy-loaded from HERE
+// (never from page.js, which parallel WO-065 owns) and mounts the organic multi-branch Bodhi Tree plus the
+// golden waypoint halo; the #weeksCard journey card (Prev / Stamp Stop / Next / Go / Close, bilingual
+// UNESCO 1056 stops, stamped weeks persisted in localStorage 'bodhgaya.weeks.v1'), the intentional Stamp
+// button in the Passport drawer (gated on the honest 32 m / 28 m envelope), the passive 'seen' row state,
+// and the quiet #stampHint proximity pill ("Near <site> — press Stamp or open Passport…").
 import { Vector3 } from 'three';
 import { LOTUSES, bearingDegrees } from './passport.js';
 import { FARE_ROUTES } from './fares.js';
@@ -191,6 +197,7 @@ export function initGameHud({
   // WO-060: a spot the pilgrim picked in the Passport drawer to track on the street compass pill
   // ({ id, name, x, z } in scene metres, or null); auto-clears once that spot is stamped
   let selectedTarget = null;
+  let lastPos = null; // WO-064: the pilgrim's last known position, gating the intentional Stamp button
   let menu = null; // WO-044: assigned in the WO-038 section below; drawer and menu are mutually exclusive
   // WO-050: assigned in the Settings / touch section below; declared early so the drawer, menu and mode
   // painters above can reference them without a temporal-dead-zone surprise
@@ -215,18 +222,32 @@ export function initGameHud({
     spotList.replaceChildren(
       ...spotPts.map((s) => {
         const got = passport.hasSpot(s.id),
+          seen = !got && !!passport.hasSeen?.(s.id), // WO-064: passively seen (flew/walked past), NOT stamped
           tracking = selectedTarget?.id === s.id,
-          li = el('li', null, got ? 'stamped' : ''),
+          li = el('li', null, got ? 'stamped' : seen ? 'seen' : ''),
           txt = el('div', null, 'spotTxt'),
           nm = el('b', null, null, s.name),
           track = el('button', null, 'track' + (tracking ? ' on' : ''), tracking ? 'Tracking ×' : 'Track'),
           go = el('button', null, 'go', 'Go');
+        // WO-064: the intentional Stamp button — enabled only inside the live passport's honest on-foot
+        // envelope (32 m horizontally, at or below 28 m), so a visit is earned on arrival, never by a fly-past
+        let stamp = null;
+        if (!got) {
+          const near = !!lastPos && lastPos.y <= 28 && Math.hypot(lastPos.x - s.x, lastPos.z - s.z) <= 32;
+          stamp = el('button', null, 'stamp' + (near ? '' : ' off'), 'Stamp');
+          stamp.type = 'button';
+          stamp.disabled = !near;
+          stamp.title = near ? `Stamp ${s.name} into your passport` : 'Walk within ~30 m of the site to stamp it';
+          stamp.setAttribute('aria-label', near ? `Stamp ${s.name}` : `${s.name} — get closer to stamp`);
+          stamp.onclick = () => passport.stampSpot(s.id); // the 'spot' event toasts + re-renders the drawer
+        }
         if (s.local) {
           const lo = el('span', null, 'local', s.local);
           lo.lang = 'hi';
           nm.append(' ', lo);
         }
         txt.append(nm, el('small', null, null, s.fact));
+        if (seen) txt.append(el('span', null, 'seenChip', 'seen — stamp on arrival to record it'));
         // WO-060: Track points the street compass pill at this spot (a second tap clears it)
         track.type = 'button';
         track.setAttribute('aria-pressed', String(tracking));
@@ -248,7 +269,7 @@ export function initGameHud({
           closeDrawer();
           onVisit?.(s.tuple);
         };
-        li.append(el('span', null, 'seal', got ? '✦' : '○'), txt, track, go);
+        li.append(el('span', null, 'seal', got ? '✦' : seen ? '◌' : '○'), txt, ...(stamp ? [stamp] : []), track, go);
         return li;
       }),
     );
@@ -330,6 +351,197 @@ export function initGameHud({
     if (drawerOpen) renderDrawer();
   });
 
+  // ---- WO-064 (Sprint 2): the Seven Sacred Weeks guided journey + the organic Bodhi Tree ----
+  // seven-weeks.js is lazy-loaded HERE (never from page.js, which parallel WO-065 owns): it mounts the lush
+  // multi-branch Bodhi Tree over the Vajrasana and the golden waypoint halo, and owns the UNESCO 1056 stop
+  // data + the stamped-weeks store (localStorage 'bodhgaya.weeks.v1'). The #weeksCard DOM below is pure HUD.
+  let weeksMod = null,
+    weeksBoot = null;
+  const bootWeeks = () => {
+    if (!weeksBoot)
+      weeksBoot = import('./seven-weeks.js')
+        .then((m) => {
+          weeksMod = m;
+          try {
+            m.initSevenWeeks({ mods, camera, passport });
+          } catch (e) {
+            console.warn('game-hud: seven-weeks init failed', e);
+          }
+          return m;
+        })
+        .catch((e) => {
+          console.warn('game-hud: seven-weeks.js failed to load', e);
+          return null;
+        });
+    return weeksBoot;
+  };
+  bootWeeks(); // mount the tree + marker immediately, zero conflict with page.js
+
+  // the journey card state: 0-based week index + open flag
+  let weekIdx = 0,
+    weeksOpen = false;
+
+  // #weeksCard: a sleek, non-intrusive bottom-right journey card
+  const weeksCard = el('div', 'weeksCard');
+  weeksCard.hidden = true;
+  weeksCard.setAttribute('role', 'region');
+  weeksCard.setAttribute('aria-label', 'Seven Sacred Weeks journey');
+  const wkHead = el('div', null, 'wkHead'),
+    wkTitle = el('h2', null, null, '☸ Seven Sacred Weeks'),
+    wkClose = el('button', 'wkClose', null, '×'),
+    wkCount = el('p', null, 'wkCount'),
+    wkEn = el('b', null, 'wkEn'),
+    wkHi = el('span', null, 'wkHi'),
+    wkNote = el('small', null, 'wkNote'),
+    wkNoteHi = el('small', null, 'wkNoteHi'),
+    wkEta = el('p', null, 'wkEtiquette', 'Quiet worship zone — walk gently'),
+    wkDots = el('div', null, 'wkDots'),
+    wkBtns = el('div', null, 'wkBtns'),
+    wkPrev = el('button', null, 'wkBtn', 'Prev'),
+    wkStamp = el('button', null, 'wkBtn wkStamp', 'Stamp Stop'),
+    wkNext = el('button', null, 'wkBtn', 'Next'),
+    wkGo = el('button', null, 'wkBtn wkGo', 'Go'),
+    wkClose2 = el('button', null, 'wkBtn', 'Close');
+  wkClose.type = 'button';
+  wkClose.setAttribute('aria-label', 'Close the Seven Weeks journey');
+  wkHi.lang = 'hi';
+  wkNoteHi.lang = 'hi';
+  for (const b of [wkPrev, wkStamp, wkNext, wkGo, wkClose2]) b.type = 'button';
+  wkHead.append(wkTitle, wkClose);
+  wkBtns.append(wkPrev, wkStamp, wkNext, wkGo, wkClose2);
+  weeksCard.append(wkHead, wkCount, wkEn, wkHi, wkNote, wkNoteHi, wkEta, wkDots, wkBtns);
+  body.append(weeksCard);
+
+  const renderWeeksCard = () => {
+    const W = weeksMod?.WEEKS;
+    if (!W) return;
+    const w = W[weekIdx],
+      got = weeksMod.getStampedWeeks();
+    wkCount.textContent = `Week ${w.n} / 7${weeksMod.isWeekStamped(w.n) ? ' · stamped ✦' : ''}`;
+    wkEn.textContent = w.en;
+    wkHi.textContent = w.hi;
+    wkNote.textContent = w.note;
+    wkNoteHi.textContent = w.noteHi;
+    wkDots.replaceChildren(
+      ...W.map((s) => {
+        const d = el('i', null, 'wkDot' + (s.n === w.n ? ' on' : '') + (got.includes(s.n) ? ' got' : ''));
+        d.title = `Week ${s.n}: ${s.en}`;
+        return d;
+      }),
+    );
+    wkStamp.disabled = weeksMod.isWeekStamped(w.n);
+    wkStamp.textContent = weeksMod.isWeekStamped(w.n) ? 'Stamped ✦' : 'Stamp Stop';
+  };
+
+  const showWeekMarker = () => weeksMod?.showWeekMarker?.(weekIdx + 1);
+
+  const openWeeksCard = async () => {
+    const m = await bootWeeks();
+    if (!m?.WEEKS)
+      return showToast('The Seven Weeks journey is unavailable right now.', { gold: false, ms: 2600 });
+    closeDrawer(); // WO-044 mutual exclusion, extended to the journey card
+    menu?.close?.();
+    closeSettings();
+    weeksOpen = true;
+    renderWeeksCard();
+    weeksCard.hidden = false;
+    requestAnimationFrame(() => weeksCard.classList.add('in'));
+    showWeekMarker();
+  };
+  const closeWeeksCard = () => {
+    if (!weeksOpen) return;
+    weeksOpen = false;
+    weeksCard.classList.remove('in');
+    setTimeout(() => {
+      if (!weeksOpen) weeksCard.hidden = true;
+    }, 320);
+    weeksMod?.hideWeekMarker?.();
+  };
+
+  wkClose.onclick = wkClose2.onclick = () => closeWeeksCard();
+  wkPrev.onclick = () => {
+    weekIdx = (weekIdx + 6) % 7;
+    renderWeeksCard();
+    showWeekMarker();
+  };
+  wkNext.onclick = () => {
+    weekIdx = (weekIdx + 1) % 7;
+    renderWeeksCard();
+    showWeekMarker();
+  };
+  wkStamp.onclick = () => {
+    const w = weeksMod?.WEEKS?.[weekIdx];
+    if (!w || !weeksMod.stampWeek(w.n)) return;
+    renderWeeksCard();
+    showToast(`☸ Week ${w.n} stamped — ${w.en} · ${weeksMod.getStampedWeeks().length}/7`);
+  };
+  wkGo.onclick = () => {
+    const w = weeksMod?.WEEKS?.[weekIdx];
+    if (!w?.stand) return;
+    // WO-062b: a teleport never silently drags a stale G-paused fare across town
+    if (getFares?.()?.isPaused?.()) {
+      getFares().stop?.();
+      showToast('Previous fare ended', { gold: false, ms: 2400 });
+    }
+    startWalkAt?.({ x: w.stand.x, z: w.stand.z, yaw: w.stand.yaw, raw: true });
+    showToast(`Walking to Week ${w.n} — ${w.en}`, { gold: false, ms: 2600 });
+  };
+  // Esc closes the card in the capture phase, like the drawer and Settings
+  document.addEventListener(
+    'keydown',
+    (e) => {
+      if (e.key === 'Escape' && weeksOpen) {
+        e.stopPropagation();
+        e.preventDefault();
+        closeWeeksCard();
+      }
+    },
+    true,
+  );
+
+  // the Passport drawer's own door into the journey (sits under the Driver Stats line)
+  const weeksBtn = el('button', 'passportWeeks', null, '☸ Walk the Seven Weeks — guided journey');
+  weeksBtn.type = 'button';
+  weeksBtn.onclick = () => openWeeksCard();
+  driverStats.after(weeksBtn);
+
+  // #stampHint: the quiet proximity pill when close to an unstamped landmark — clicking opens the Passport
+  const stampHint = el('button', 'stampHint');
+  stampHint.type = 'button';
+  stampHint.hidden = true;
+  stampHint.setAttribute('aria-label', 'Open the Passport to stamp this site');
+  body.append(stampHint);
+  stampHint.onclick = () => {
+    openDrawer();
+    stampHint.blur();
+  };
+
+  // WO-064: track the pilgrim's position every slow tick and show the hint near an unstamped landmark.
+  // Flying past only ever recorded a passive 'seen' (lotuses.js runs autoStamp: false) — the stamp itself
+  // is earned here, inside the same honest 32 m / 28 m envelope the drawer's Stamp button uses.
+  const paintStampHint = () => {
+    const t = telemetry();
+    let x = NaN,
+      y = 0,
+      z = NaN;
+    if (t && (t.mode === 'walk' || t.mode === 'drive')) ({ x, y, z } = t);
+    else if (camera?.position) ({ x, y, z } = camera.position);
+    if (!Number.isFinite(x)) {
+      stampHint.hidden = true;
+      return;
+    }
+    lastPos = { x, y, z };
+    const near = passport.nearestUnvisitedSpot(x, z),
+      show = !!near && near.dist <= 32 && y <= 28 && !drawerOpen && !weeksOpen && !menu?.isOpen?.();
+    if (!show) {
+      stampHint.hidden = true;
+      return;
+    }
+    const text = `Near ${near.name} — press Stamp or open Passport to record your visit`;
+    if (stampHint.textContent !== text) stampHint.textContent = text;
+    stampHint.hidden = false;
+  };
+
   // ---- WO-038: the Activities (U) button, stacked right above the passport pill ----
   const activitiesBtn = el('button', 'activitiesBtn', null, 'Activities (U)');
   activitiesBtn.type = 'button';
@@ -371,6 +583,7 @@ export function initGameHud({
         if (Number.isFinite(a.hour)) setTime?.(a.hour); // WO-060: e.g. Mahabodhi Corridor (Dusk)
         if (a.weather) setWeather?.(a.weather);
         startWalkAt?.({ x: a.x, z: a.z, yaw: a.yaw, raw: !!a.raw }); // WO-044: forward the descriptor's raw flag
+        if (a.weeks) openWeeksCard(); // WO-064: Walk the Seven Weeks opens the guided journey card
         break;
       case 'passport':
         openDrawer();
@@ -1198,14 +1411,20 @@ export function initGameHud({
   // player telemetry while Walk/Drive is live) — this HUD only reads the shared state and renders it.
   // WO-038: the drop-off pin projects every frame (a 15 Hz pin would visibly step while driving); the strip
   // text rides the slow tick.
-  let last = 0;
+  let last = 0,
+    lastFrame = performance.now();
   const update = () => {
+    const now = performance.now(),
+      dt = Math.min(0.25, Math.max(0, (now - lastFrame) / 1000));
+    lastFrame = now;
+    // WO-064: the Seven Weeks marker pulses/bobs/culls every frame (not on the 15 Hz throttle)
+    if (weeksMod) weeksMod.updateSevenWeeks(dt, camera?.position ?? null);
     const f = syncFares();
     paintPin(f);
-    const now = performance.now();
     if (now - last < 66) return;
     last = now;
     paintPill();
+    paintStampHint(); // WO-064: the quiet proximity hint + lastPos for the drawer's Stamp gating
     const mode = getMode();
     if (mode === 'walk' || mode === 'drive') paintStreet();
     paintFare(f);

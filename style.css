@@ -1115,7 +1115,9 @@ body.street-on #passportBtn {
 .clean #streetRadar,
 .clean #stampToast,
 .clean #shareBtn,
-.clean #photoBtn {
+.clean #photoBtn,
+.clean #weeksCard,
+.clean #stampHint {
   display: none;
 }
 
@@ -1820,5 +1822,245 @@ body.onboarding #find * {
   }
   #onboardActions button {
     width: 100%;
+  }
+}
+
+/* ---- WO-064 (Sprint 2): the Seven Sacred Weeks journey card, the stamp hint & the drawer Stamp button ---- */
+
+/* the guided journey card: bottom-right, above the corner radar (which tops out at ~146 px), glass */
+#weeksCard {
+  position: fixed;
+  right: var(--edge);
+  bottom: 156px;
+  z-index: 7;
+  width: min(340px, calc(100vw - 2 * var(--edge)));
+  max-height: calc(100vh - 220px);
+  overflow-y: auto;
+  padding: 14px 16px 12px;
+  border-radius: 16px;
+  background: rgba(12, 16, 22, 0.88);
+  border: 1px solid rgba(255, 215, 102, 0.28);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: 0 8px 32px rgba(5, 8, 12, 0.55);
+  color: #fff;
+  font-size: 13px;
+  text-shadow: var(--shade);
+  opacity: 0;
+  transform: translateY(12px);
+  transition: opacity 0.3s, transform 0.3s;
+}
+#weeksCard.in {
+  opacity: 1;
+  transform: none;
+}
+#weeksCard .wkHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+#weeksCard h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 500;
+  color: #ffd766;
+  letter-spacing: 0.02em;
+}
+#wkClose {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  font-size: 16px;
+  line-height: 1;
+  color: #fff;
+  background: rgba(255, 255, 255, 0.08);
+}
+#wkClose:hover {
+  background: rgba(255, 255, 255, 0.18);
+}
+#weeksCard .wkCount {
+  margin: 8px 0 2px;
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #b9c0c9;
+}
+#weeksCard .wkEn {
+  display: block;
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.25;
+}
+#weeksCard .wkHi {
+  display: block;
+  margin-top: 1px;
+  font-size: 13px;
+  color: #ffd766;
+}
+#weeksCard .wkNote {
+  display: block;
+  margin-top: 6px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: #d7dce2;
+}
+#weeksCard .wkNoteHi {
+  display: block;
+  margin-top: 3px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: #b9c0c9;
+}
+#weeksCard .wkEtiquette {
+  margin: 8px 0 0;
+  font-size: 11px;
+  font-style: italic;
+  color: #9aa6b5;
+}
+#weeksCard .wkDots {
+  display: flex;
+  gap: 5px;
+  margin: 10px 0;
+}
+#weeksCard .wkDot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.18);
+}
+#weeksCard .wkDot.got {
+  background: #ffd766;
+  box-shadow: 0 0 6px rgba(255, 215, 102, 0.7);
+}
+#weeksCard .wkDot.on {
+  outline: 2px solid rgba(255, 215, 102, 0.55);
+  outline-offset: 2px;
+}
+#weeksCard .wkBtns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+#weeksCard .wkBtn {
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.07);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 500;
+}
+#weeksCard .wkBtn:hover {
+  border-color: var(--lit);
+}
+#weeksCard .wkStamp {
+  background: rgba(255, 215, 102, 0.16);
+  border-color: rgba(255, 215, 102, 0.45);
+  color: #ffd766;
+}
+#weeksCard .wkStamp:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+#weeksCard .wkGo {
+  background: var(--pink);
+  border-color: transparent;
+}
+#weeksCard .wkGo:hover {
+  background: var(--lit);
+}
+
+/* the quiet proximity hint: bottom-center, clickable, clearing the 46 px street pill */
+#stampHint {
+  position: fixed;
+  left: 50%;
+  bottom: 68px;
+  transform: translateX(-50%);
+  z-index: 6;
+  max-width: min(480px, calc(100vw - 2 * var(--edge)));
+  padding: 9px 16px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 215, 102, 0.4);
+  background: rgba(12, 16, 22, 0.85);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: 0 6px 24px rgba(5, 8, 12, 0.5);
+  color: #ffd766;
+  font-size: 13px;
+  text-align: center;
+  text-shadow: var(--shade);
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#stampHint:hover {
+  border-color: #ffd766;
+}
+
+/* the Passport drawer's intentional Stamp button, the passive 'seen' row and the journey door (WO-064) */
+#passportDrawer .stamp {
+  flex: none;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: rgba(255, 215, 102, 0.16);
+  border: 1px solid rgba(255, 215, 102, 0.45);
+  color: #ffd766;
+  font-size: 12px;
+  font-weight: 500;
+}
+#passportDrawer .stamp:hover {
+  background: rgba(255, 215, 102, 0.28);
+}
+#passportDrawer .stamp:disabled,
+#passportDrawer .stamp.off {
+  opacity: 0.45;
+  cursor: default;
+  border-color: rgba(255, 255, 255, 0.18);
+  color: #b9c0c9;
+  background: rgba(255, 255, 255, 0.06);
+}
+#passportDrawer li.seen {
+  border-style: dashed;
+  border-color: rgba(255, 215, 102, 0.3);
+}
+#passportDrawer .seenChip {
+  display: inline-block;
+  margin-top: 2px;
+  font-size: 11px;
+  color: #ffd766;
+  opacity: 0.85;
+}
+#passportWeeks {
+  width: 100%;
+  margin: 10px 0 4px;
+  height: 36px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 215, 102, 0.45);
+  background: rgba(255, 215, 102, 0.1);
+  color: #ffd766;
+  font-size: 13px;
+  font-weight: 500;
+}
+#passportWeeks:hover {
+  background: rgba(255, 215, 102, 0.2);
+}
+
+/* phones: the journey card spans the width above the radar and touch buttons */
+@media (max-width: 680px) {
+  #weeksCard {
+    left: 10px;
+    right: 10px;
+    bottom: 180px;
+    width: auto;
+    max-height: 42vh;
+  }
+  #stampHint {
+    bottom: 62px;
+    white-space: normal;
   }
 }

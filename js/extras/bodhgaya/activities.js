@@ -27,6 +27,9 @@
 // Mahabodhi Corridor (Dusk) walk-at under the WO-040 archway, and the Muchalinda Naga Buddha visit of the
 // lotus-pond spot.
 //
+// WO-064 (Sprint 2) added `weeks: true` to Walk the Seven Weeks: the game-hud.js dispatcher opens the
+// guided #weeksCard journey (seven-weeks.js) alongside the walk-at teleport.
+//
 // Coordinates are Scene Points (x = east, z = -north, metres from CITY.origin), matching street-mode.js and
 // fares.js — the same convention every Tier 3 module already shares.
 
@@ -88,11 +91,12 @@ export const ACTIVITIES = [
     cat: 'Pilgrimage',
     icon: '☸',
     title: 'Walk the Seven Weeks',
-    desc: 'Spawn on the inner east walkway inside the Mahabodhi courtyard, facing west toward the glowing spire, the Jewel Walk, the Bodhi Tree and the Seven Sacred Weeks shrines.',
+    desc: 'Spawn on the inner east walkway inside the Mahabodhi courtyard and open the guided Seven Sacred Weeks card — Prev / Stamp Stop / Next / Go through the seven UNESCO 1056 stops.',
     x: 830,
     z: 232.6,
     yaw: Math.PI / 2, // face west, straight at the Mahabodhi spire
     raw: true, // WO-041: stand inside the courtyard keep-out disc on purpose (street-mode.js startWalkAt)
+    weeks: true, // WO-064: also opens the #weeksCard guided journey (game-hud.js dispatcher)
   },
   {
     id: 'muchalinda-naga-buddha',

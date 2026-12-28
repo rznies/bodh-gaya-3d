@@ -341,3 +341,65 @@ test('LOTUSES holds the 12 required lotuses with unique ids and finite scene coo
   const tegar = LOTUSES.find((l) => l.id === 'lotus-tergar');
   assert.deepEqual([tegar.x, tegar.y, tegar.z], [-71.7, 1.8, -552.5]); // Tergar north = +552.5 -> z = -552.5
 });
+
+// ---- WO-064: intentional stamping — the passive `seen` set and the autoStamp option ----
+
+test('autoStamp: false records a passive seen instead of stamping; a per-call override still stamps', () => {
+  const spots = [['a', 'A', 'a', 0, 0]];
+  const storage = mockStorage();
+  const p = createPassport({ spots, lotuses: [], storage, autoStamp: false, spotRadius: 32, maxStampHeight: 28 });
+  const events = p.check(10, 1.8, 0);
+  assert.deepEqual(
+    events.map((e) => [e.type, e.item.id]),
+    [['seen', 'a']],
+  );
+  assert.ok(!p.hasSpot('a'), 'flying past must NOT stamp');
+  assert.ok(p.hasSeen('a'));
+  assert.equal(p.getState().visitedCount, 0);
+  assert.deepEqual(p.check(10, 1.8, 0), []); // seen once: idempotent, no repeat events
+  // the intentional path: an explicit per-call override (or stampSpot) stamps
+  const stamped = p.check(10, 1.8, 0, { autoStamp: true });
+  assert.deepEqual(
+    stamped.map((e) => e.type),
+    ['spot'],
+  );
+  assert.ok(p.hasSpot('a'));
+  // persisted JSON carries `seen` alongside `visited` once non-empty, and round-trips
+  const data = JSON.parse(storage.map.get('bodhgaya.passport.v1'));
+  assert.deepEqual(data.visited, ['a']);
+  assert.deepEqual(data.seen, ['a']);
+  const p2 = createPassport({ spots, lotuses: [], storage, autoStamp: false });
+  assert.ok(p2.hasSpot('a') && p2.hasSeen('a'));
+});
+
+test('the live-game shape (autoStamp: false, spotRadius 32, maxStampHeight 28) keeps fly-bys honest', () => {
+  const spots = [['a', 'A', 'a', 0, 0]];
+  const p = createPassport({ spots, lotuses: [], storage: mockStorage(), autoStamp: false, spotRadius: 32, maxStampHeight: 28 });
+  assert.deepEqual(p.check(40, 1.8, 0), []); // beyond 32 m: not even seen
+  assert.deepEqual(p.check(0, 40, 0), []); // above 28 m: not even seen, directly overhead
+  assert.deepEqual(
+    p.check(0, 1.8, 0).map((e) => e.type),
+    ['seen'],
+  ); // close on foot: seen only, never stamped
+  assert.ok(!p.hasSpot('a'));
+  p.stampSpot('a'); // the Passport drawer's Stamp button path
+  assert.ok(p.hasSpot('a'));
+  assert.equal(p.getState().visitedCount, 1);
+});
+
+test('a passport that never saw anything persists the byte-identical WO-030 shape (no seen key)', () => {
+  const storage = mockStorage();
+  const p = createPassport({ spots: [['a', 'A', 'a', 0, 0]], lotuses: [], storage });
+  p.stampSpot('a');
+  assert.deepEqual(JSON.parse(storage.map.get('bodhgaya.passport.v1')), { visited: ['a'], lotuses: [] });
+});
+
+test('reset() clears the passive seen set too', () => {
+  const storage = mockStorage();
+  const p = createPassport({ spots: [['a', 'A', 'a', 0, 0]], lotuses: [], storage, autoStamp: false });
+  p.check(0, 1.8, 0);
+  assert.ok(p.hasSeen('a'));
+  p.reset();
+  assert.ok(!p.hasSeen('a'));
+  assert.deepEqual(JSON.parse(storage.map.get('bodhgaya.passport.v1')), { visited: [], lotuses: [] });
+});
