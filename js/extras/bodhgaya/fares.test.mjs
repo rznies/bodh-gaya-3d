@@ -650,3 +650,116 @@ test('WO-059: resume() thaws a paused fare and the meter ticks again; stop()/sta
   assert.equal(engine.isPaused(), false);
   assert.equal(engine.getActive(), null);
 });
+
+// ---- WO-061 (Sprint 1 Wave 2, issue #58): the observable boarding beat, the passenger state and honest
+// ---- low-speed contact scoring (onBump() itself is untouched — the tests above pin its thresholds) ----
+
+test('WO-061: start(routeId, { withBoarding: true }) opens in boarding, fires boarding, then step() seats the passenger', () => {
+  const engine = createFareShift({ routes: [customRoute()], storage: mockStorage() });
+  const seen = [];
+  engine.onEvent((e) => seen.push(e));
+  const fare = engine.start('custom', { withBoarding: true });
+  assert.equal(fare.state, 'boarding');
+  assert.equal(fare.boardingRemaining, 1.4);
+  assert.equal(engine.getPassengerState(), 'boarding');
+  assert.deepEqual(
+    seen.map((e) => e.type),
+    ['start', 'boarding'],
+  );
+  assert.equal(seen[1].fare.state, 'boarding');
+  // the meter is frozen at the pickup while boarding: elapsed/remaining do not tick
+  assert.equal(engine.step({ x: 0, z: 0, dt: 1.0 }), null);
+  let active = engine.getActive();
+  assert.equal(active.state, 'boarding');
+  assert.equal(active.elapsed, 0);
+  assert.equal(active.remaining, 60);
+  approx(active.boardingRemaining, 0.4);
+  assert.equal(engine.getPassengerState(), 'boarding');
+  // the timer lands inside step(): the passenger is seated and 'boarded' fires exactly once
+  assert.equal(engine.step({ x: 0, z: 0, dt: 0.5 }), null);
+  active = engine.getActive();
+  assert.equal(active.state, 'to-dropoff');
+  assert.equal(active.boardingRemaining, 0);
+  assert.equal(engine.getPassengerState(), 'seated');
+  assert.deepEqual(
+    seen.map((e) => e.type),
+    ['start', 'boarding', 'boarded'],
+  );
+  assert.equal(seen[2].fare.state, 'to-dropoff');
+  // the meter ticks again from zero once seated, and the ride completes with the unchanged result shape
+  engine.step({ x: 0, z: 0, dt: 1 });
+  assert.equal(engine.getActive().elapsed, 1);
+  const result = engine.step({ x: 0, z: -100, dt: 1 });
+  assert.equal(result.routeId, 'custom');
+  assert.equal(result.total, 78); // 50 + round(17.5) + 10, exactly as without boarding
+  assert.equal(engine.getPassengerState(), 'none');
+  assert.deepEqual(
+    seen.map((e) => e.type),
+    ['start', 'boarding', 'boarded', 'complete'],
+  );
+});
+
+test('WO-061: a plain start() keeps the old behaviour — straight to-dropoff, seated, no boarding events', () => {
+  const engine = createFareShift({ routes: [customRoute()], storage: mockStorage() });
+  const seen = [];
+  engine.onEvent((e) => seen.push(e.type));
+  const fare = engine.start('custom');
+  assert.equal(fare.state, 'to-dropoff');
+  assert.equal(fare.boardingRemaining, 0);
+  assert.equal(engine.getPassengerState(), 'seated');
+  assert.deepEqual(seen, ['start']);
+  engine.stop();
+  assert.equal(engine.getPassengerState(), 'none');
+});
+
+test('WO-061: a G pause freezes the boarding timer too; resume lets it land', () => {
+  const engine = createFareShift({ routes: [customRoute()], storage: mockStorage() });
+  engine.start('custom', { withBoarding: true });
+  engine.pause();
+  assert.equal(engine.step({ x: 0, z: 0, dt: 5 }), null); // paused: nothing moves, boarding included
+  assert.equal(engine.getActive().state, 'boarding');
+  approx(engine.getActive().boardingRemaining, 1.4);
+  engine.resume();
+  engine.step({ x: 0, z: 0, dt: 1.5 });
+  assert.equal(engine.getActive().state, 'to-dropoff');
+  assert.equal(engine.getPassengerState(), 'seated');
+});
+
+test('WO-061: onContact() costs comfort through a 1.1 s cooldown; onBump() thresholds are untouched', () => {
+  const engine = createFareShift({ routes: [customRoute()], storage: mockStorage() });
+  const seen = [];
+  engine.onEvent((e) => seen.push(e));
+  // no active fare: safe no-op
+  assert.equal(engine.onContact({ reason: 'traffic', penalty: 5 }), null);
+  engine.start('custom');
+  // a low-speed scrape that onBump() ignores still costs real comfort through onContact()
+  assert.equal(engine.onBump(0.5), null); // gentle tap: ignored, as pinned above
+  const e1 = engine.onContact({ reason: 'traffic', penalty: 5 });
+  assert.deepEqual(e1, { type: 'contact', reason: 'traffic', comfort: 95, penalty: 5 });
+  assert.equal(engine.getActive().contacts, 1);
+  // the cooldown: a car leaning on the rickshaw cannot drain 100 -> 0 in a second
+  assert.equal(engine.onContact({ reason: 'traffic', penalty: 5 }), null);
+  assert.equal(engine.getActive().comfort, 95);
+  // the cooldown ticks down with step() dt and then contact costs again
+  engine.step({ x: 0, z: 0, dt: 0.6 });
+  assert.equal(engine.onContact({ reason: 'traffic', penalty: 5 }), null); // 0.5 s left
+  engine.step({ x: 0, z: 0, dt: 0.6 });
+  const e2 = engine.onContact({ reason: 'offroad', penalty: 2 });
+  assert.deepEqual(e2, { type: 'contact', reason: 'offroad', comfort: 93, penalty: 2 });
+  assert.deepEqual(
+    seen.map((e) => e.type),
+    ['start', 'contact', 'contact'],
+  );
+  // the default penalty is 4 and garbage input degrades safely; comfort floors at 0
+  const engine2 = createFareShift({ routes: [customRoute()], storage: mockStorage() });
+  engine2.start('custom');
+  assert.equal(engine2.onContact({}).penalty, 4);
+  engine2.step({ x: 0, z: 0, dt: 1.2 });
+  assert.equal(engine2.onContact({ penalty: NaN }).penalty, 4);
+  engine2.step({ x: 0, z: 0, dt: 1.2 });
+  engine2.onContact({ penalty: 1000 });
+  assert.equal(engine2.getActive().comfort, 0);
+  // contact never breaks the promise or the clean-ride record — that is onBump()'s business
+  assert.equal(engine2.getActive().promiseKept, true);
+  assert.equal(engine2.getActive().bumps, 0);
+});

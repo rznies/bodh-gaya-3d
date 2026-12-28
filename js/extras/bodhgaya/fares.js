@@ -8,9 +8,13 @@
 //                           promise: { kind: 'easy-brake' | 'slow-zone', label, limitKmh?, bonusRupees } }
 //   bearingDeg(dx, dz)      scene delta -> compass bearing in [0, 360): 0 = north (-Z), 90 = east (+X)
 //   createFareShift({ routes, storage, storageKey, arriveRadius }) -> fareShift
-//     start(routeId)        begin a fare: the requested route, or the next one rotating deterministically
+//     start(routeId, opts)  begin a fare: the requested route, or the next one rotating deterministically
 //                           -> snapshot or null (unknown id / no routes); fires { type: 'start', fare }.
 //                           Starting while a fare is active replaces it silently (only the new 'start' fires).
+//                           WO-061: opts.withBoarding opens with the observable boarding beat — state
+//                           'boarding' for ~1.4 s at the pickup (the meter frozen), firing
+//                           { type: 'boarding', fare } immediately and { type: 'boarded', fare } when
+//                           step() lands the passenger -> 'to-dropoff'. Plain start(routeId) is unchanged.
 //     stop()                cancel the active fare -> its snapshot or null; fires { type: 'stop' } when one was active
 //     pause()               WO-059: freeze an active fare (G, Drive -> Walk) -> its snapshot or null; fires
 //                           { type: 'pause', fare }. While paused, step() returns null and the timer does NOT tick
@@ -18,6 +22,10 @@
 //                           { type: 'resume', fare }
 //     isPaused()            WO-059: whether an active fare is currently paused (boolean)
 //     onBump(normalSpeedMs) suspension hit: above 1.1 m/s costs comfort -> { type: 'bump', comfort, penalty } or null
+//     onContact({ reason, penalty })   WO-061: low-speed contact (traffic scrape / off-road buffeting) costs
+//                           comfort through a dedicated 1.1 s cooldown -> { type: 'contact', ... } or null.
+//                           onBump() above is untouched (gentle taps <= 1.1 m/s stay ignored)
+//     getPassengerState()   WO-061: 'none' | 'boarding' | 'seated' — where the active fare's passenger is
 //     step(sample)          advance { x, z, speedKmh, braking, dt } -> result on arrival, { type: 'timeout', fare }
 //                           on timeout, else null; fires { type: 'complete', result } / { type: 'timeout', fare }.
 //                           Returns null while paused (WO-059) — the meter is frozen, not silently stopped
@@ -26,7 +34,7 @@
 //     getRecords()          cloned { totalFares, totalRupees, cleanRides, bestComfort, bestShiftRupees }
 //     resetRecords()        zero the records and persist; returns the cleared records
 //     onEvent(fn)           subscribe -> unsubscribe; events: 'start', 'stop', 'pause', 'resume', 'bump',
-//                           'complete', 'timeout'
+//                           'complete', 'timeout', plus WO-061 'boarding', 'boarded' and 'contact'
 //
 // Coordinates: scene coords (x = east, z = -north, metres from CITY.origin), matching street-mode.js telemetry
 // and passport.js — no map-coord flip anywhere in this module. Each fare is one shift: shiftRupees starts at 0
@@ -162,6 +170,9 @@ const validateRecords = (data) => ({
 
 const PROMISE_KINDS = new Set(['easy-brake', 'slow-zone']);
 
+// WO-061: how long the observable boarding beat holds at the pickup stand before the passenger is seated
+const BOARDING_SECONDS = 1.4;
+
 // Routes are validated and cloned at creation so the engine is insulated from later mutation of FARE_ROUTES.
 // Anything without a usable id, finite scene coords, positive baseFare/timeLimit or a known promise kind is dropped.
 const validateRoute = (r) => {
@@ -268,10 +279,12 @@ export function createFareShift({ routes = FARE_ROUTES, storage = null, storageK
         promise: { ...active.route.promise },
       },
       state: active.state,
+      boardingRemaining: active.state === 'boarding' ? active.boardingTimer : 0, // WO-061: seconds of boarding left
       comfort: active.comfort,
       elapsed: active.elapsed,
       bumps: active.bumps,
       hardBrakes: active.hardBrakes,
+      contacts: active.contacts, // WO-061: low-speed contact hits (traffic scrapes, off-road buffeting)
       promiseKept: active.promiseKept,
       shiftRupees: active.shiftRupees,
       remaining: active.remaining,
@@ -283,7 +296,10 @@ export function createFareShift({ routes = FARE_ROUTES, storage = null, storageK
 
   // Explicit id picks that route and continues the rotation after it; no id picks the next route rotating
   // deterministically through the list. An unknown id changes nothing and returns null.
-  const start = (routeId = null) => {
+  // WO-061: start(routeId, { withBoarding: true }) opens with the observable boarding beat — state 'boarding'
+  // for BOARDING_SECONDS at the pickup stand (the meter frozen, the car paused), then step() lands the
+  // passenger and the fare runs as 'to-dropoff'. Plain start(routeId) is byte-for-byte the old behaviour.
+  const start = (routeId = null, opts = {}) => {
     let route = null;
     if (routeId != null) {
       const idx = routeList.findIndex((r) => r.id === routeId);
@@ -298,9 +314,11 @@ export function createFareShift({ routes = FARE_ROUTES, storage = null, storageK
     lastX = route.from.x;
     lastZ = route.from.z;
     paused = false; // WO-059: a fresh fare (a brand-new route) always starts unpaused
+    const withBoarding = !!(opts && opts.withBoarding); // WO-061: the observable pickup/boarding beat
     active = {
       route,
-      state: 'to-dropoff',
+      state: withBoarding ? 'boarding' : 'to-dropoff',
+      boardingTimer: withBoarding ? BOARDING_SECONDS : 0, // WO-061: seconds of boarding left
       comfort: 100,
       elapsed: 0,
       bumps: 0,
@@ -310,9 +328,12 @@ export function createFareShift({ routes = FARE_ROUTES, storage = null, storageK
       remaining: route.timeLimit,
       brakeTimer: 0,
       brakeCooldown: 0,
+      contacts: 0, // WO-061: low-speed contact hits (traffic scrapes, off-road buffeting)
+      contactCooldown: 0, // WO-061: seconds until the next contact may cost comfort
     };
     const fare = snapshot();
     fire({ type: 'start', fare });
+    if (withBoarding) fire({ type: 'boarding', fare: snapshot() }); // WO-061: the pickup beat starts now
     return fare;
   };
 
@@ -362,6 +383,29 @@ export function createFareShift({ routes = FARE_ROUTES, storage = null, storageK
     return event;
   };
 
+  // WO-061: honest low-speed contact scoring — a dedicated channel for traffic scrapes and off-road
+  // buffeting that onBump() deliberately ignores (gentle taps <= 1.1 m/s). A 1.1 s cooldown means a car
+  // leaning on the rickshaw costs real comfort without draining 100 -> 0 in a second. Comfort only: the
+  // promise and the clean-ride record are onBump()'s business, not this channel's. Returns the event or
+  // null (no active fare, paused, on cooldown).
+  const onContact = ({ reason = 'traffic', penalty = 4 } = {}) => {
+    if (!active || paused || active.contactCooldown > 0) return null;
+    const p = Math.max(1, Math.round(Number.isFinite(penalty) ? penalty : 4));
+    active.contacts += 1;
+    active.comfort = Math.max(0, active.comfort - p);
+    active.contactCooldown = 1.1;
+    const event = { type: 'contact', reason: String(reason ?? 'traffic'), comfort: active.comfort, penalty: p };
+    fire(event);
+    return event;
+  };
+
+  // WO-061: where the active fare's passenger is — 'none' (no fare), 'boarding' (climbing in at the
+  // pickup) or 'seated' (riding along to the drop-off)
+  const getPassengerState = () => {
+    if (!active) return 'none';
+    return active.state === 'boarding' ? 'boarding' : 'seated';
+  };
+
   // One telemetry sample. Arrival at the drop-off is checked before the timeout, so reaching the gate on the
   // final allowed sample still completes the ride. WO-059: while a G pause holds, the sample is ignored
   // entirely — the timer does NOT tick down, no braking or speed promise is judged, nothing moves.
@@ -377,12 +421,28 @@ export function createFareShift({ routes = FARE_ROUTES, storage = null, storageK
       lastZ = z;
     }
 
+    // WO-061: the boarding beat — while the passenger climbs in at the pickup stand the meter stays frozen
+    // (elapsed/remaining do not tick, no braking or speed promise is judged, no arrival check); only the
+    // boarding timer and the contact cooldown run. When the timer lands, the passenger is seated and the
+    // fare continues as a plain 'to-dropoff' ride from the next sample on.
+    if (fare.state === 'boarding') {
+      fare.boardingTimer = Math.max(0, fare.boardingTimer - stepDt);
+      fare.contactCooldown = Math.max(0, fare.contactCooldown - stepDt);
+      if (fare.contactCooldown < 1e-9) fare.contactCooldown = 0;
+      if (fare.boardingTimer <= 0) {
+        fare.state = 'to-dropoff';
+        fire({ type: 'boarded', fare: snapshot() });
+      }
+      return null;
+    }
     fare.elapsed += stepDt;
     fare.remaining = Math.max(0, route.timeLimit - fare.elapsed);
     // The cooldown ticks down with the sample dt; sub-nanosecond residues (float drift) count as expired so
     // the 1 s cooldown stays exact from frame to frame.
     fare.brakeCooldown = Math.max(0, fare.brakeCooldown - stepDt);
     if (fare.brakeCooldown < 1e-9) fare.brakeCooldown = 0;
+    fare.contactCooldown = Math.max(0, fare.contactCooldown - stepDt); // WO-061
+    if (fare.contactCooldown < 1e-9) fare.contactCooldown = 0;
 
     // Hard braking: braking above 18 km/h continuously for more than 0.35 s costs 6 comfort (1 s cooldown
     // between penalties) and breaks an easy-brake promise. Releasing the brake or slowing resets the timer.
@@ -466,5 +526,19 @@ export function createFareShift({ routes = FARE_ROUTES, storage = null, storageK
     return () => listeners.delete(fn);
   };
 
-  return { start, stop, pause, resume, isPaused, onBump, step, getActive, getRecords, resetRecords, onEvent };
+  return {
+    start,
+    stop,
+    pause,
+    resume,
+    isPaused,
+    onBump,
+    onContact,
+    getPassengerState,
+    step,
+    getActive,
+    getRecords,
+    resetRecords,
+    onEvent,
+  };
 }

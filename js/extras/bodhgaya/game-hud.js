@@ -25,12 +25,26 @@
 // talk to street-mode's setMobileInput (WO-049) through optional chaining only.
 // WO-056 (Tier 5B) added the Sound Volume slider (0-100%, default 80%) to the Settings drawer, persisted
 // in localStorage 'bodhgaya-volume' and applied to mods.sound?.volume?.(v) on input and once on boot.
+// WO-061 (Sprint 1 Wave 2) added the observable boarding beat (Activities fares start with
+// { withBoarding: true }; boarding/boarded toasts; the pin shows BOARDING at the pickup until seated),
+// the crisp payment-breakdown complete toast, the golden road-following fare route on #streetRadar
+// (findRoadRoute, recomputed on fare start or >45 m deviation, throttled) and the next-turn hint in the
+// street target pill (nextTurnHint within 140 m).
 import { Vector3 } from 'three';
 import { LOTUSES, bearingDegrees } from './passport.js';
 import { FARE_ROUTES } from './fares.js';
 import { createActivitiesMenu } from './activities.js';
 import * as street from './street-mode.js';
-import { decodeCellRoads, decodeRiver, createMinimapStore, QUALITY_PRESETS, clampStick } from './minimap-data.js';
+import {
+  decodeCellRoads,
+  decodeRiver,
+  createMinimapStore,
+  QUALITY_PRESETS,
+  clampStick,
+  findRoadRoute,
+  nextTurnHint,
+  distToRoute,
+} from './minimap-data.js';
 
 // the 8-wind compass label for a heading in degrees
 const DIRS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
@@ -329,7 +343,8 @@ export function initGameHud({
     if (!a) return;
     switch (a.kind) {
       case 'fare': {
-        const started = getFares?.()?.start?.(a.routeId ?? null) ?? null,
+        // WO-061: every Activities fare starts with the observable boarding beat at the pickup stand
+        const started = getFares?.()?.start?.(a.routeId ?? null, { withBoarding: true }) ?? null,
           route = started?.route ?? FARE_ROUTES.find((r) => r.id === a.routeId) ?? FARE_ROUTES[0];
         if (route) {
           const dx = route.to.x - route.from.x,
@@ -793,6 +808,29 @@ export function initGameHud({
   body.append(radar);
   const rg = radar.getContext('2d');
 
+  // ---- WO-061: the active fare's road-following route polyline on the minimap ----
+  // Recomputed when a fare starts or the player deviates > 45 m from the current polyline, throttled to
+  // at most once every 500 ms — never every frame. findRoadRoute() itself falls back to the direct line
+  // when the streamed road graph cannot connect the ends.
+  let fareRoutePts = null,
+    fareRouteId = null,
+    fareRouteAt = 0;
+  const syncFareRoute = (act, t) => {
+    if (!act || !store) {
+      fareRoutePts = null;
+      fareRouteId = null;
+      return;
+    }
+    const dev = fareRoutePts ? distToRoute(fareRoutePts, t.x, t.z) : Infinity,
+      due = fareRouteId !== act.route.id || !fareRoutePts || dev > 45,
+      nowMs = performance.now();
+    if (due && nowMs - fareRouteAt >= 500) {
+      fareRouteAt = nowMs;
+      fareRouteId = act.route.id;
+      fareRoutePts = findRoadRoute(store, t.x, t.z, act.route.to.x, act.route.to.z);
+    }
+  };
+
   hornBtn.onclick = () => {
     horn();
     hornBtn.blur();
@@ -893,6 +931,21 @@ export function initGameHud({
         rg.lineTo(s.x1, s.z1);
         rg.stroke();
       }
+
+      // 5. WO-061: the active fare's road-following route — a soft golden halo under a crisp #ffd766
+      //    core, drawn in the world layer so it sits beneath the player arrow (screen space, below)
+      if (fareRoutePts && fareRoutePts.length > 1) {
+        rg.strokeStyle = 'rgba(255, 215, 102, 0.25)';
+        rg.lineWidth = wm(6);
+        rg.beginPath();
+        fareRoutePts.forEach(([x, z], i) => (i ? rg.lineTo(x, z) : rg.moveTo(x, z)));
+        rg.stroke();
+        rg.strokeStyle = '#ffd766';
+        rg.lineWidth = wm(2.6);
+        rg.beginPath();
+        fareRoutePts.forEach(([x, z], i) => (i ? rg.lineTo(x, z) : rg.moveTo(x, z)));
+        rg.stroke();
+      }
       rg.restore();
     }
 
@@ -963,6 +1016,7 @@ export function initGameHud({
     // WO-060: the target pill follows a three-level priority — (1) the active fare's drop-off, (2) a spot
     // the pilgrim picked with Track in the Passport drawer, (3) the nearest unstamped spot / lotus as before
     const active = getFares?.()?.getActive?.() ?? null;
+    syncFareRoute(active, t); // WO-061: keep the minimap route polyline fresh (throttled inside)
     let name = '',
       dist = 0,
       bearing = 0,
@@ -988,7 +1042,17 @@ export function initGameHud({
       }
     }
     if (name) {
-      targetTxt.textContent = `${name} · ${Math.round(dist)} m`;
+      let text = `${name} · ${Math.round(dist)} m`;
+      // WO-061: a bend within 140 m ahead on the fare route appends a crisp turn hint to the pill
+      if (active && fareRoutePts) {
+        const hint = nextTurnHint(fareRoutePts, t.x, t.z, deg);
+        if (hint && hint.dist <= 140) {
+          const arrow = hint.dir === 'left' ? '↰' : hint.dir === 'right' ? '↱' : '↑',
+            label = hint.dir === 'left' ? 'Turn left' : hint.dir === 'right' ? 'Turn right' : 'Keep straight';
+          text += ` · ${arrow} ${label} · ${Math.round(hint.dist)} m`;
+        }
+      }
+      targetTxt.textContent = text;
       targetArrow.style.transform = `rotate(${bearing - deg}deg)`;
     } else {
       targetTxt.textContent = '★ All stamped — pilgrim complete!';
@@ -1028,15 +1092,24 @@ export function initGameHud({
   // the first update() that sees an instance subscribes to its events exactly once.
   let faresInst = null;
   const onFareEvent = (e) => {
+    if (e.type === 'start') {
+      // WO-061: a fresh fare always re-routes the minimap polyline from the new pickup
+      fareRoutePts = null;
+      fareRouteId = null;
+    }
     if (e.type === 'complete') {
+      // WO-061: the crisp payment breakdown — Paid ₹total (Base · Tip · Bonus) · stars
       const r = e.result,
-        parts = [];
-      if (r.tip) parts.push(`tip +₹${r.tip}`);
-      if (r.bonus) parts.push(`bonus +₹${r.bonus}`);
-      showToast(`★ ${r.stars}★ Fare Complete! ₹${r.total}${parts.length ? ` (${parts.join(', ')})` : ''}`, {
-        ms: 5200,
-      });
-    } else if (e.type === 'bump') showToast(`Oof! Comfort -${e.penalty}%`, { gold: false, ms: 2200 });
+        parts = [`Base ₹${r.baseFare}`];
+      if (r.tip) parts.push(`Tip ₹${r.tip}`);
+      if (r.bonus) parts.push(`Bonus ₹${r.bonus}`);
+      showToast(`Paid ₹${r.total} (${parts.join(' · ')}) · ${r.stars}★`, { ms: 5200 });
+    } else if (e.type === 'boarding')
+      // WO-061: the observable pickup beat
+      showToast(`Passenger boarding: ${e.fare?.route?.passenger ?? 'pilgrim'}…`, { gold: false, ms: 2600 });
+    else if (e.type === 'boarded')
+      showToast(`Seated! Head to ${e.fare?.route?.toLabel ?? 'the drop-off'}`, { ms: 3000 });
+    else if (e.type === 'bump') showToast(`Oof! Comfort -${e.penalty}%`, { gold: false, ms: 2200 });
     else if (e.type === 'timeout') showToast('Fare expired', { gold: false, ms: 2600 });
     // WO-060: pause/resume are emitted by fares.js when the shift supports them; optional until then
     else if (e.type === 'pause') showToast('Fare paused — press V to resume', { gold: false, ms: 3000 });
@@ -1066,10 +1139,12 @@ export function initGameHud({
     fareStrip.hidden = false;
     body.classList.add('fare-on'); // style.css steps the toast down below the strip
     // WO-060: a paused fare goes quiet — the badge says how to resume, the urgency drains out (style.css)
-    const paused = !!act.paused;
+    const paused = !!act.paused,
+      boarding = act.state === 'boarding'; // WO-061: the pickup beat shows in the strip too
     fareStrip.classList.toggle('paused', paused);
-    fareState.hidden = !paused;
+    fareState.hidden = !paused && !boarding;
     if (paused) fareState.textContent = '(PAUSED · V)';
+    else if (boarding) fareState.textContent = '(BOARDING…)';
     fareRoute.textContent = act.route.title;
     fareComfort.textContent = `${act.comfort}%`;
     fareComfort.className = 'fareComfort ' + (act.comfort >= 80 ? 'good' : act.comfort >= 50 ? 'warn' : 'bad');
@@ -1090,7 +1165,10 @@ export function initGameHud({
       if (!farePin.hidden) farePin.hidden = true;
       return;
     }
-    pinV.set(act.route.to.x, 2.5, act.route.to.z).project(camera);
+    // WO-061: during the boarding beat the drop-off pin stands down and a BOARDING label shows near the
+    // pickup instead; once seated it lights up for the drop-off as before
+    const boarding = act.state === 'boarding';
+    pinV.set(boarding ? act.route.from.x : act.route.to.x, 2.5, boarding ? act.route.from.z : act.route.to.z).project(camera);
     if (pinV.z >= 1) {
       if (!farePin.hidden) farePin.hidden = true; // behind the camera
       return;
@@ -1104,7 +1182,7 @@ export function initGameHud({
       return;
     }
     farePin.hidden = false;
-    farePin.textContent = `Drop-off · ${Math.round(act.dist)} m`;
+    farePin.textContent = boarding ? 'BOARDING…' : `Drop-off · ${Math.round(act.dist)} m`;
     farePin.style.transform = `translate(${Math.max(70, Math.min(W - 70, x)).toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -100%)`;
   };
 

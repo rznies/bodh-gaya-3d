@@ -2,7 +2,7 @@
 
 Rolling snapshot (overwrite after each completed Work Order; keep concise).
 
-## Current state (2026-12-28 — Tier 1–5C COMPLETE & Showcase Ready!)
+## Current state (2026-12-28 — Sprint 1 Playtest Fix Blitz COMPLETE; ready for Sprint 2 Authenticity!)
 - **Public repo:** `https://github.com/rznies/bodh-gaya-3d` (`origin`, branch `main-bodh-gaya` tracking `origin/main`).
 - **Skills & workflow LIVE:** 17 `mattpocock/skills` (MIT) installed in `.agents/skills/`, **GitHub Issues (`--repo rznies/bodh-gaya-3d` — ALWAYS pass `--repo` because bare `gh` resolves to `upstream`!)** via `docs/agents/issue-tracker.md`, single-context `GLOSSARY.md` + `docs/bodh-gaya/DECISIONS.md` (`ADR-001`–`ADR-009`) via `docs/agents/domain.md`, and full operating manual in [`docs/bodh-gaya/WORKFLOW.md`](WORKFLOW.md).
 - **Role split (HARD RULE — see [`WORKFLOW.md`](WORKFLOW.md#2-role-split-hard-rule)):**
@@ -61,14 +61,22 @@ Rolling snapshot (overwrite after each completed Work Order; keep concise).
     - `WO-056` (`24e5a80`, `#57`): Persisted `0–100%` Sound Volume slider in `⚙` Settings + `DATA.md` attribution rows (Poly Haven, CMA `1935.146`, Overture `places`, Open-Meteo, Rapier).
     - `WO-058`: Removed pre-existing undeclared `seen = -1;` in `js/mod/sound.js:343` (live browser re-verified `Sound` ON → `aria-pressed="true"`, **`0` console errors**, **`0` 404s** across all 50 requests!).
     - Showcase `README.md` rewritten cleanly (zero upstream mentions!) with 5 fresh GPU screenshots in `docs/screenshots/` (`corridor-dusk.png`, `archway-day.png`, `east-gate-ramp.png`, `great-buddha-dusk.png`, `muchalinda-pond.png`).
-  - **Build & verification:** `npm run build` clean (`dist/js/main.js` `1.41 MB`); **`130/130` Node + WASM tests pass** (`1.49 s`, incl. `js/mod/shop-orient.test.mjs`); all 5 showcase GPU renders **`good`** (`23 data files read`, 7–8 s each).
+  - **Build & verification:** `npm run build` clean (`dist/js/main.js` `1.43 MB`); **`151/151` Node + WASM tests pass** (`3.58 s`, incl. `js/mod/shop-orient.test.mjs`); Sprint 1 GPU renders **`good`** (`23 data files read`).
+  - **Sprint 1 (`Spec #58` — Playtest Review Response, `WO-059`–`WO-062`):**
+    - `WO-059` (`88fd658`, `#59`): Solid Bodhi Tree + Vajrasana enclosure collider (`mahabodhi:bodhi-enclosure`), `safeDriveSpawn()` keeping rickshaws out of East Corridor stalls & courtyard, Muchalinda north-bank ghat Walk spawn (`786.5, 326.5`, `yaw = π` facing south), zero velocity/tilt/input reset on mode switch, `CHASSIS.rest` spawn height, `fares.pause()`/`resume()` on `G`/`V`, rain spray tint & wet Falgu sand grip.
+    - `WO-060` (`88fd658`, `#60`): Accurate Great Buddha `dhyana mudra` copy & `Google Open Buildings (CC BY 4.0)` credit, `Mahabodhi Corridor (Dusk)` `hour: 19.3` / `weather: 'haze'`, 3-tier fare-aware HUD compass + Passport `Track` target, `#names` hidden in Walk/Drive + translucent contrast plates, persistent `#tourBar` (`Prev / progress / Next / Stop`), live throttled URL sync, sharp `clean` default (`?film=1` opt-in).
+    - `WO-061` (`#61`): `withBoarding` 1.4 s boarding beat, waving→bowing pickup NPC, seated passenger mesh inside BR-02 cab, payment breakdown toast, road-following A* route polyline + next-turn cue on `#streetRadar` (`minimap-data.js`), widened `sim.js` yield envelope, `fares.onContact()` traffic-scrape + high-speed sandbar comfort scoring.
+    - `WO-062` (`#62`): Clean-save East Gate dusk onboarding (`#onboardCard`: Explore Sacred Precinct / Drive a Pilgrim Fare / Free Explore) in `onboarding.js` + `body.onboarding` serene framing + rate-limited 12 s sacred-zone quiet etiquette notices (`#quietNotice`).
 
-## Optional Nice-to-Have Open Issue
-- **`#55` (`WO-054`):** Smooth-normal sculpted upgrade for Muchalinda Naga Buddha (`mahabodhi-complex.js` currently sits flush at `WL = -1.6` with plinth base `-2.0`, 8 ghat steps, and 18 lotuses — paused after Vibe `max`-thinking stalled on trig/sculpt loops; can retry cleanly later or swap in a CC0 Naga Buddha GLB).
-- **Hero 3DGS `.spz` precinct** experiment (`sparkjsdev/spark`, WebGL2) only if legal multi-angle capture/scan is sourced.
+## Next Action (Sprint 2 — Cultural & Sacred Authenticity)
+Start **Sprint 2** from `BODH-GAYA-PLAYTEST-REVIEW.md`:
+1. **`WO-063` (P1, highest cultural priority):** Replace CMA `1935.146` stone relief stele with a **freestanding seated Great Buddha in `dhyana mudra`** on a lotus pedestal + 10 disciples.
+2. **`#55` / `WO-054` (open):** Sculpted smooth-normal **Muchalinda Naga Buddha** & lotus rim/bank.
+3. **`WO-064`:** Organic multi-branch **Bodhi Tree**, clear **Seven Sacred Weeks** ordered route + bilingual stop cards, intentional arrival/inspect Passport stamps.
+4. **`WO-065`:** Exposed brick **Sujata Stupa**, carved **Royal Thai** roof gables, deliberate **Tergar** Tibetan entrance portico.
 
-## Next Action (Ready to Play!)
-Open **`http://127.0.0.1:8000/?at=898,232.6,44,90,12,4&hour=19.3`** — press **`V`** to drive the `BR-02 BG` auto-rickshaw down the lantern-lit East Approach Corridor, **`U`** to pick up a waving pilgrim fare into the golden beacon ring, **`G`** to walk the 7-step East Gate bridge ramp & Seven Sacred Weeks, **`Sound`** for koel birds / chanting / market murmur, and **`⚙`** for Quality, Volume, and Touch Controls!
+## Open Issue
+- **`#55` (`WO-054`):** Smooth-normal sculpted upgrade for Muchalinda Naga Buddha (`mahabodhi-complex.js`, moves straight into Sprint 2).
 
 ## Milestone log
 - `2026-12-26`: Research, live coverage audit, ADRs, `AGENTS.md` + `docs/bodh-gaya/` created.

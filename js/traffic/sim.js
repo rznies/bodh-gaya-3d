@@ -448,7 +448,10 @@ export function step(dt) {
             sa = Math.sin(v.an),
             aheadDist = ox * ca + oy * sa,
             lat = oy * ca - ox * sa;
-          if (aheadDist >= 0 && aheadDist < 24 && Math.abs(lat) < playerObs.r + 1.8) {
+          // WO-061: a slightly wider yield envelope (28 m ahead, r + 2.1 lateral) that also catches the
+          // player right beside or overlapping the front bumper (aheadDist back to -(nose + r)) — so
+          // slow-moving cars brake sooner instead of crowding or intersecting the rickshaw
+          if (aheadDist >= -(v.nose + playerObs.r) && aheadDist < 28 && Math.abs(lat) < playerObs.r + 2.1) {
             gap = Math.min(gap, Math.max(0.1, aheadDist - playerObs.r - v.nose));
             lv = 0;
             blockedByPlayer = true;

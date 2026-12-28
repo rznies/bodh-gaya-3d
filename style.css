@@ -1685,3 +1685,139 @@ body.street-on #settingsBtn {
 .clean #touchBtns {
   display: none;
 }
+
+/* ---- WO-062: East Gate onboarding & sacred-zone etiquette ---- */
+/* the first-minute welcome card: dark glass, lower-center, keeping the temple spire clear above it */
+#onboardCard {
+  position: fixed;
+  left: 50%;
+  bottom: 46px;
+  transform: translateX(-50%);
+  z-index: 6;
+  width: min(560px, calc(100vw - 2 * var(--edge)));
+  padding: 22px 26px 20px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(12, 16, 22, 0.78);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow: 0 10px 40px rgba(5, 8, 12, 0.55);
+  text-shadow: var(--shade);
+}
+#onboardEyebrow {
+  margin: 0 0 6px;
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #ffd766;
+}
+#onboardTitle {
+  margin: 0 0 6px;
+  font-size: 24px;
+  font-weight: 500;
+  line-height: 1.15;
+}
+#onboardSub {
+  margin: 0 0 16px;
+  font-size: 14px;
+  color: rgba(255, 255, 255, 0.78);
+}
+#onboardActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+#onboardActions button {
+  height: 44px;
+  padding: 0 18px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.07);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 500;
+}
+#onboardActions button:hover {
+  border-color: rgba(255, 215, 102, 0.75);
+}
+#onboardActions .primary {
+  background: #ffd766;
+  border-color: #ffd766;
+  color: var(--ink);
+  text-shadow: none;
+}
+#onboardActions .primary:hover {
+  background: #ffe09a;
+  border-color: #ffe09a;
+}
+#onboardActions .ghost {
+  border-color: transparent;
+  background: none;
+  color: rgba(255, 255, 255, 0.66);
+}
+#onboardActions .ghost:hover {
+  border-color: rgba(255, 255, 255, 0.25);
+  color: #fff;
+}
+
+/* while the card is up, the cluttered chrome steps aside so the opening frame stays serene — the dock's
+   children carry their own pointer-events: auto, so they are switched off explicitly too */
+body.onboarding #dock,
+body.onboarding #places,
+body.onboarding #find,
+body.onboarding #hint,
+body.onboarding #passportBtn,
+body.onboarding #activitiesBtn,
+body.onboarding #settingsBtn,
+body.onboarding #touchPad,
+body.onboarding #touchBtns {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.45s;
+}
+body.onboarding #dock *,
+body.onboarding #find * {
+  pointer-events: none;
+}
+
+/* the quiet-zone toast: a brief, polite, non-blocking pill below the stamp toasts */
+#quietNotice {
+  position: fixed;
+  left: 50%;
+  top: 76px;
+  transform: translateX(-50%);
+  z-index: 6;
+  max-width: min(480px, calc(100vw - 2 * var(--edge)));
+  padding: 10px 18px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 215, 102, 0.35);
+  background: rgba(12, 16, 22, 0.82);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: 0 6px 24px rgba(5, 8, 12, 0.5);
+  color: #fff;
+  font-size: 14px;
+  text-align: center;
+  text-shadow: var(--shade);
+  opacity: 0;
+  transition: opacity 0.4s;
+  pointer-events: none;
+}
+#quietNotice.on {
+  opacity: 1;
+}
+
+/* phones: the card hugs the bottom and the three ways in stack full-width */
+@media (max-width: 680px) {
+  #onboardCard {
+    bottom: 20px;
+    padding: 18px 18px 16px;
+  }
+  #onboardActions {
+    flex-direction: column;
+  }
+  #onboardActions button {
+    width: 100%;
+  }
+}

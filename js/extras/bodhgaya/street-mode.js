@@ -34,6 +34,8 @@
 //   pickSafeExit(x, z, yaw, phys, opts)                       WO-049: a safe step-out beside the parked rickshaw
 //                                                             — driver side first, then left/behind/wider (pure)
 //   computeEnginePitch(speedMs)                               the 2-stroke purr: 52 Hz idle -> 155 Hz at 12 m/s (pure)
+//   passengerPaletteFor(passenger)                            WO-061: the seated passenger's route palette (pure)
+//   isOffRoad(surface, speedKmh, opts)                        WO-061: the bumpy-ground speed check (pure)
 //   headingDegreesFromYaw(yaw)                                scene yaw -> compass degrees [0, 360) (pure)
 //   stepChassis(phys, body, rig, input, dt, opts)             4-corner raycast suspension + drive forces (WASM)
 //   CHASSIS                                                   the auto-rickshaw rig constants shared by both
@@ -84,6 +86,13 @@
 // rest height instead of a hard 1.4 m drop; a G press pauses the active fare (fares.pause()) and V resumes
 // it (fares.resume()) while Esc still abandons it; and rain turns the rear-wheel dust into a cool, low,
 // short-lived spray (isRaining/dustColorForWeather) with softened lateral grip on the wet Falgu sandbar.
+//
+// WO-061 (Sprint 1 Wave 2) added the observable boarding beat's visual half and honest contact scoring:
+// the seated passenger group on the rickshaw's rear bench (passengerPaletteFor tints it to the active
+// pilgrim route; visible while a fare is active and past 'boarding'), resolveTrafficBump hits now always
+// cost comfort through fares.onContact() (even low-speed scrapes onBump() ignores) with the soft thud,
+// and fast driving over the Falgu sandbar ('sand' surface) costs a gentle cooldown-guarded offroad
+// penalty (isOffRoad — 'dirt' is deliberately not wired live, see its note).
 //
 // All positions are Scene Points (GLOSSARY.md): x = east, y = up, z = -north, metres from CITY.origin.
 // The frame order follows the physics.js gotcha exactly: syncCarpet(px, pz) -> step(dt) -> raycastDown(...).
@@ -427,6 +436,33 @@ export function dustColorForWeather(weatherNow) {
   return { colorHex: 0xc29e74, isWet: false };
 }
 
+// WO-061: the seated passenger's palette, matched loosely to the fare-world.js pickup-stand attire —
+// maroon for the Tibetan devotees, saffron for the monastics (monk/novice/nun), cream for the Thai
+// pilgrims, white for the elders/caretakers, muted blue for the students/fathers and everyone else.
+// Pure: node --test exercises it directly.
+export function passengerPaletteFor(passenger) {
+  const p = String(passenger || '').toLowerCase();
+  if (p.includes('tibetan') || p.includes('karmapa'))
+    return { top: 0x7a1f2b, bottom: 0x7a1f2b, accent: 0xd4a017, hair: 0x2a1e16, shaved: false };
+  if (p.includes('monk') || p.includes('novice') || p.includes('nun'))
+    return { top: 0xc8690f, bottom: 0xc8690f, accent: 0xa8550c, hair: 0x8a5f42, shaved: true };
+  if (p.includes('thai'))
+    return { top: 0xe8e4da, bottom: 0xe8e4da, accent: 0x1f7a8c, hair: 0x2a1e16, shaved: false };
+  if (p.includes('elder') || p.includes('caretaker'))
+    return { top: 0xe8dfd4, bottom: 0xe8dfd4, accent: 0xc8690f, hair: 0x9a938a, shaved: false };
+  return { top: 0x55677e, bottom: 0x8a6f4d, accent: 0x55677e, hair: 0x2a1e16, shaved: false }; // student/father/casual
+}
+
+// WO-061: the off-road comfort check — is this surface reading bumpy ground at a speed that rattles a
+// passenger? `surfaces` defaults to the spec's ['sand', 'dirt'] and `thresholdKmh` to 26. Pure; the live
+// wiring in stepDrive() feeds it the footsteps surface classifier. NOTE: that classifier reads 'dirt'
+// for ALL unplotted ground (paved town roads included — it has no onRoad input out here), so stepDrive()
+// narrows the live trigger to 'sand' (the genuinely bumpy Falgu sandbar and dry river beds) to keep
+// smooth city streets honest; the 'dirt' branch stays available for an onRoad-aware classifier.
+export function isOffRoad(surface, speedKmh, { thresholdKmh = 26, surfaces = ['sand', 'dirt'] } = {}) {
+  return +speedKmh > thresholdKmh && surfaces.includes(surface);
+}
+
 // One drive-mode physics tick for the auto-rickshaw chassis. Four suspension rays (one per corner, transformed
 // to world space) each push up with the spring-damper curve applied at the corner point, so the chassis visibly
 // leans on turns, bounces gently over landings and stays glued to the ground; then the drive forces —
@@ -538,6 +574,9 @@ let ctx = null,
   wheels = [], // WO-045: the three wheel groups (tire + hubcap + lug bars) rickshaw() built
   frontPivot = null, // WO-045: the steering pivot group carrying the front fork, mudguard and front wheel
   contactBlob = null, // WO-045: the soft ground contact-shadow mesh on scene (never shadowScene)
+  passengerGroup = null, // WO-061: the seated passenger group inside the rickshaw cabin (built by rickshaw())
+  passengerMats = null, // WO-061: the passenger's own paint materials { top, bottom, accent, skin, hair }
+  passengerRouteId = null, // WO-061: the route whose palette the passenger currently wears
   keys = new Set(), // movement keys held right now
   mobileInput = { f: 0, r: 0, throttle: 0, steer: 0, sprinting: false }, // WO-049: the WO-050 touch feed
   drag = null, // the pointer drag that turns the walk view or orbits the drive chase camera
@@ -837,6 +876,8 @@ function dropBody() {
   rig = null;
   if (mesh) mesh.visible = false;
   if (contactBlob) contactBlob.visible = false;
+  if (passengerGroup) passengerGroup.visible = false; // WO-061: no hanging passenger between drives
+  passengerRouteId = null;
   steerVis = 0;
   stopEngine();
   restoreFov();
@@ -996,12 +1037,43 @@ function stepDrive(dt) {
         body.setLinvel({ x: bv.x - hit.nx * (vn - bounce), y: bv.y, z: bv.z - hit.nz * (vn - bounce) }, true);
       }
       fares?.onBump?.(hit.normalSpeed);
-      if (hit.normalSpeed > 1.1) playBumpThud(hit.normalSpeed); // WO-043: a real hit gets a crisp thud
+      // WO-061: honest contact — even a low-speed scrape where onBump() stays silent (normalSpeed <= 1.1)
+      // costs real comfort through the cooldown-guarded onContact() channel, and the soft thud plays
+      // whenever the contact actually landed (or the hit was hard enough for the WO-043 thud anyway)
+      const contact = fares?.onContact?.({
+        reason: 'traffic',
+        penalty: Math.max(3, Math.round(hit.depth * 14)),
+      });
+      if (hit.normalSpeed > 1.1 || contact) playBumpThud(Math.max(hit.normalSpeed, 0.8));
       shakeT = 0.25; // a quick micro camera shake
       shakeAmp = Math.min(0.3, 0.1 + hit.normalSpeed * 0.04);
     }
   }
+  // WO-061: off-road buffeting — fast over the bumpy Falgu sandbar (the surface classifier's 'sand'):
+  // a gentle, cooldown-guarded comfort cost. 'dirt' is deliberately NOT wired live: the classifier reads
+  // it for every unplotted ground including paved town roads, which would spam smooth city streets.
+  if (footstepsMod && state.speed * 3.6 > 26) {
+    const surface = footstepsMod.surfaceAt(t.x, t.z, footstepsMod.BODHGAYA_SURFACES);
+    if (isOffRoad(surface, state.speed * 3.6, { surfaces: ['sand'] }))
+      fares?.onContact?.({ reason: 'offroad', penalty: 2 });
+  }
   fares?.step({ x: t.x, z: t.z, speedKmh: state.speed * 3.6, braking: state.braking, dt });
+  // WO-061: the seated passenger — visible exactly while a fare is active and past the boarding beat,
+  // re-tinted to the active pilgrim route's palette whenever the route changes
+  if (passengerGroup) {
+    const act = fares?.getActive?.() ?? null,
+      seated = !!act && act.state !== 'boarding';
+    passengerGroup.visible = seated;
+    if (seated && act.route.id !== passengerRouteId) {
+      passengerRouteId = act.route.id;
+      const pal = passengerPaletteFor(act.route.passenger);
+      passengerMats.top.uniforms.uPaint.value.setHex(pal.top);
+      passengerMats.bottom.uniforms.uPaint.value.setHex(pal.bottom);
+      passengerMats.accent.uniforms.uPaint.value.setHex(pal.accent);
+      passengerMats.hair.uniforms.uPaint.value.setHex(pal.hair);
+      passengerMats.skin.uniforms.uPaint.value.setHex(pal.shaved ? 0x8a5f42 : 0x9c6b4a);
+    }
+  }
   if (state.horn > 0) state.horn = Math.max(0, state.horn - dt);
   // ---- WO-032 juice: brake lights, engine purr, dust puffs and the dynamic FOV pull ----
   if (brakeMat) {
@@ -1636,6 +1708,40 @@ void main() {
     box(DARK, 0.035, 0.36, 0.035, px, 0.29, pz); // slender canopy corner pillars, shell top to roof cap
   box(DARK, 0.46, 0.04, 0.16, 0, 0.02, 0.6); // the passenger bench seat base
   box(DARK, 0.46, 0.14, 0.035, 0, 0.16, 0.74); // the bench backrest
+  // ---- WO-061: the seated passenger — a small stylized figure on the rear bench (seat top y = 0.06,
+  // backrest z = 0.74, canopy chord y = 0.64, so the whole figure stays under y = 0.64), facing -Z like
+  // the chassis. Built once with its own paint materials so stepDrive() can re-tint the torso/shawl to
+  // the active pilgrim route; visible only while a fare is active and no longer boarding. The chase
+  // camera sits behind the rickshaw, so the shawl draped over the shoulders is the readable part. ----
+  passengerGroup = new THREE.Group();
+  passengerGroup.name = 'street rickshaw passenger';
+  passengerMats = {
+    top: paint(0xe8e4da),
+    bottom: paint(0x8a6f4d),
+    accent: paint(0xc8690f),
+    skin: paint(0x9c6b4a),
+    hair: paint(0x2a1e16),
+  };
+  box(passengerMats.bottom, 0.15, 0.055, 0.15, 0, 0.145, 0.45, passengerGroup); // the thighs, knees forward (-Z)
+  box(passengerMats.bottom, 0.045, 0.19, 0.045, -0.08, -0.1, 0.37, passengerGroup); // the left shin to the footwell
+  box(passengerMats.bottom, 0.045, 0.19, 0.045, 0.08, -0.1, 0.37, passengerGroup); // the right shin
+  box(passengerMats.top, 0.17, 0.07, 0.12, 0, 0.13, 0.6, passengerGroup); // the hips on the seat
+  const passTorso = box(passengerMats.top, 0.155, 0.16, 0.095, 0, 0.35, 0.63, passengerGroup); // the torso
+  passTorso.rotation.x = -0.12; // leaning gently back against the backrest
+  box(passengerMats.accent, 0.175, 0.045, 0.105, 0, 0.47, 0.63, passengerGroup); // the shawl over the shoulders
+  box(passengerMats.top, 0.04, 0.11, 0.04, -0.17, 0.3, 0.56, passengerGroup); // the left arm resting on the lap
+  box(passengerMats.top, 0.04, 0.11, 0.04, 0.17, 0.3, 0.56, passengerGroup); // the right arm
+  add(new THREE.SphereGeometry(0.08, 12, 10), passengerMats.skin, 0, 0.545, 0.615, passengerGroup); // the head
+  add(
+    new THREE.SphereGeometry(0.085, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.55),
+    passengerMats.hair,
+    0,
+    0.548,
+    0.615,
+    passengerGroup,
+  ); // the hair cap
+  passengerGroup.visible = false;
+  g.add(passengerGroup);
   const wsFrame = box(DARK, 0.54, 0.26, 0.02, 0, 0.32, -0.82); // the dark windshield frame
   wsFrame.rotation.x = 0.35; // raked back at the top
   const wsGlass = box(GLASS, 0.48, 0.21, 0.015, 0, 0.32, -0.86); // the dark tinted windshield pane

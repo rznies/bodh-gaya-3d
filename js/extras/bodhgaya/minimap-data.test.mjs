@@ -8,6 +8,9 @@ import {
   createMinimapStore,
   QUALITY_PRESETS,
   clampStick,
+  findRoadRoute,
+  nextTurnHint,
+  distToRoute,
 } from './minimap-data.js';
 
 const approx = (actual, expected, eps = 1e-9) =>
@@ -280,4 +283,135 @@ test('clampStick applies the deadzone, clamps to maxR and normalizes diagonals',
   // degenerate input is safe
   assert.deepEqual(clampStick(NaN, 0), { x: 0, y: 0 });
   assert.deepEqual(clampStick(10, 10, 0), { x: 0, y: 0 });
+});
+
+// ---- WO-061 (Sprint 1 Wave 2): findRoadRoute / nextTurnHint / distToRoute — the road-following fare
+// ---- route, the turn hint and the deviation distance, all pure over a synthetic minimap store ----
+
+// a store with one cell of hand-built scene segments { x0, z0, x1, z1, c, w }
+const storeWith = (segs) => {
+  const store = createMinimapStore();
+  store.setCell('t', segs);
+  return store;
+};
+const seg = (x0, z0, x1, z1) => ({ x0, z0, x1, z1, c: 1, w: 10 });
+
+test('WO-061: findRoadRoute follows an L-shaped road around the corner instead of cutting across', () => {
+  // the L: east along z = 0 from x 0..100, then south (+z) along x = 100 from z 0..100
+  const store = storeWith([seg(0, 0, 100, 0), seg(100, 0, 100, 100)]);
+  const pts = findRoadRoute(store, -5, 2, 105, 98);
+  assert.deepEqual(pts[0], [-5, 2]); // the exact from
+  assert.deepEqual(pts[pts.length - 1], [105, 98]); // the exact to
+  // the route must visit the corner (~100, 0) — a straight diagonal never comes near it
+  assert.ok(pts.some(([x, z]) => Math.hypot(x - 100, z) < 12), `corner waypoint: ${JSON.stringify(pts)}`);
+  // and every intermediate waypoint sits on one of the two road legs
+  for (const [x, z] of pts.slice(1, -1))
+    assert.ok(Math.abs(z) < 12 || Math.abs(x - 100) < 12, `on the road: ${x},${z}`);
+});
+
+test('WO-061: findRoadRoute runs straight along a straight road and falls back when disconnected', () => {
+  const straight = storeWith([seg(0, 0, 50, 0), seg(50, 0, 100, 0)]);
+  const pts = findRoadRoute(straight, 0, 0, 100, 0);
+  assert.ok(pts.length >= 3); // from, the mid node, to
+  for (const [x, z] of pts) approx(z, 0, 1e-6); // every waypoint on the z = 0 road
+  // disconnected: two parallel roads with no junction between them
+  const broken = storeWith([seg(0, 0, 100, 0), seg(0, 500, 100, 500)]);
+  assert.deepEqual(findRoadRoute(broken, 0, 0, 100, 500), [
+    [0, 0],
+    [100, 500],
+  ]);
+  // an empty store and a missing store both fall back to the direct line
+  assert.deepEqual(findRoadRoute(createMinimapStore(), 1, 2, 3, 4), [
+    [1, 2],
+    [3, 4],
+  ]);
+  assert.deepEqual(findRoadRoute(null, 1, 2, 3, 4), [
+    [1, 2],
+    [3, 4],
+  ]);
+  // either end too far from any road node (> snapDist) falls back
+  assert.deepEqual(findRoadRoute(straight, 0, 100, 100, 0), [
+    [0, 100],
+    [100, 0],
+  ]);
+  // a zero maxNodes budget cannot finish the search: fallback, never a hang
+  assert.deepEqual(findRoadRoute(straight, 0, 0, 100, 0, { maxNodes: 0 }), [
+    [0, 0],
+    [100, 0],
+  ]);
+});
+
+test('WO-061: nextTurnHint reports the first >=35° bend ahead with direction and distance', () => {
+  // east along z = 0, then south (+z) at x = 100: a 90° RIGHT bend for a player heading east
+  const route = [
+    [0, 0],
+    [100, 0],
+    [100, 100],
+  ];
+  const hint = nextTurnHint(route, 0, 0, 90); // heading 90 = east
+  assert.equal(hint.dir, 'right');
+  approx(hint.dist, 100);
+  // closer to the corner, the distance shrinks
+  approx(nextTurnHint(route, 90, 0, 90).dist, 10);
+  // a player already lined up with the outgoing road gets 'straight' (no steering needed)
+  assert.equal(nextTurnHint(route, 0, 0, 180).dir, 'straight'); // heading 180 = south = the outgoing leg
+  // the mirrored L (east, then north) is a LEFT bend
+  const left = [
+    [0, 0],
+    [100, 0],
+    [100, -100],
+  ];
+  assert.equal(nextTurnHint(left, 0, 0, 90).dir, 'left');
+  // a straight route never hints
+  assert.equal(
+    nextTurnHint(
+      [
+        [0, 0],
+        [100, 0],
+        [200, 0],
+      ],
+      0,
+      0,
+      90,
+    ),
+    null,
+  );
+  // a bend behind the player never hints
+  assert.equal(nextTurnHint(route, 100, 50, 180), null);
+  // a gentle <35° kink is not a bend
+  assert.equal(
+    nextTurnHint(
+      [
+        [0, 0],
+        [100, 0],
+        [200, 30],
+      ],
+      0,
+      0,
+      90,
+    ),
+    null,
+  );
+  // garbage in, null out
+  assert.equal(nextTurnHint(null, 0, 0, 90), null);
+  assert.equal(nextTurnHint([], 0, 0, 90), null);
+  assert.equal(nextTurnHint([[0, 0]], 0, 0, 90), null);
+  assert.equal(nextTurnHint(route, NaN, 0, 90), null);
+});
+
+test('WO-061: distToRoute measures the point-to-polyline distance for the deviation check', () => {
+  const route = [
+    [0, 0],
+    [100, 0],
+    [100, 100],
+  ];
+  approx(distToRoute(route, 50, 0), 0); // on the first leg
+  approx(distToRoute(route, 50, 10), 10); // 10 m off the first leg
+  approx(distToRoute(route, 100, 50), 0); // on the second leg
+  approx(distToRoute(route, 120, 50), 20); // 20 m east of the second leg
+  approx(distToRoute(route, -30, 0), 30); // past the start: the endpoint distance
+  assert.equal(distToRoute(null, 0, 0), Infinity);
+  assert.equal(distToRoute([], 0, 0), Infinity);
+  assert.equal(distToRoute(route, NaN, 0), Infinity);
+  approx(distToRoute([[5, 5]], 5, 8), 3); // a single-point route: the point distance
 });

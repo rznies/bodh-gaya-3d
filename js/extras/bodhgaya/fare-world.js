@@ -7,7 +7,9 @@
 //   initFareWorld()           build the 8 pickup stands + the one drop-off beacon (hidden until a fare runs)
 //   updateFareWorld(dt, eye)  advance the pulse clock, wave the arms, bob the bodies, float the halos,
 //                             position the beacon at getFares()?.getActive?.().route.to, hide the boarded
-//                             passenger's stand, and distance-cull every stand beyond 900 m from the eye
+//                             passenger's stand (WO-061: only once seated — during 'boarding' the pilgrim
+//                             stays visible, bowing and edging closer), and distance-cull every stand
+//                             beyond 900 m from the eye
 //
 // Animated OPAQUE meshes (the figures and the spinning diamond) are wrapped in moving() so the TAA leaves
 // zero trails; the translucent additive beacons (halo rings, ground ring, light column) and the soft ground
@@ -401,7 +403,10 @@ export function updateFareWorld(dt, eye) {
   time += dt;
   clock.uTime.value = time;
   const act = getFares()?.getActive?.() ?? null,
-    activeId = act?.route?.id ?? null;
+    activeId = act?.route?.id ?? null,
+    // WO-061: the boarded passenger's stand hides only once the fare is truly under way ('to-dropoff');
+    // during the 'boarding' beat the pilgrim stays visible, walking up / bowing to the rickshaw
+    boardingId = act?.state === 'boarding' ? activeId : null;
   // the beacon: shown exactly while a fare is active, standing at its drop-off
   if (act && Number.isFinite(act.route?.to?.x) && Number.isFinite(act.route?.to?.z)) {
     beacon.visible = true;
@@ -411,7 +416,9 @@ export function updateFareWorld(dt, eye) {
   } else beacon.visible = false;
   // the waiting stands
   for (const n of npcs) {
-    let vis = n.routeId !== activeId; // the boarded passenger's stand stays empty while the fare runs
+    // WO-061: the active fare's stand stays visible during 'boarding' (the pilgrim walks up to the
+    // rickshaw) and hides only once seated ('to-dropoff' — already boarded)
+    let vis = n.routeId !== activeId || n.routeId === boardingId;
     if (vis && eye) {
       const dx = eye.x - n.x,
         dy = (eye.y || 0) - 1,
@@ -420,7 +427,20 @@ export function updateFareWorld(dt, eye) {
     }
     n.root.visible = vis;
     if (!vis) continue;
+    if (n.routeId === boardingId) {
+      // WO-061: the boarding beat — the wave settles, the pilgrim bows and edges forward up the stand
+      const bow = 0.5 + 0.5 * Math.sin(time * 3.1 + n.phase);
+      n.body.position.y = Math.sin(time * 1.6 + n.phase) * 0.02;
+      n.body.rotation.x = 0.1 + bow * 0.16; // a gentle forward bow toward the rickshaw
+      n.body.position.z = -bow * 0.22; // ...and a subtle step closer (local -Z is the facing direction)
+      n.arm.rotation.z = 0.1 + Math.sin(time * 2.2 + n.phase) * 0.22 * (1 - bow * 0.7); // the wave settling
+      n.arm.rotation.x = Math.sin(time * 2.2 + n.phase) * 0.06;
+      n.halo.position.y = 2.25 + Math.sin(time * 1.3 + n.phase) * 0.06;
+      continue;
+    }
     n.body.position.y = Math.sin(time * 1.6 + n.phase) * 0.02; // the subtle bob
+    n.body.rotation.x = 0; // WO-061: reset any leftover boarding bow
+    n.body.position.z = 0;
     n.arm.rotation.z = 0.1 + Math.sin(time * 2.2 + n.phase) * 0.22; // the gentle wave
     n.arm.rotation.x = Math.sin(time * 2.2 + n.phase) * 0.06;
     n.halo.position.y = 2.25 + Math.sin(time * 1.3 + n.phase) * 0.06; // the floating halo

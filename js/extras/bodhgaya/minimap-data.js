@@ -11,6 +11,11 @@
 //   createMinimapStore()                the cell/river/pond store with a bbox spatial query
 //   QUALITY_PRESETS                     the three engine quality tiers shown in the Settings drawer
 //   clampStick(dx, dy, maxR)            pointer offset -> normalized stick vector { x, y } in [-1, 1]
+//   findRoadRoute(store, fromX, fromZ, toX, toZ, opts)  WO-061: A* over the snapped road graph ->
+//                                       scene waypoints [[x, z], ...] (direct-line fallback)
+//   nextTurnHint(routePts, px, pz, headingDeg, opts)    WO-061: null | { dir, dist } for the next
+//                                       >=35° bend ahead, read against the player's heading
+//   distToRoute(routePts, px, pz)       WO-061: point-to-polyline distance (the deviation test)
 
 // Decodes the flat road ribbons of one streamed cell into lightweight scene-space segments.
 //
@@ -165,4 +170,208 @@ export function clampStick(dx, dy, maxR = 40) {
   if (mag <= 0.12) return { x: 0, y: 0 };
   const m = Math.min(1, mag);
   return { x: (dx / r) * m, y: (dy / r) * m };
+}
+
+// ---- WO-061 (Sprint 1 Wave 2): the road-following fare route — a pure lightweight pathfinder over the ----
+// ---- minimap store's road segments, plus the next-turn hint and the route-deviation distance. ----------
+
+// The straight-line fallback every routing failure returns: just the two endpoints.
+const directRoute = (fromX, fromZ, toX, toZ) => [
+  [fromX, fromZ],
+  [toX, toZ],
+];
+
+// WO-061: a road-following route between two scene points over the minimap store's streamed road segments.
+// Builds a snapped adjacency graph from store.getNearSegments() around the from->to midpoint (endpoints
+// quantized to 12 m buckets so intersecting ribbons join cleanly at intersections), then runs A* (Euclidean
+// heuristic) from the road node nearest the origin to the node nearest the destination. Returns scene
+// waypoints [[x, z], ...] — the exact from/to bookending the snapped road nodes — or the direct
+// [[from], [to]] fallback when the graph is empty, either end cannot snap within snapDist, or A* cannot
+// connect them (disconnected roads, or the maxNodes expansion budget ran out). Pure: no DOM, no three.js.
+export function findRoadRoute(store, fromX, fromZ, toX, toZ, { maxNodes = 600, snapDist = 18 } = {}) {
+  const fallback = directRoute(fromX, fromZ, toX, toZ);
+  if (!store || typeof store.getNearSegments !== 'function') return fallback;
+  if (![fromX, fromZ, toX, toZ].every(Number.isFinite)) return fallback;
+  const midX = (fromX + toX) / 2,
+    midZ = (fromZ + toZ) / 2,
+    range = Math.hypot(toX - fromX, toZ - fromZ) / 2 + snapDist + 60;
+  let segs = [];
+  try {
+    segs = store.getNearSegments(midX, midZ, range) || [];
+  } catch {
+    return fallback;
+  }
+  if (!segs.length) return fallback;
+
+  // ---- the snapped graph: 12 m endpoint buckets, positions averaged over each bucket's members ----
+  const BUCKET = 12,
+    nodes = new Map(),
+    keyOf = (x, z) => `${Math.round(x / BUCKET)},${Math.round(z / BUCKET)}`,
+    nodeAt = (x, z) => {
+      const k = keyOf(x, z);
+      let n = nodes.get(k);
+      if (!n) nodes.set(k, (n = { x: 0, z: 0, n: 0, edges: [] }));
+      n.x += x;
+      n.z += z;
+      n.n += 1;
+      return n;
+    };
+  for (const s of segs) {
+    if (!s || ![s.x0, s.z0, s.x1, s.z1].every(Number.isFinite)) continue;
+    const a = nodeAt(s.x0, s.z0),
+      b = nodeAt(s.x1, s.z1);
+    if (a === b) continue; // both ends in one bucket: no usable edge
+    const w = Math.hypot(s.x1 - s.x0, s.z1 - s.z0);
+    a.edges.push({ to: b, w });
+    b.edges.push({ to: a, w });
+  }
+  if (!nodes.size) return fallback;
+  for (const n of nodes.values()) {
+    n.x /= n.n;
+    n.z /= n.n;
+  }
+
+  // ---- snap both ends to their nearest road node within snapDist ----
+  const nearest = (x, z) => {
+    let best = null,
+      bestD = Infinity;
+    for (const n of nodes.values()) {
+      const d = Math.hypot(n.x - x, n.z - z);
+      if (d < bestD) (bestD = d), (best = n);
+    }
+    return bestD <= snapDist ? best : null;
+  };
+  const startN = nearest(fromX, fromZ),
+    goalN = nearest(toX, toZ);
+  if (!startN || !goalN) return fallback;
+
+  // ---- A* over the graph, Euclidean heuristic, capped at maxNodes expansions ----
+  const h = (n) => Math.hypot(n.x - goalN.x, n.z - goalN.z),
+    gScore = new Map([[startN, 0]]),
+    came = new Map(),
+    closed = new Set(),
+    open = [startN];
+  let found = startN === goalN,
+    expanded = 0;
+  while (!found && open.length && expanded < maxNodes) {
+    let bi = 0,
+      bf = Infinity;
+    for (let i = 0; i < open.length; i++) {
+      const f = (gScore.get(open[i]) ?? Infinity) + h(open[i]);
+      if (f < bf) (bf = f), (bi = i);
+    }
+    const cur = open.splice(bi, 1)[0];
+    if (cur === goalN) {
+      found = true;
+      break;
+    }
+    if (closed.has(cur)) continue;
+    closed.add(cur);
+    expanded += 1;
+    for (const e of cur.edges) {
+      const tentative = (gScore.get(cur) ?? Infinity) + e.w;
+      if (tentative < (gScore.get(e.to) ?? Infinity)) {
+        gScore.set(e.to, tentative);
+        came.set(e.to, cur);
+        if (!closed.has(e.to)) open.push(e.to);
+      }
+    }
+  }
+  if (!found) return fallback;
+
+  // ---- reconstruct: the exact from/to bookending the snapped road nodes, near-duplicates merged ----
+  const chain = [];
+  for (let cur = goalN; cur; cur = came.get(cur)) chain.push([cur.x, cur.z]);
+  chain.reverse();
+  const pts = [[fromX, fromZ]];
+  for (const p of chain) {
+    const last = pts[pts.length - 1];
+    if (Math.hypot(p[0] - last[0], p[1] - last[1]) > 0.5) pts.push(p);
+  }
+  const tail = pts[pts.length - 1];
+  if (Math.hypot(toX - tail[0], toZ - tail[1]) > 0.5) pts.push([toX, toZ]);
+  else pts[pts.length - 1] = [toX, toZ];
+  return pts;
+}
+
+// WO-061: the shortest distance from a scene point to a route polyline (the fare-deviation test).
+// Returns Infinity for a missing/degenerate route or a non-finite point. Pure.
+export function distToRoute(routePts, px, pz) {
+  if (!Array.isArray(routePts) || !routePts.length || !Number.isFinite(px) || !Number.isFinite(pz)) return Infinity;
+  const pts = routePts.filter((p) => Array.isArray(p) && p.length >= 2 && Number.isFinite(p[0]) && Number.isFinite(p[1]));
+  if (!pts.length) return Infinity;
+  if (pts.length === 1) return Math.hypot(px - pts[0][0], pz - pts[0][1]);
+  let best = Infinity;
+  for (let i = 0; i + 1 < pts.length; i++) {
+    const ax = pts[i][0],
+      az = pts[i][1],
+      dx = pts[i + 1][0] - ax,
+      dz = pts[i + 1][1] - az,
+      len2 = dx * dx + dz * dz,
+      t = len2 > 0 ? Math.max(0, Math.min(1, ((px - ax) * dx + (pz - az) * dz) / len2)) : 0,
+      qx = ax + dx * t - px,
+      qz = az + dz * t - pz,
+      d = Math.hypot(qx, qz);
+    if (d < best) best = d;
+  }
+  return best;
+}
+
+// WO-061: the next turn hint along a route polyline — null, or { dir: 'left' | 'right' | 'straight', dist }
+// for the first bend of >= minBendDeg (default 35°) ahead of the player. The player is projected onto the
+// polyline; vertices at or behind them are skipped and the scan stops `lookahead` metres (default 260)
+// along the route. `dist` is the along-route distance from the player to the bend. The direction is read
+// against the player's own heading (headingDeg, compass: 0 = north = -Z, 90 = east = +X): 'left'/'right'
+// when the outgoing road sits >= minBendDeg off the current heading, 'straight' when the player is already
+// lined up with it (the road bends, but no steering action is needed). Scene-plane sign convention:
+// cross > 0 means the outgoing road bears right of the heading (north -> east, east -> south). Pure.
+export function nextTurnHint(routePts, px, pz, headingDeg, { minBendDeg = 35, lookahead = 260 } = {}) {
+  if (!Array.isArray(routePts) || !Number.isFinite(px) || !Number.isFinite(pz)) return null;
+  const pts = routePts.filter((p) => Array.isArray(p) && p.length >= 2 && Number.isFinite(p[0]) && Number.isFinite(p[1]));
+  if (pts.length < 2) return null;
+  // cumulative along-route distances
+  const cum = [0];
+  for (let i = 0; i + 1 < pts.length; i++)
+    cum.push(cum[i] + Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]));
+  // project the player onto the polyline (nearest segment wins)
+  let bestSeg = 0,
+    bestT = 0,
+    bestD2 = Infinity;
+  for (let i = 0; i + 1 < pts.length; i++) {
+    const ax = pts[i][0],
+      az = pts[i][1],
+      dx = pts[i + 1][0] - ax,
+      dz = pts[i + 1][1] - az,
+      len2 = dx * dx + dz * dz,
+      t = len2 > 0 ? Math.max(0, Math.min(1, ((px - ax) * dx + (pz - az) * dz) / len2)) : 0,
+      qx = ax + dx * t - px,
+      qz = az + dz * t - pz,
+      d2 = qx * qx + qz * qz;
+    if (d2 < bestD2) (bestD2 = d2), (bestSeg = i), (bestT = t);
+  }
+  const playerS = cum[bestSeg] + (cum[bestSeg + 1] - cum[bestSeg]) * bestT;
+  // the player's heading vector in scene (x, z): compass 0 = north = (0, -1), 90 = east = (1, 0)
+  const hr = ((+headingDeg || 0) * Math.PI) / 180,
+    hx = Math.sin(hr),
+    hz = -Math.cos(hr);
+  for (let i = 1; i + 1 < pts.length; i++) {
+    const s = cum[i];
+    if (s <= playerS + 1) continue; // at or behind the player
+    if (s - playerS > lookahead) break; // beyond the lookahead: no hint this far out
+    const inX = pts[i][0] - pts[i - 1][0],
+      inZ = pts[i][1] - pts[i - 1][1],
+      outX = pts[i + 1][0] - pts[i][0],
+      outZ = pts[i + 1][1] - pts[i][1],
+      inL = Math.hypot(inX, inZ),
+      outL = Math.hypot(outX, outZ);
+    if (inL < 1e-6 || outL < 1e-6) continue;
+    const bend = (Math.acos(Math.max(-1, Math.min(1, (inX * outX + inZ * outZ) / (inL * outL)))) * 180) / Math.PI;
+    if (bend < minBendDeg) continue;
+    // the bend is real: read its direction against the player's own heading
+    const ox = outX / outL,
+      oz = outZ / outL,
+      rel = (Math.atan2(hx * oz - hz * ox, hx * ox + hz * oz) * 180) / Math.PI;
+    return { dir: Math.abs(rel) < minBendDeg ? 'straight' : rel > 0 ? 'right' : 'left', dist: s - playerS };
+  }
+  return null;
 }

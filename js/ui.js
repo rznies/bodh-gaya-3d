@@ -32,7 +32,25 @@ export function ui(C, opts = {}) {
     ownSky = false, // and the same for the weather
     hashSpot = null, // WO-060: the landmark tuple currently riding in the URL hash, if any
     urlTimer = 0, // WO-060: the pending syncUrl write, if any
-    urlReady = false; // WO-060: whether boot (and its cold deep-link parsing) has finished
+    urlReady = false, // WO-060: whether boot (and its cold deep-link parsing) has finished
+    // WO-062: the sync fast-path of the onboarding gate — the opening camera must be framed before the
+    // first cell streams, while onboarding.js itself loads async (the game-hud pattern). The canonical
+    // gate is onboarding.js#shouldOnboard; this mirrors it so the boot decision never waits on a fetch.
+    // The storage key is onboarding.js's ONBOARD_KEY ('bodhgaya-onboarded').
+    firstMinute =
+      CITY.extras === 'bodhgaya' &&
+      !opts.hasAt &&
+      !opts.hasHour &&
+      !location.hash &&
+      !calm &&
+      !body.contains('clean') &&
+      (() => {
+        try {
+          return localStorage.getItem('bodhgaya-onboarded') !== '1';
+        } catch {
+          return false;
+        }
+      })();
 
   // ---- clock ----
   const fmt = (h) => {
@@ -431,6 +449,48 @@ export function ui(C, opts = {}) {
       })
       .catch((e) => console.error('game-hud', e));
 
+  // ---- WO-062: East Gate onboarding & sacred-zone etiquette (Bodh Gaya only, dynamic import like the HUD) ----
+  // onboarding.js carries the first-minute welcome card (createWelcome — cold first-time loads only; the
+  // camera framing itself happens synchronously in the boot section below) and the Drive-mode sacred-zone
+  // quiet notices (createSacredEtiquette — every session, ticked from step()).
+  let onboarding = null, // the welcome-card controller while a first-time visitor is choosing
+    etiquette = null; // the sacred-zone etiquette tick
+  if (CITY.extras === 'bodhgaya')
+    import('./extras/bodhgaya/onboarding.js')
+      .then((m) => {
+        etiquette = m.createSacredEtiquette({ mods });
+        if (firstMinute) {
+          onboarding = m.createWelcome({
+            mods,
+            facts: {
+              extras: CITY.extras,
+              hasAt: !!opts.hasAt,
+              hasHour: !!opts.hasHour,
+              hash: location.hash,
+              calm,
+              clean: body.contains('clean'),
+            },
+            onDismiss: (choice) => {
+              onboarding = null;
+              // Walk/Drive paint their own key hint through street.onModeChange; Free Explore gets the map hint
+              if (choice === 'free')
+                hint(
+                  coarse
+                    ? 'One finger moves. Two fingers turn, tilt and zoom.'
+                    : 'Drag to move, right-drag to turn, scroll to zoom. F to fly.',
+                  9,
+                );
+            },
+          });
+          // the module can land after the loading screen lifted on a slow network — show at once then
+          if (begun && onboarding) {
+            hint('');
+            onboarding.show();
+          }
+        }
+      })
+      .catch((e) => console.error('onboarding', e));
+
   // ---- flying ----
   const stick = new Stick($('c'), {
     over: (e) => e.target !== $('c') && !body.contains('rest'),
@@ -803,7 +863,14 @@ export function ui(C, opts = {}) {
     } else hour(DUSK);
     sky(first.weather || 'clear', 0);
     if (!opts.hasAt) {
-      if (calm || !bird.enter) {
+      if (firstMinute) {
+        // WO-062: a first-time cold load opens framed on the Mahabodhi East Approach Corridor at dusk —
+        // looking west straight down the corridor toward the temple spire — instead of the auto-flyover.
+        // The welcome card itself arrives with onboarding.js (above) and offers the three ways in.
+        hour(19.2);
+        sky('haze', 0);
+        C.set({ x: 918, z: 232.6, y: 8, d: 68, yaw: Math.PI / 2, pit: 0.14 });
+      } else if (calm || !bird.enter) {
         if (s) mark(s);
         const { still: q, d = 2600, yaw = 0.35, pit = 0.34 } = first;
         C.set(
@@ -824,6 +891,12 @@ export function ui(C, opts = {}) {
   const begin = () => {
     begun = true;
     seen = performance.now();
+    if (onboarding) {
+      // WO-062: the welcome card speaks first — no key hints behind it
+      hint('');
+      onboarding.show();
+      return;
+    }
     if (opening) hint(coarse ? 'Touch and drag to fly.' : 'Click to fly. Esc for the map.', 9);
     else if (!bird.flying?.())
       hint(
@@ -876,6 +949,7 @@ export function ui(C, opts = {}) {
     }
     if (!streetLevel() && (up ? named : names) && (up || !resting)) labels(); // WO-060: never at street level
     hud?.update(); // WO-033: the game HUD refreshes itself, throttled to ~15 Hz
+    etiquette?.tick(); // WO-062: the sacred-zone quiet notices ride the same frame loop
   };
   urlReady = true; // WO-060: boot and its deep-link parsing are done — live URL sync may start
   return { step, begin };

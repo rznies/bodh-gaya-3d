@@ -41,6 +41,8 @@ import {
   isCorridorOrSacred,
   isRaining,
   dustColorForWeather,
+  passengerPaletteFor,
+  isOffRoad,
 } from './street-mode.js';
 
 const R = await ensureRapier('@dimforge/rapier3d-compat');
@@ -598,4 +600,43 @@ test('WO-059: stepChassis honours a softened grip opt — wet sand keeps more la
   assert.ok(Math.abs(wet - 5 * (1 - (CHASSIS.grip * 0.78) / 60)) < 1e-6, `wet grip bleed: ${wet}`);
   assert.ok(wet > dry, `softened grip slides more: wet ${wet} > dry ${dry}`);
   pw.dispose();
+});
+
+// ---- WO-061 (Sprint 1 Wave 2): passengerPaletteFor / isOffRoad — the seated passenger tint and the
+// ---- off-road comfort check ----
+
+test('WO-061: passengerPaletteFor matches the pilgrim attire families and falls back to muted blue', () => {
+  assert.deepEqual(passengerPaletteFor('Thai pilgrim auntie'), {
+    top: 0xe8e4da,
+    bottom: 0xe8e4da,
+    accent: 0x1f7a8c,
+    hair: 0x2a1e16,
+    shaved: false,
+  });
+  assert.equal(passengerPaletteFor('Tibetan Karmapa devotee').top, 0x7a1f2b); // maroon
+  assert.equal(passengerPaletteFor('Laotian novice monk').top, 0xc8690f); // saffron
+  assert.equal(passengerPaletteFor('Laotian novice monk').shaved, true);
+  assert.equal(passengerPaletteFor('Burmese temple nun').top, 0xc8690f); // the monastics sit together
+  assert.equal(passengerPaletteFor('Bakraur village elder').top, 0xe8dfd4); // white kurta
+  assert.equal(passengerPaletteFor('Chinese temple caretaker').top, 0xe8dfd4);
+  assert.equal(passengerPaletteFor('Khmer architecture student').top, 0x55677e); // muted blue fallback
+  assert.equal(passengerPaletteFor('Sri Lankan pilgrim father').top, 0x55677e);
+  assert.equal(passengerPaletteFor('').top, 0x55677e); // garbage reads as the casual fallback
+  assert.equal(passengerPaletteFor(null).top, 0x55677e);
+});
+
+test('WO-061: isOffRoad flags bumpy ground only beyond the speed threshold', () => {
+  assert.equal(isOffRoad('sand', 30), true); // fast over the Falgu sandbar
+  assert.equal(isOffRoad('dirt', 30), true); // fast over open dirt (helper level)
+  assert.equal(isOffRoad('sand', 26), false); // exactly at the threshold: no
+  assert.equal(isOffRoad('sand', 12), false);
+  assert.equal(isOffRoad('road', 40), false); // paved: never off-road
+  assert.equal(isOffRoad('stone', 40), false);
+  assert.equal(isOffRoad('grass', 40), false);
+  assert.equal(isOffRoad('sand', 30, { thresholdKmh: 40 }), false); // a custom threshold is honoured
+  assert.equal(isOffRoad('sand', 50, { thresholdKmh: 40 }), true);
+  assert.equal(isOffRoad('dirt', 30, { surfaces: ['sand'] }), false); // a narrowed surface list (the live wiring)
+  assert.equal(isOffRoad('sand', 30, { surfaces: ['sand'] }), true);
+  assert.equal(isOffRoad(undefined, 30), false); // garbage surface: not off-road
+  assert.equal(isOffRoad('sand', NaN), false); // garbage speed: not off-road
 });
